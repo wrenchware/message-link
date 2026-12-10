@@ -5,8 +5,19 @@ using MessageLink.App.Services.Helpers;
 
 namespace MessageLink.App.Services.GoogleMessages;
 
-internal sealed partial class GoogleMediaBackend(GoogleMessagesBackend backend, [Microsoft.Extensions.DependencyInjection.FromKeyedServices(BackendServices.ServerTokensKey)] IAccessTokenStore tokens,MessageLink.Storage.MediaDiskCache disk) : IMediaReader, IAttachmentBackend
+internal sealed partial class GoogleMediaBackend : IMediaReader, IAttachmentBackend
 {
+    private readonly GoogleMessagesBackend backend;
+    private readonly IAccessTokenStore tokens;
+    private readonly MessageLink.Storage.MediaDiskCache disk;
+
+    public GoogleMediaBackend(GoogleMessagesBackend backend, [Microsoft.Extensions.DependencyInjection.FromKeyedServices(BackendServices.ServerTokensKey)] IAccessTokenStore tokens, MessageLink.Storage.MediaDiskCache disk)
+    {
+        this.backend = backend;
+        this.tokens = tokens;
+        this.disk = disk;
+        backend.AttachLiveImageWarmer(EnqueueLiveWarm);
+    }
     private const int Limit = 50 * 1024 * 1024;
     // What may be received and opened: the largest Google Messages sends, and the helper's own downloadLimit, so a
     // video over 50 MB opens when the server, with no copy of its own, has to fetch it. Sending stays at Limit.
@@ -72,15 +83,20 @@ internal sealed partial class GoogleMediaBackend(GoogleMessagesBackend backend, 
             RecordDownload(started - queued, ready, DateTimeOffset.UtcNow - started);
             var bytes=data.ToArray();
             if (!await at.StillAsync(cancellationToken)) throw new OperationCanceledException();
-            lock (imageLock)
-            {
-                while (images.Count > 0 && (images.Count >= 128 || images.Values.Sum(v=>(long)v.Length)+bytes.Length>128L*1024*1024)) images.Remove(images.Keys.First());
-                images[key]=bytes;
-            }
+            RememberImage(key, bytes);
             if (!preview) await SaveCacheAsync(profile,id,bytes,TimeSpan.FromDays(30),cancellationToken);
             return bytes;
         }
         finally {readSlots.Release();}
+    }
+    private void RememberImage(string key, byte[] bytes)
+    {
+        lock (imageLock)
+        {
+            while (images.Count > 0 && (images.Count >= 128 || images.Values.Sum(v => (long)v.Length) + bytes.Length > 128L * 1024 * 1024))
+                images.Remove(images.Keys.First());
+            images[key] = bytes;
+        }
     }
     public async Task CopyToAsync(MessageAttachment attachment,Stream destination,CancellationToken cancellationToken=default)
     {

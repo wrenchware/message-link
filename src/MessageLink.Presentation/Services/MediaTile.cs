@@ -205,10 +205,17 @@ public sealed class MediaTile<TPicture> : IMediaNewsListener where TPicture : cl
     /// <summary>The attachment changed: a preview arriving, the phone finishing its download, a new identity.</summary>
     public void Update(MessageAttachment value)
     {
+        var previousAvailability = attachment.Availability;
         var changedSource = attachment.SourceUrl != value.SourceUrl || attachment.Id != value.Id;
         var changedIdentity = attachment.Id != value.Id;
         // When the phone finishes downloading, reload: anything shown so far may be only the low-resolution preview.
-        var becameAvailable = attachment.Availability is not null && value.Availability is null;
+        var becameAvailable = previousAvailability is not null && value.Availability is null;
+        // Stage 1 ("downloading" with no preview) skips its read, so Stage 2A ("preview") begins loading even when the
+        // inline preview still hashes to the same identity.
+        var becamePreview = previousAvailability == "downloading" && value.Availability == "preview";
+        // Stage 2A (inline preview) upgrading to Stage 2B (crisp thumbnail under a new identity): reload in place while
+        // keeping the drawn preview on screen so AttachmentImage cross-fades the sharper one over it.
+        var upgradedPreview = picture is not null && previousAvailability is not null && value.Availability == "preview" && changedIdentity;
         attachment = value;
         if (ownPixels && picture is { } own) { source.Put(value, own); return; }
         if (!shown) return;
@@ -216,9 +223,11 @@ public sealed class MediaTile<TPicture> : IMediaNewsListener where TPicture : cl
         // screen and fades the full picture in over it when it has decoded.
         if (becameAvailable && changedSource && picture is not null)
             log($"media upgraded in place provider={ProviderMedia.DiagnosticFor(value.Id)}");
+        else if (upgradedPreview)
+            log($"media preview upgraded in place provider={ProviderMedia.DiagnosticFor(value.Id)}");
         // A load still running asks for the identity this tile no longer shows (a photo the phone was downloading, now
         // arrived under its own id), so a changed source starts again rather than waiting for an answer about the old one.
-        if (becameAvailable || changedSource && picture is null && (loading is null || changedIdentity)) _ = LoadAsync();
+        if (becameAvailable || upgradedPreview || becamePreview && picture is null || changedSource && picture is null && (loading is null || changedIdentity)) _ = LoadAsync();
         else if (loading is null && PendingState() is { } pending) { ShowPending(pending); Publish(); }
     }
 
@@ -298,9 +307,24 @@ public sealed class MediaTile<TPicture> : IMediaNewsListener where TPicture : cl
         news.Unlisten(this);
     }
 
+    // Stage 1 of an incoming photo: the phone is still downloading it and has sent no preview URL yet. Asking the
+    // helper before a preview or full-size ID arrives can only answer media_unavailable and trigger a futile relearn.
+    private bool WaitingForPhoneDownload =>
+        attachment.Availability == "downloading" && string.IsNullOrEmpty(attachment.SourceUrl) && picture is null;
+
     private async Task LoadAsync()
     {
         if (!HasPreview) return;
+        if (WaitingForPhoneDownload)
+        {
+            gone = false; heardDuringLoad = false; needsLoad = false;
+            CancelWaiting();
+            loading?.Cancel();
+            retryVisible = false;
+            if (PendingState() is { } waitingPhone) ShowPending(waitingPhone);
+            Publish();
+            return;
+        }
         var began = clock.GetTimestamp();
         loadSequence = news.Sequence;
         gone = false; heardDuringLoad = false;

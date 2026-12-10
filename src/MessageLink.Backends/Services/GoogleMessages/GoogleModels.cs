@@ -171,7 +171,7 @@ internal static class GoogleModels
     // history but is absent on both the phone and Messages for web. Grouping it with the next real photo enlarges
     // its one black pixel into a second photo. Its protocol meaning is unknown; hide only the observed shape,
     // retaining the raw record and attachment. Text, replies, reactions, previews and other media stay visible.
-    private static bool IsPixelPlaceholder(GoogleMessage m) =>
+    internal static bool IsPixelPlaceholder(GoogleMessage m) =>
         m.Status == "INCOMING_COMPLETE" && m.Transport == "RCS" && string.IsNullOrWhiteSpace(m.Text) &&
         string.IsNullOrEmpty(m.ReplyTo) && m.Reactions is not { Length: > 0 } &&
         m.Media is [{ Mime: "image/png", Size: 112, Width: 1, Height: 1, FullSize: true, Thumbnail: true,

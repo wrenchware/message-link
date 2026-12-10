@@ -206,20 +206,20 @@ internal sealed partial class HistoryLayoutProbe
         var frame = new Border { Width = 480, Padding = new Thickness(20), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Child = tile };
         root.Children.Add(frame); root.UpdateLayout();
         await realized.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        await WaitIncomingAsync(() => reader.Waiting is not null);
+        await WaitIncomingAsync(() => tile.ProbeRingVisible);
         root.UpdateLayout();
         var image = PixelImages(tile).Single();
-        Check(Math.Abs(image.Width - 320) < 0.5 && Math.Abs(image.Height - 240) < 0.5 && tile.ProbeRingVisible && image.Source is null,
-            $"A photo the phone is still downloading did not wait in the fallback footprint with a ring: {image.Width}x{image.Height} ring={tile.ProbeRingVisible}.");
+        Check(reader.DownloadingReads == 0 && Math.Abs(image.Width - 320) < 0.5 && Math.Abs(image.Height - 240) < 0.5 && tile.ProbeRingVisible && image.Source is null,
+            $"A photo the phone is still downloading did not wait quietly without a futile read: reads={reader.DownloadingReads} {image.Width}x{image.Height} ring={tile.ProbeRingVisible}.");
 
         tile.UpdateAttachment(preview);
         await WaitIncomingAsync(() => image.Source is BitmapImage);
         root.UpdateLayout();
         var softened = (BitmapImage)image.Source!;
-        Check(reader.WaitCancelled && Math.Abs(image.Width - 420) < 0.5 && Math.Abs(image.Height - 315) < 0.5 &&
+        Check(reader.DownloadingReads == 0 && Math.Abs(image.Width - 420) < 0.5 && Math.Abs(image.Height - 315) < 0.5 &&
             softened.DecodePixelWidth == 64 && softened.DecodePixelHeight == 48,
-            $"The preview did not take the photo's footprint in place and soften: cancelled={reader.WaitCancelled} {image.Width}x{image.Height} decoded={softened.DecodePixelWidth}x{softened.DecodePixelHeight}.");
-        report.AppendLine("PASS an arriving Google photo grows once in place to its real size and shows its tiny preview softened");
+            $"The preview did not take the photo's footprint in place and soften: downloadingReads={reader.DownloadingReads} {image.Width}x{image.Height} decoded={softened.DecodePixelWidth}x{softened.DecodePixelHeight}.");
+        report.AppendLine("PASS an arriving Google photo waits without a futile read, grows once in place to its real size and shows its tiny preview softened");
 
         tile.UpdateAttachment(arrived);
         await WaitIncomingAsync(() => image.Source is BitmapImage { DecodePixelWidth: 840 });
@@ -369,20 +369,16 @@ internal sealed partial class HistoryLayoutProbe
 
     private sealed class UpgradeReader(byte[] thumbnail, byte[] full) : IMediaReader
     {
-        public int ThumbnailReads, FullReads;
-        public TaskCompletionSource? Waiting;
-        public bool WaitCancelled;
-        public async Task<byte[]> ReadImageAsync(MessageAttachment attachment, CancellationToken cancellationToken = default, bool inline = false)
+        public int DownloadingReads, ThumbnailReads, FullReads;
+        public Task<byte[]> ReadImageAsync(MessageAttachment attachment, CancellationToken cancellationToken = default, bool inline = false)
         {
             if (attachment.Availability == "downloading")
             {
-                // The phone has nothing yet: the read waits, as Google's does, until the tile asks for something else.
-                Waiting = new(TaskCreationOptions.RunContinuationsAsynchronously);
-                try { await Waiting.Task.WaitAsync(cancellationToken); }
-                catch (OperationCanceledException) { WaitCancelled = true; throw; }
+                DownloadingReads++;
+                throw new InvalidOperationException("media_unavailable");
             }
-            if (attachment.Availability == "preview") { ThumbnailReads++; return thumbnail; }
-            FullReads++; return full;
+            if (attachment.Availability == "preview") { ThumbnailReads++; return Task.FromResult(thumbnail); }
+            FullReads++; return Task.FromResult(full);
         }
     }
 

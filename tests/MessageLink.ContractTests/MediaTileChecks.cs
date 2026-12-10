@@ -16,7 +16,7 @@ internal static class MediaTileChecks
         // Each under a second of real time: waits are advanced, never sat out.
         foreach (var check in new Func<Task>[] { LoadsAsync, RecentScopeAsync, StaleShowAsync, SlowPathAsync, HeldRecoveredAsync, ConnectingAsync,
             LaunchQuietAsync, FailuresAsync, NotYetAsync, GoneAsync, FinalGoneAsync, LinkCardsAsync, LinkThumbnailAsync, NewsDuringLoadAsync, KnownMissingDecodedAsync, NewsAsync, NewsWhileListeningAsync, RecoveryAsync,
-            PendingAsync, OwnPixelsAsync, HiddenAsync, SpinnerAfterHiddenAsync, GalleryOriginAsync, LaidOutEmptyAsync, UpdatesAsync })
+            PendingAsync, PreviewUpgradeAndStage1SkipAsync, OwnPixelsAsync, HiddenAsync, SpinnerAfterHiddenAsync, GalleryOriginAsync, LaidOutEmptyAsync, UpdatesAsync })
         {
             var took = System.Diagnostics.Stopwatch.StartNew();
             await ui.InvokeAsync(check);
@@ -661,6 +661,68 @@ internal static class MediaTileChecks
         await rig.Until(failed, s => s is { Kind: MediaTileKind.Pending, Glyph: MediaTileGlyph.Warning, StatusText: "Your phone couldn't download this photo." });
         Check(rig.GoneRaised == 0 && rig.Log.Count == 1, "the phone's state wins over Forbidden and unavailable, with no line");
         Console.WriteLine("PASS Media tile: the phone's states ring over an empty tile or show their glyph, never ring over a drawn picture, win over failures, and its download reloads in place");
+    }
+
+    // Stage 1 ("downloading" without a preview URL) skips the futile read and shows the phone's pending ring; a
+    // "downloading" photo that already carries a preview URL still loads. Stage 1 -> Stage 2A (same identity) starts
+    // loading, Stage 2A -> Stage 2B (preview-to-preview under a new identity) reloads in place without dropping the
+    // drawn preview or turning a ring over it, and Stage 2B -> Stage 3 upgrades to full size.
+    private static async Task PreviewUpgradeAndStage1SkipAsync()
+    {
+        var rig = new TileRig();
+        var stage1 = Photo("google-media:stage1") with { Availability = "downloading", SourceUrl = null };
+        var tile = rig.Tile(stage1);
+        tile.Shown();
+        await Settle();
+        Check(rig.Source.Starts == 0 && tile.State is { Kind: MediaTileKind.Pending, StatusVisible: true, Ring: true, RingTurns: true, StatusText: "Your phone is still downloading this photo" },
+            "stage 1 without SourceUrl skips source.LoadAsync and shows pending state");
+        tile.LaidOutEmpty();
+        tile.ProviderRecovered();
+        await Settle();
+        Check(rig.Source.Starts == 0, "stage 1 stays idle on layout and provider recovery");
+
+        // Stage 1 -> Stage 2A: inline preview hashes to the same identity (no ThumbnailMediaID yet).
+        var stage2A = stage1 with { Availability = "preview", Width = 1200, Height = 900 };
+        tile.Update(stage2A);
+        var load2A = await rig.Source.StartAsync(1);
+        load2A.Answer(new Pic("stage2a"));
+        await rig.Until(tile, s => s is { Kind: MediaTileKind.Picture, StatusVisible: false, RingTurns: false, Tooltip: "Getting the full-size photo from your phone" });
+        Check(tile.Picture?.Name == "stage2a", "stage 2A drawn");
+
+        // Stage 2A -> Stage 2B: crisp thumbnail under a new identity while still "preview".
+        var stage2B = stage2A with { Id = "google-media:stage2b", SourceUrl = "google-preview:stage2b", Availability = "preview" };
+        tile.Update(stage2B);
+        var load2B = await rig.Source.StartAsync(2);
+        Check(tile.Picture?.Name == "stage2a" && !tile.State.RingTurns && !tile.State.StatusVisible, "stage 2A stays drawn with no ring while stage 2B loads");
+        Check(rig.Log.Contains("media preview upgraded in place provider=google"), "preview upgrade logged");
+        load2B.Answer(new Pic("stage2b"));
+        await Settle();
+        Check(tile.Picture?.Name == "stage2b" && rig.Drawn[^1] == ("stage2b", false) && !tile.State.StatusVisible, "stage 2B drawn over stage 2A");
+
+        // Stage 2B -> Stage 3: full-size arrival.
+        var stage3 = stage2B with { Id = "google-media:stage3", Availability = null };
+        tile.Update(stage3);
+        var load3 = await rig.Source.StartAsync(3);
+        Check(rig.Log.Contains("media upgraded in place provider=google"), "full-size upgrade logged");
+        load3.Answer(new Pic("stage3"));
+        await rig.Until(tile, s => s.Tooltip is null && tile.Picture?.Name == "stage3");
+
+        // A "downloading" attachment that DOES carry a preview SourceUrl still loads normally.
+        var downloadingWithPreview = rig.Tile(Photo("google-media:dl-preview") with { Availability = "downloading", SourceUrl = "google-preview:dl-preview" });
+        downloadingWithPreview.Shown();
+        (await rig.Source.StartAsync(4)).Answer(new Pic("dl-preview"));
+        await rig.Until(downloadingWithPreview, s => s.Kind == MediaTileKind.Picture);
+
+        // Own pixels still never reload on a preview-to-preview identity change.
+        var own = rig.Tile(Photo("local:own-preview"));
+        own.Shown();
+        (await rig.Source.StartAsync(5)).Answer(new Pic("mine"));
+        await rig.Until(own, s => s.Kind == MediaTileKind.Picture);
+        own.Confirm(Photo("google-media:own-2a") with { Availability = "preview" });
+        own.Update(Photo("google-media:own-2b") with { Availability = "preview", SourceUrl = "google-preview:own-2b" });
+        await Settle();
+        Check(rig.Source.Starts == 5 && own.Picture?.Name == "mine", "own pixels ignore preview-to-preview upgrade");
+        Console.WriteLine("PASS Media tile: stage 1 without preview skips futile loads, stage 2A->2B preview upgrades in place over the drawn picture, and stage 2B->3 upgrades to full size");
     }
 
     // This PC's own send: its decoded pixels are kept through Confirm and every Update, put under each new identity,

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"go.mau.fi/mautrix-gmessages/pkg/libgm"
 	"go.mau.fi/mautrix-gmessages/pkg/libgm/gmproto"
+	"google.golang.org/protobuf/proto"
 	"io"
 	"strings"
 	"time"
@@ -131,26 +132,26 @@ func (a *adapter) mediaRead(ctx context.Context, r request) (any, string) {
 	if p.Thumbnail {
 		cacheID += "-thumbnail"
 	}
-	client := a.client
+	// Only a preview so far: ask the phone for the full image without holding back the preview bytes already at hand.
+	if !p.Thumbnail && needsFullSize(c) {
+		a.requestFullSize(target, false)
+	}
+	// Inline preview bytes are already in memory: serve them directly without taking a network download slot or budget.
+	if !p.Thumbnail && c.GetMediaID() == "" && c.GetThumbnailMediaID() == "" && len(c.GetMediaData()) > 0 {
+		return serveInlineMedia(c.GetMediaData(), p.Offset)
+	}
 	return a.downloadReadWait(ctx, mediaReadWait, cacheID, p.Offset, false, mediaDeclared(c, p.Thumbnail), func() ([]byte, error) {
 		if p.Thumbnail && c.GetThumbnailMediaID() != "" {
-			return readMedia(client.DownloadMedia(context.Background(), c.GetThumbnailMediaID(), c.GetThumbnailDecryptionKey()))
+			return readMedia(a.downloadMedia(context.Background(), c.GetThumbnailMediaID(), c.GetThumbnailDecryptionKey()))
 		}
 		if p.Thumbnail {
 			return nil, errors.New("thumbnail unavailable")
 		}
 		if c.GetMediaID() != "" {
-			return readMedia(client.DownloadMedia(context.Background(), c.GetMediaID(), c.GetDecryptionKey()))
-		}
-		// Only a preview so far: ask the phone for the full image (upstream requestFullMedia). Its message
-		// update carries the media ID, which gives the attachment a new identity and reloads it in the app.
-		if needsFullSize(c) && a.claimFullSizeRequest(target) {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			_, _ = client.GetFullSizeImage(ctx, target.messageID, target.actionID)
-			cancel()
+			return readMedia(a.downloadMedia(context.Background(), c.GetMediaID(), c.GetDecryptionKey()))
 		}
 		if c.GetThumbnailMediaID() != "" {
-			return readMedia(client.DownloadMedia(context.Background(), c.GetThumbnailMediaID(), c.GetThumbnailDecryptionKey()))
+			return readMedia(a.downloadMedia(context.Background(), c.GetThumbnailMediaID(), c.GetThumbnailDecryptionKey()))
 		}
 		if len(c.GetMediaData()) > 0 {
 			return c.GetMediaData(), nil
@@ -173,10 +174,9 @@ func mediaDeclared(c *gmproto.MediaContent, thumbnail bool) int64 {
 const thumbnailReserve = 4 * 1024 * 1024
 
 // How long a read waits for a download that is still running before it answers pending. The app waits 500 ms after a
-// pending answer (GoogleMediaBackend.cs), so a picture fetched in a few milliseconds still took 500 ms, or 1.5 s, to
-// appear (server logs). A download that finishes within this is answered at once; a slower one is polled
-// as before.
-const mediaReadWait = 400 * time.Millisecond
+// pending answer (HelperMediaTransfer.cs), so waiting up to 5 s lets ordinary Google downloads return immediately when
+// they finish instead of incurring extra 500 ms poll sleeps, while slower ones still poll as before.
+const mediaReadWait = 5 * time.Second
 
 // External images always use the anonymous public-address fetcher.
 func (a *adapter) previewRead(ctx context.Context, id, source string, offset int) (any, string) {
@@ -320,6 +320,10 @@ func (job *mediaDownload) finished() bool {
 // The download for id: the one already held, or a new one started if what it reserves fits; nil when it must wait for
 // room. Called with downloads held.
 func (a *adapter) mediaJob(id string, preview bool, declared int64, fetch func() ([]byte, error)) *mediaDownload {
+	return a.mediaJobKind(id, preview, declared, false, fetch)
+}
+
+func (a *adapter) mediaJobKind(id string, preview bool, declared int64, prefetch bool, fetch func() ([]byte, error)) *mediaDownload {
 	if a.mediaJobs == nil {
 		a.mediaJobs = make(map[string]*mediaDownload)
 	}
@@ -342,7 +346,7 @@ func (a *adapter) mediaJob(id string, preview bool, declared int64, fetch func()
 		}
 	}
 	limit := 4
-	if preview {
+	if preview || prefetch {
 		limit = 2
 	}
 	if active >= limit || (committed > 0 && committed+reserve > mediaJobBudget) {
@@ -360,6 +364,14 @@ func (a *adapter) mediaJob(id string, preview bool, declared int64, fetch func()
 		}
 		a.downloads.Lock()
 		defer a.downloads.Unlock()
+		// A speculative prefetch that failed or returned empty is dropped instead of cached as an error, so a
+		// subsequent client read starts a fresh download rather than receiving a cached media_unavailable.
+		if prefetch && (err != nil || len(data) == 0) && a.mediaJobs[id] == job {
+			delete(a.mediaJobs, id)
+			job.err = err
+			close(job.done)
+			return
+		}
 		// Larger than the message declared, and holding it would pass the budget: it is not kept. Its reader is
 		// answered pending and its next read reserves the real size, waiting for room as any other download does.
 		if err == nil && len(data) > job.declared && a.mediaJobs[id] == job {
@@ -473,6 +485,242 @@ func (a *adapter) claimFullSizeRequest(t fullSizeTarget) bool {
 	}
 	a.fullSizeRequested[t] = true
 	return true
+}
+
+func (a *adapter) downloadMedia(ctx context.Context, mediaID string, key []byte) (io.ReadCloser, error) {
+	if a.fetchMedia != nil {
+		return a.fetchMedia(ctx, mediaID, key)
+	}
+	if a.client == nil {
+		return nil, errors.New("pairing required")
+	}
+	return a.client.DownloadMedia(ctx, mediaID, key)
+}
+
+func hasFullSizeMedia(m *gmproto.Message) bool {
+	if m == nil || m.GetMessageID() == "" {
+		return false
+	}
+	for _, p := range m.GetMessageInfo() {
+		if p.GetMediaContent().GetMediaID() != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func serveInlineMedia(data []byte, offset int) (any, string) {
+	if len(data) == 0 || len(data) > downloadLimit {
+		return nil, "media_unavailable"
+	}
+	if offset > len(data) {
+		return nil, "invalid_input"
+	}
+	end := min(len(data), offset+mediaChunk)
+	return map[string]any{"data": data[offset:end], "total": len(data), "next": end}, ""
+}
+
+func (a *adapter) currentMessage(id string) *gmproto.Message {
+	if id == "" {
+		return nil
+	}
+	a.mediaMu.Lock()
+	defer a.mediaMu.Unlock()
+	return a.messageRefs[id]
+}
+
+// Applies full-size media parts from a GetFullSizeImage reply onto the newest message already seen for that ID so a
+// late reply cannot undo a conversation move, resurrect a deleted message, or overwrite newer reactions/status.
+func mergeFullSizeMedia(current, reply *gmproto.Message, target fullSizeTarget) (*gmproto.Message, bool) {
+	if reply == nil || reply.GetMessageID() == "" || !hasFullSizeMedia(reply) {
+		return nil, false
+	}
+	if current == nil {
+		if reply.GetMessageID() != target.messageID || isDeletedOrTombstone(reply.GetMessageStatus().GetStatus().String()) {
+			return nil, false
+		}
+		return reply, true
+	}
+	if isDeletedOrTombstone(current.GetMessageStatus().GetStatus().String()) {
+		return nil, false
+	}
+	byAction := make(map[string]*gmproto.MediaContent)
+	var singleFull *gmproto.MediaContent
+	replyMediaParts := 0
+	for _, p := range reply.GetMessageInfo() {
+		if mc := p.GetMediaContent(); mc != nil {
+			replyMediaParts++
+			if mc.GetMediaID() != "" {
+				if aid := p.GetActionMessageID(); aid != "" {
+					byAction[aid] = mc
+				}
+				if singleFull == nil {
+					singleFull = mc
+				}
+			}
+		}
+	}
+	merged := proto.Clone(current).(*gmproto.Message)
+	currentMediaParts := 0
+	for _, p := range merged.GetMessageInfo() {
+		if p.GetMediaContent() != nil {
+			currentMediaParts++
+		}
+	}
+	updated := false
+	for _, p := range merged.GetMessageInfo() {
+		mc := p.GetMediaContent()
+		if mc == nil || mc.GetMediaID() != "" {
+			continue
+		}
+		var full *gmproto.MediaContent
+		if aid := p.GetActionMessageID(); aid != "" {
+			full = byAction[aid]
+		}
+		if full == nil && currentMediaParts == 1 && replyMediaParts == 1 {
+			full = singleFull
+		}
+		if full != nil && full.GetMediaID() != "" {
+			p.Data = &gmproto.MessageInfo_MediaContent{MediaContent: proto.Clone(full).(*gmproto.MediaContent)}
+			updated = true
+		}
+	}
+	if !updated {
+		return nil, false
+	}
+	return merged, true
+}
+
+// Asks the phone for the full-size copy asynchronously so preview bytes return at once. When the phone answers
+// directly with a message carrying a full-size media ID, apply only its upgraded media onto the newest known message
+// so a late reply never overwrites a move or deletion, and carry live origin through so the server cache warms.
+func (a *adapter) requestFullSize(target fullSizeTarget, live bool) {
+	fetch := a.fetchFullSize
+	if fetch == nil {
+		client := a.client
+		if client == nil {
+			return
+		}
+		fetch = client.GetFullSizeImage
+	}
+	if !a.claimFullSizeRequest(target) {
+		return
+	}
+	go func() {
+		began := time.Now()
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		msg, err := fetch(ctx, target.messageID, target.actionID)
+		ms := max(0, int(time.Since(began).Milliseconds()))
+		a.noteFullSizeResult(msg, err, ms)
+		if err != nil || !hasFullSizeMedia(msg) {
+			return
+		}
+		current := a.currentMessage(target.messageID)
+		merged, ok := mergeFullSizeMedia(current, msg, target)
+		if !ok {
+			return
+		}
+		v := a.viewMessage(merged)
+		if a.out != nil {
+			kind := "messageUpdate"
+			if live && current != nil {
+				kind = "message"
+			}
+			a.out.write(response{Event: kind, Result: v})
+		}
+		a.prefetchFullSizeImages(merged, v.Status)
+	}()
+}
+
+type fullSizeEvent struct {
+	Outcome string `json:"outcome"`
+	MS      int    `json:"ms"`
+	Status  int    `json:"status,omitempty"`
+}
+
+// Privacy-safe fixed-word signal with elapsed time for live verification (handled as fullsize in GoogleMessagesBackend).
+func (a *adapter) noteFullSizeResult(msg *gmproto.Message, err error, ms int) {
+	if a.out == nil {
+		return
+	}
+	if err != nil {
+		a.out.write(response{Event: "fullsize", Result: fullSizeEvent{
+			Outcome: "failed",
+			MS:      ms,
+			Status:  lineStatus(nil, err.Error()),
+		}})
+		return
+	}
+	outcome := "empty"
+	if hasFullSizeMedia(msg) {
+		outcome = "direct"
+	}
+	a.out.write(response{Event: "fullsize", Result: fullSizeEvent{Outcome: outcome, MS: ms}})
+}
+
+func isDeletedOrTombstone(status string) bool {
+	return status == "INCOMING_DELETED" || status == "OUTGOING_DELETED" || strings.Contains(status, "TOMBSTONE")
+}
+
+func isIncomingLiveMedia(status string) bool {
+	return strings.HasPrefix(status, "INCOMING_") && status != "INCOMING_DELETED"
+}
+
+// Starts full-size requests and image downloads for a live incoming arrival before any client asks for them. Never
+// runs on history replays (IsOld), outgoing echoes, deleted records or tombstones, and never blocks publishMessage.
+func (a *adapter) prefetchLiveMedia(m *gmproto.Message, status string) {
+	if m == nil || !isIncomingLiveMedia(status) {
+		return
+	}
+	if a.client == nil && a.fetchFullSize == nil && a.fetchMedia == nil {
+		return
+	}
+	for i, p := range m.GetMessageInfo() {
+		c := p.GetMediaContent()
+		if c == nil {
+			continue
+		}
+		ref := mediaDescriptor(m, p, i)
+		if needsFullSize(c) {
+			a.requestFullSize(fullSizeTarget{m.GetMessageID(), p.GetActionMessageID()}, true)
+		}
+		if !strings.HasPrefix(ref.Mime, "image/") || c.GetSize() > downloadLimit {
+			continue
+		}
+		if c.GetMediaID() != "" {
+			a.prefetchMediaJob(ref.ID, mediaDeclared(c, false), c.GetMediaID(), c.GetDecryptionKey())
+		} else if c.GetThumbnailMediaID() != "" {
+			a.prefetchMediaJob(ref.ID, thumbnailReserve, c.GetThumbnailMediaID(), c.GetThumbnailDecryptionKey())
+		}
+	}
+}
+
+func (a *adapter) prefetchFullSizeImages(m *gmproto.Message, status string) {
+	if m == nil || !isIncomingLiveMedia(status) || (a.client == nil && a.fetchMedia == nil) {
+		return
+	}
+	for i, p := range m.GetMessageInfo() {
+		c := p.GetMediaContent()
+		if c == nil || c.GetMediaID() == "" || c.GetSize() > downloadLimit {
+			continue
+		}
+		ref := mediaDescriptor(m, p, i)
+		if strings.HasPrefix(ref.Mime, "image/") {
+			a.prefetchMediaJob(ref.ID, mediaDeclared(c, false), c.GetMediaID(), c.GetDecryptionKey())
+		}
+	}
+}
+
+func (a *adapter) prefetchMediaJob(id string, declared int64, mediaID string, key []byte) {
+	if a.fetchMedia == nil && a.client == nil {
+		return
+	}
+	a.downloads.Lock()
+	_ = a.mediaJobKind(id, false, declared, true, func() ([]byte, error) {
+		return readMedia(a.downloadMedia(context.Background(), mediaID, key))
+	})
+	a.downloads.Unlock()
 }
 
 // The library streams a download since upstream 6ce6b49; the helper still hands the app whole files, in chunks it

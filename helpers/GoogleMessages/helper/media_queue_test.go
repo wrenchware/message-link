@@ -16,7 +16,9 @@ func TestSlowImageDoesNotBlockHelperCommands(t *testing.T) {
 	job := startMediaDownload("id", func() ([]byte, error) { <-release; return []byte("synthetic"), nil })
 	a := adapter{client: &libgm.Client{AuthData: libgm.NewAuthData()}, mediaJobs: map[string]*mediaDownload{"id": job}, mediaRefs: map[string]*gmproto.MediaContent{"id": {}}}
 	params, _ := json.Marshal(map[string]any{"id": "id", "offset": 0})
-	result, code := a.mediaRead(context.Background(), request{Params: params})
+	waitCtx, cancel := context.WithTimeout(context.Background(), 80*time.Millisecond)
+	defer cancel()
+	result, code := a.mediaRead(waitCtx, request{Params: params})
 	if code != "" || result.(map[string]any)["pending"] != true {
 		t.Fatal("download blocked instead of returning pending")
 	}

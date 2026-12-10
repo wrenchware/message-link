@@ -29,19 +29,30 @@ func TestQuickDownloadAnswersItsFirstRead(t *testing.T) {
 	if took := time.Since(began); took >= mediaReadWait {
 		t.Fatalf("the read waited %v, past the download finishing", took)
 	}
+	if mediaReadWait < 5*time.Second {
+		t.Fatalf("mediaReadWait is %v, expected at least 5s so >400ms downloads finish without pending sleep", mediaReadWait)
+	}
+	result, code = a.downloadReadWait(context.Background(), mediaReadWait, "half-second", 0, false, 16, func() ([]byte, error) {
+		time.Sleep(450 * time.Millisecond)
+		return []byte("half-second-payload"), nil
+	})
+	if code != "" || result.(map[string]any)["pending"] == true || string(result.(map[string]any)["data"].([]byte)) != "half-second-payload" {
+		t.Fatalf("a 450 ms download was answered %v %q instead of returning on its first read", result, code)
+	}
 }
 
 // A slow download still answers pending once the wait is over, other reads go on while it waits, and a request that
 // ends stops its wait.
 func TestWaitingReadLetsOthersOnAndEndsWithItsRequest(t *testing.T) {
 	a := &adapter{}
+	const wait = 80 * time.Millisecond
 	release := make(chan struct{})
 	defer close(release)
 	slow := func() ([]byte, error) { <-release; return []byte("slow"), nil }
 	waited := make(chan time.Duration, 1)
 	go func() {
 		began := time.Now()
-		result, code := a.downloadReadWait(context.Background(), mediaReadWait, "slow", 0, false, 16, slow)
+		result, code := a.downloadReadWait(context.Background(), wait, "slow", 0, false, 16, slow)
 		if code != "" || result.(map[string]any)["pending"] != true {
 			t.Errorf("a slow download was answered %v %q", result, code)
 		}
@@ -58,7 +69,7 @@ func TestWaitingReadLetsOthersOnAndEndsWithItsRequest(t *testing.T) {
 			t.Fatal("the slow download never started")
 		}
 	}
-	result, code := a.downloadReadWait(context.Background(), mediaReadWait, "quick", 0, false, 16, func() ([]byte, error) { return []byte("quick"), nil })
+	result, code := a.downloadReadWait(context.Background(), wait, "quick", 0, false, 16, func() ([]byte, error) { return []byte("quick"), nil })
 	if code != "" || result.(map[string]any)["pending"] == true {
 		t.Fatalf("a quick download behind a waiting read was answered %v %q", result, code)
 	}
@@ -67,14 +78,14 @@ func TestWaitingReadLetsOthersOnAndEndsWithItsRequest(t *testing.T) {
 		t.Fatal("the quick read was held until the slow read's wait was over")
 	default:
 	}
-	if took := <-waited; took < mediaReadWait {
+	if took := <-waited; took < wait {
 		t.Fatalf("the slow read answered after %v, before its wait was over", took)
 	}
 	ended, cancel := context.WithCancel(context.Background())
 	cancel()
 	began := time.Now()
-	result, code = a.downloadReadWait(ended, mediaReadWait, "slow", 0, false, 16, slow)
-	if code != "" || result.(map[string]any)["pending"] != true || time.Since(began) >= mediaReadWait {
+	result, code = a.downloadReadWait(ended, wait, "slow", 0, false, 16, slow)
+	if code != "" || result.(map[string]any)["pending"] != true || time.Since(began) >= wait {
 		t.Fatalf("a read whose request had ended waited %v: %v %q", time.Since(began), result, code)
 	}
 }

@@ -67,6 +67,7 @@ internal static class SuiteCatalogue
         Of(EncryptionLockChecks.RunAsync, 0.1),
         Of(GoogleEncryptionChecks.RunAsync, 0.1),
         Of(GoogleMediaRelearnChecks.RunAsync, 0.1),
+        Of(GoogleMediaWarmChecks.RunAsync, 0.2),
         Of(GooglePairingChecks.RunAsync, 0.1),
         Of(SendEchoChecks.RunAsync, 0.1),
         Of(MessengerReaderChecks.RunAsync, 0.1),

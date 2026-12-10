@@ -115,6 +115,9 @@ type adapter struct {
 	checkCookies func(ctx context.Context, cookies map[string]string) (email string, after map[string]string, err error)
 	// Stands in for callContext in tests of what serveCall does with an answer.
 	answer func(ctx context.Context, r request) (any, string)
+	// Stand-ins for libgm media calls in tests (media.go).
+	fetchFullSize func(ctx context.Context, messageID, actionID string) (*gmproto.Message, error)
+	fetchMedia    func(ctx context.Context, mediaID string, key []byte) (io.ReadCloser, error)
 	// A QR pairing under way (qr_pairing.go), and what tests stand in for its network and its timing.
 	qr          *qrLogin
 	qrSourceFor func(*libgm.Client) qrSource
@@ -176,7 +179,13 @@ func (a *adapter) publishMessage(e *libgm.WrappedMessage) {
 	if e.IsOld {
 		kind = "messageUpdate"
 	}
-	a.out.write(response{Event: kind, Result: a.viewMessage(e.Message)})
+	v := a.viewMessage(e.Message)
+	if a.out != nil {
+		a.out.write(response{Event: kind, Result: v})
+	}
+	if !e.IsOld {
+		a.prefetchLiveMedia(e.Message, v.Status)
+	}
 }
 func (a *adapter) call(r request) (any, string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)

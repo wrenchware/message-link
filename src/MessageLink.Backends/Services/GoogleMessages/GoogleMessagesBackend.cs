@@ -21,6 +21,11 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
     internal int HeldMessages => messages.Count;
     private readonly Channel<RealtimeEvent> realtime = Channel.CreateBounded<RealtimeEvent>(256);
     private readonly GoogleFeedOutlet feedOutlet = new();
+    private readonly CancellationTokenSource liveWarmLifetime = new();
+    private Action<HelperConnection, MessageAttachment>? warmLiveImage;
+    internal CancellationToken LiveWarmToken => liveWarmLifetime.Token;
+    internal void AttachLiveImageWarmer(Action<HelperConnection, MessageAttachment> warm) => warmLiveImage = warm;
+    internal bool IsCurrentReady(HelperConnection expected) => ReferenceEquals(Helper.ReadyHelper, expected);
     private TypingChannel? typingChannel;
     private object? typingChannelLock;
     // Others' typing only. This account's goes out as starts alone, each with its own end the phone keeps to, since
@@ -69,21 +74,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         // Reading media skips the timeout below, because the phone can take far longer to produce a full-size photo
         // than any other call. The logging still runs: without it a picture that failed to download leaves no trace on
         // either side — a grid of warning triangles and nothing to say why.
-        if (method == "ui.mediaRead")
-        {
-            var mediaBegan = System.Diagnostics.Stopwatch.GetTimestamp();
-            try
-            {
-                var media = await DrainReadAsync(helper!, method, parameters, token);
-                GoogleMessagesLog.Write($"read=media_read outcome=ok ms={(int)System.Diagnostics.Stopwatch.GetElapsedTime(mediaBegan).TotalMilliseconds}");
-                return media;
-            }
-            catch (Exception mediaFailure)
-            {
-                GoogleMessagesLog.Write($"read=media_read outcome=failed reason={GoogleMessagesLog.Reason(mediaFailure)} ms={(int)System.Diagnostics.Stopwatch.GetElapsedTime(mediaBegan).TotalMilliseconds}");
-                throw;
-            }
-        }
+        if (method == "ui.mediaRead") return await ReadMediaFromHelperAsync(helper!, parameters, token);
         var operation = GoogleMessagesLog.Operation(method);
         var began = System.Diagnostics.Stopwatch.GetTimestamp();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -102,6 +93,28 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
             throw;
         }
     }
+    internal Task<JsonElement> WarmMediaCallAsync(HelperConnection expected, object parameters, CancellationToken token)
+    {
+        if (!IsCurrentReady(expected)) throw new OperationCanceledException("Helper changed.");
+        return ReadMediaFromHelperAsync(expected, parameters, token);
+    }
+
+    private static async Task<JsonElement> ReadMediaFromHelperAsync(HelperConnection connection, object parameters, CancellationToken token)
+    {
+        var mediaBegan = System.Diagnostics.Stopwatch.GetTimestamp();
+        try
+        {
+            var media = await DrainReadAsync(connection, "ui.mediaRead", parameters, token);
+            GoogleMessagesLog.Write($"read=media_read outcome=ok ms={(int)System.Diagnostics.Stopwatch.GetElapsedTime(mediaBegan).TotalMilliseconds}");
+            return media;
+        }
+        catch (Exception mediaFailure)
+        {
+            GoogleMessagesLog.Write($"read=media_read outcome=failed reason={GoogleMessagesLog.Reason(mediaFailure)} ms={(int)System.Diagnostics.Stopwatch.GetElapsedTime(mediaBegan).TotalMilliseconds}");
+            throw;
+        }
+    }
+
     public bool CanSend => connected;
     // A resync this backend asks for (an event it could not read, or one dropped by a full queue) means the
     // conversations it holds missed something, so the last whole list is not answered again
@@ -273,6 +286,14 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
                 var status=value.TryGetProperty("status",out var code) && code.TryGetInt32(out var number) && number is >= 100 and <= 599 ? $" status={number}" : "";
                 GoogleMessagesLog.Write($"library level={level} message={said}{status}");
             }
+            else if(kind=="fullsize")
+            {
+                // Fixed-word outcome, elapsed time, and optional HTTP status from async GetFullSizeImage (media.go).
+                var outcome=GoogleReconnect.Code(value.TryGetProperty("outcome",out var result) ? result.GetString() : null);
+                var ms=value.TryGetProperty("ms",out var elapsed) && elapsed.TryGetInt32(out var duration) && duration >= 0 ? duration : 0;
+                var status=value.TryGetProperty("status",out var code) && code.TryGetInt32(out var number) && number is >= 100 and <= 599 ? $" status={number}" : "";
+                GoogleMessagesLog.Write($"fullsize outcome={outcome} ms={ms}{status}");
+            }
             else if(kind=="cookies" && value.TryGetProperty("merged",out var merged) && merged.ValueKind==JsonValueKind.Object)
             {
                 // Cookies the library took from Google's ordinary answers since the helper last looked
@@ -290,9 +311,24 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
                 else { var was=chats.TryGetValue(c.Id,out var held) ? held.Unread : (bool?)null; GoogleMessagesLog.Write($"event=chat state=changed chat={GoogleMessagesLog.Tag(c.Id)} unread={c.Unread} was={(was?.ToString() ?? "unknown")} spam={c.Spam}"); SetChat(c); ArrivalHold.Deliver(c.Id,new(RealtimeKind.ChatChanged,Models.Qualify(c.Id))); }
             }
             else if((kind=="message" || kind=="messageUpdate") && value.Deserialize<GoogleMessage>(Json) is { } m)
-            { var from=messages.TryGetValue(m.Id,out var before) && before.ChatId!=m.ChatId ? before.ChatId : null; var isNew=messages.TryAdd(m.Id,m); GoogleMessagesLog.Write($"event=message state={(isNew ? "new" : "updated")} chat={GoogleMessagesLog.Tag(m.ChatId)} message={GoogleMessagesLog.Tag(m.Id)} status={GoogleMessagesLog.Status(m.Status)} chatUnread={(chats.TryGetValue(m.ChatId,out var owner) ? owner.Unread.ToString() : "unknown")}{ReaderCounts([m],owner)}"); if(!isNew) RememberMessage(m); else ArchiveMessages([m]); if(isNew && kind=="message") NoteRealtimeMessage(); if(isNew && kind=="message" && GoogleModels.EndsTyping(m,owner,DateTimeOffset.UtcNow,out var typist)) Typing.Ended(Models.Qualify(m.ChatId),typist); if(isNew) HoldIfUnsettled(m); ReinstateIfReal(m); ArrivalHold.Deliver(m.ChatId,new(RealtimeKind.MessageChanged,Models.Qualify(m.ChatId),[Models.Qualify(m.Id)],isNew && kind=="message",DateTimeOffset.UtcNow)); ReleaseIfSettled(m.ChatId); if(from is not null) MessageMoved(from,m); }
+            { var from=messages.TryGetValue(m.Id,out var before) && before.ChatId!=m.ChatId ? before.ChatId : null; var isNew=messages.TryAdd(m.Id,m); GoogleMessagesLog.Write($"event=message state={(isNew ? "new" : "updated")} chat={GoogleMessagesLog.Tag(m.ChatId)} message={GoogleMessagesLog.Tag(m.Id)} status={GoogleMessagesLog.Status(m.Status)} chatUnread={(chats.TryGetValue(m.ChatId,out var owner) ? owner.Unread.ToString() : "unknown")}{ReaderCounts([m],owner)}"); if(!isNew) RememberMessage(m); else ArchiveMessages([m]); if(isNew && kind=="message") NoteRealtimeMessage(); if(isNew && kind=="message" && GoogleModels.EndsTyping(m,owner,DateTimeOffset.UtcNow,out var typist)) Typing.Ended(Models.Qualify(m.ChatId),typist); if(isNew) HoldIfUnsettled(m); ReinstateIfReal(m); if(kind=="message") OfferLiveImages(reporter, m); ArrivalHold.Deliver(m.ChatId,new(RealtimeKind.MessageChanged,Models.Qualify(m.ChatId),[Models.Qualify(m.Id)],isNew && kind=="message",DateTimeOffset.UtcNow)); ReleaseIfSettled(m.ChatId); if(from is not null) MessageMoved(from,m); }
         }
         catch (Exception) { GoogleMessagesLog.Write("event=invalid action=resync"); Publish(new(RealtimeKind.ResyncRequired)); }
+    }
+    // Live full-size incoming images are offered to GoogleMediaBackend so the server warms its memory and disk caches
+    // from the helper's prefetched download before a client opens the conversation.
+    private void OfferLiveImages(HelperConnection reporter, GoogleMessage m)
+    {
+        if (warmLiveImage is not { } warm || m.Status != "INCOMING_COMPLETE" || GoogleModels.IsPixelPlaceholder(m) || m.Media is not { Length: > 0 } media) return;
+        foreach (var item in media)
+        {
+            if (string.IsNullOrEmpty(item.Id) || !item.FullSize || item.Link is not null ||
+                item.Size is < 0 or > GoogleMediaBackend.DownloadLimit ||
+                !item.Mime.StartsWith("image/", StringComparison.OrdinalIgnoreCase)) continue;
+            var attachment = new MessageAttachment(item.Name, "img", item.Mime, item.Size, false, item.Mime == "image/gif", false,
+                "google-media:" + item.Id, item.Thumbnail ? "google-preview:" + item.Id : null, item.Width, item.Height, null);
+            warm(reporter, Slot.Ids.Map(attachment));
+        }
     }
     public async Task<BackendInfo> DiscoverAsync(CancellationToken cancellationToken=default) { ClearPause(); await ConnectAsync(cancellationToken); return new("Google Messages","Direct",true); }
     public async Task<IReadOnlyList<ChatAccount>> GetAccountsAsync(CancellationToken cancellationToken=default) { await ConnectAsync(cancellationToken); return [new(Models.Account,"Google Messages","Google Messages","Connected","libgm","direct")]; }
@@ -511,6 +547,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
     }
     public async Task StopAsync()
     {
+        try { liveWarmLifetime.Cancel(); } catch (ObjectDisposedException) { }
         Helper.CloseForGood();
         // A connect holds the lock for its whole attempt, up to three helper calls of minutes each; waited out, it
         // would make every quit during a reconnect run past the shutdown bound and have its helper killed without a
@@ -538,7 +575,11 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         }
         finally { Helper.Leave(); }
     }
-    public void Dispose() { Helper.MarkDown(); }
+    public void Dispose()
+    {
+        try { liveWarmLifetime.Cancel(); } catch (ObjectDisposedException) { }
+        Helper.MarkDown();
+    }
 }
 
 

@@ -3,8 +3,9 @@ package com.wrenchware.messages.live
 /**
  * When an automatic read may fire, one the person did not ask for by name: the conversation is open on screen with the app in front, on the visit that
  * decided it, not held by another app's link, and its copy has reached the server's newest. It owns what is open on screen, whether the app is in front,
- * each opening's visit and the hold; LiveInbox asks it before every automatic read and keeps no copy of the rule. A mistake here marks a real
- * conversation read, so each answer is pinned by ReadGateTest and LiveInboxTest.
+ * each opening's visit and the hold; LiveInbox asks it before each read it makes by itself and keeps no copy of the rule. Its public markRead is a read
+ * asked for by name (Mark all read) and asks only [heldBack] and [waiting]. A mistake here marks a real conversation read, so each answer is pinned by
+ * ReadGateTest and LiveInboxTest.
  *
  * Changed on LiveInbox's own thread, except [hold], which the screen sets before it opens a conversation, and the visit a [stillLooking] check compares,
  * which a connection's thread asks right before a mark leaves.

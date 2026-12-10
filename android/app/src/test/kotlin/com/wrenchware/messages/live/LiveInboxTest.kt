@@ -2083,7 +2083,8 @@ class LiveInboxTest {
     @Test
     fun aConversationOpenedAwayFromTheServerLoadsWhenItIsBack() = runBlocking {
         val logs = Collections.synchronizedList(mutableListOf<String>())
-        val inbox = LiveInbox(scope, joined(), "0.1-test", log = logs::add)
+        val reads = Collections.synchronizedList(mutableListOf<String>())
+        val inbox = LiveInbox(scope, joined(), "0.1-test", log = logs::add, readOnPhone = { id, _ -> reads += id })
         inbox.start()
         inbox.until("the inbox") { list -> list.any { it.id == "messenger:tommy" } }
         server!!.destroy()
@@ -2097,15 +2098,178 @@ class LiveInboxTest {
         inbox.setForeground(false).join()
         inbox.setForeground(true).join()
         said(logs, "the read held back") { it == "live read held back reason=stale members=1" }
+        assertTrue("read while its thread waited", "messenger:tommy" !in reads)
         relaunch(port)
         val loaded = inbox.until("Tommy's page, read at the reconnect") { list -> list.single { it.id == "messenger:tommy" }.loaded }.single { it.id == "messenger:tommy" }
         assertTrue(ThreadCopy.thread(loaded).messages.count { it.scheduledFor == null } > 1)
+        withTimeout(10_000) { while ("messenger:tommy" !in reads) delay(20) }
         inbox.close()
     }
 
     // The inbox through [relay], joined as [saved].
-    private fun through(relay: Relay, saved: SavedServer, typingClock: () -> Long = { android.os.SystemClock.elapsedRealtime() }) =
-        LiveInbox(scope, SavedServer(ServerAddress("127.0.0.1", relay.port), saved.deviceId, saved.pin, saved.token), "0.1-test", typingClock = typingClock)
+    private fun through(relay: Relay, saved: SavedServer, typingClock: () -> Long = { android.os.SystemClock.elapsedRealtime() },
+        log: (String) -> Unit = {}, readOnPhone: (String, com.wrenchware.messages.push.Merges) -> Unit = { _, _ -> }) =
+        LiveInbox(scope, SavedServer(ServerAddress("127.0.0.1", relay.port), saved.deviceId, saved.pin, saved.token), "0.1-test", log = log,
+            readOnPhone = readOnPhone, typingClock = typingClock)
+
+    // ---- When an automatic read fires ----
+    // Whether a read fired is said twice over: each read the phone made (readOnPhone, which its notifications hear of) and the server's own unread count.
+    // One that must not fire is given a moment and a half to show it would have.
+
+    // Someone writes in [id], and the phone's list shows it unread.
+    private suspend fun LiveInbox.writesIn(id: String, words: String) {
+        say("$id $words")
+        until("$words in $id, unread") { list -> list.single { it.id == id }.let { chat -> chat.unread > 0 && chat.holdsWords(words) == 1 } }
+    }
+
+    // The server's own unread count for [id], over a connection of its own.
+    private suspend fun unreadOnServer(saved: SavedServer, id: String): Int {
+        val connection = saved.connect("0.1-test")
+        try {
+            return connection.call(com.wrenchware.messages.protocol.Methods.ChatsGet,
+                com.wrenchware.messages.protocol.paramsOf(com.wrenchware.messages.protocol.ChatIdParams(id)),
+                com.wrenchware.messages.protocol.ChatSummary.serializer()).unreadCount
+        } finally { connection.close() }
+    }
+
+    // [id] read: by the phone ([reads] gains it past [since]) and at the server.
+    private suspend fun readAt(saved: SavedServer, reads: List<String>, since: Int, id: String, what: String) = try {
+        withTimeout(10_000) {
+            while (reads.toList().drop(since).none { it == id }) delay(20)
+            while (unreadOnServer(saved, id) != 0) delay(50)
+        }
+    } catch (e: Exception) {
+        throw AssertionError("$what: never read", e)
+    }
+
+    // [id] not read since [since]: neither by the phone nor at the server, a moment and a half on.
+    private suspend fun notRead(saved: SavedServer, reads: List<String>, since: Int, id: String, what: String) {
+        delay(1_500)
+        assertTrue("$what: read on the phone", reads.toList().drop(since).none { it == id })
+        assertTrue("$what: read at the server", unreadOnServer(saved, id) > 0)
+    }
+
+    /**
+     * Opened with the app behind, a conversation is not read, nor is what arrives in it while the app stays behind; back in front, it is read. In front,
+     * what arrives is read at once.
+     */
+    @Test
+    fun aConversationOpenBehindIsReadWhenTheAppComesToTheFront() = runBlocking {
+        val saved = joined()
+        val reads = Collections.synchronizedList(mutableListOf<String>())
+        val inbox = LiveInbox(scope, saved, "0.1-test", readOnPhone = { id, _ -> reads += id })
+        val dad = "google-direct:dad"
+        inbox.start()
+        inbox.until("the inbox") { list -> list.any { it.id == dad } }
+        inbox.writesIn(dad, "Opened behind")
+        inbox.setForeground(false).join()
+        inbox.open(dad)
+        inbox.until("Dad opened") { list -> list.single { it.id == dad }.loaded }
+        notRead(saved, reads, 0, dad, "opened behind")
+        assertTrue("shown read early while behind", inbox.chats.value.single { it.id == dad }.unread > 0)
+        inbox.setForeground(true).join()
+        readAt(saved, reads, 0, dad, "back in front")
+        inbox.setForeground(false).join()
+        var since = reads.size
+        inbox.writesIn(dad, "Arrived behind")
+        notRead(saved, reads, since, dad, "arrived behind")
+        inbox.setForeground(true).join()
+        readAt(saved, reads, since, dad, "back in front after an arrival")
+        since = reads.size
+        say("$dad Arrived in front")
+        inbox.until("its arrival") { list -> list.single { it.id == dad }.holdsWords("Arrived in front") == 1 }
+        readAt(saved, reads, since, dad, "arrived in front")
+        inbox.close()
+    }
+
+    /** Left before its page came, a conversation is not read when the page comes, and its early mark goes; opened again, that visit reads it. */
+    @Test
+    fun aConversationLeftBeforeItsPageCameIsNotRead() = runBlocking {
+        Relay(port).use { relay ->
+            val saved = joined()
+            val reads = Collections.synchronizedList(mutableListOf<String>())
+            val inbox = through(relay, saved, readOnPhone = { id, _ -> reads += id })
+            val dad = "google-direct:dad"
+            inbox.start()
+            inbox.until("the inbox") { list -> list.any { it.id == dad } }
+            inbox.writesIn(dad, "Left before the page")
+            relay.holding = true
+            inbox.open(dad)
+            inbox.until("shown read as it opens") { list -> list.single { it.id == dad }.unread == 0 }
+            inbox.close(dad).join()
+            inbox.until("unread again as it is left") { list -> list.single { it.id == dad }.unread > 0 }
+            relay.holding = false
+            notRead(saved, reads, 0, dad, "left before its page")
+            inbox.open(dad)
+            readAt(saved, reads, 0, dad, "opened again")
+            inbox.close()
+        }
+    }
+
+    /**
+     * Opened at another app's asking (an sms: link), a conversation is not read by being on screen, shown read early, read back in front or read on an
+     * arrival, until the person touches it; a touch in another conversation ends nothing.
+     */
+    @Test
+    fun aConversationAnotherAppOpenedIsReadOnlyOnceTouched() = runBlocking {
+        val saved = joined()
+        val logs = Collections.synchronizedList(mutableListOf<String>())
+        val reads = Collections.synchronizedList(mutableListOf<String>())
+        val inbox = LiveInbox(scope, saved, "0.1-test", log = logs::add, readOnPhone = { id, _ -> reads += id })
+        val dad = "google-direct:dad"
+        inbox.start()
+        inbox.until("the inbox") { list -> list.any { it.id == dad } && list.any { it.id == "messenger:tommy" } }
+        inbox.writesIn(dad, "From a link")
+        inbox.holdRead(dad)
+        inbox.open(dad)
+        inbox.until("Dad opened") { list -> list.single { it.id == dad }.loaded }
+        said(logs, "the read held back") { it == "live read held back reason=outside" }
+        notRead(saved, reads, 0, dad, "opened from a link")
+        assertTrue("shown read early", inbox.chats.value.single { it.id == dad }.unread > 0)
+        inbox.setForeground(false).join()
+        inbox.setForeground(true).join()
+        inbox.writesIn(dad, "Still held")
+        notRead(saved, reads, 0, dad, "back in front and an arrival")
+        inbox.touched("messenger:tommy")
+        notRead(saved, reads, 0, dad, "a touch elsewhere")
+        inbox.touched(dad)
+        said(logs, "the hold ended") { it == "live read hold ended reason=touched" }
+        readAt(saved, reads, 0, dad, "touched")
+        inbox.close()
+    }
+
+    /** A hold lasts for the visit it opened: opened again by the person, the conversation is read, and opening another one first ends it too. */
+    @Test
+    fun aHoldLastsForTheVisitItOpened() = runBlocking {
+        val saved = joined()
+        val logs = Collections.synchronizedList(mutableListOf<String>())
+        val reads = Collections.synchronizedList(mutableListOf<String>())
+        val inbox = LiveInbox(scope, saved, "0.1-test", log = logs::add, readOnPhone = { id, _ -> reads += id })
+        val dad = "google-direct:dad"
+        val tommy = "messenger:tommy"
+        inbox.start()
+        inbox.until("the inbox") { list -> list.any { it.id == dad } && list.any { it.id == tommy } }
+        inbox.writesIn(dad, "From a link")
+        inbox.holdRead(dad)
+        inbox.open(dad)
+        inbox.until("Dad opened") { list -> list.single { it.id == dad }.loaded }
+        said(logs, "the read held back") { it == "live read held back reason=outside" }
+        inbox.close(dad).join()
+        notRead(saved, reads, 0, dad, "left while held")
+        inbox.open(dad)
+        readAt(saved, reads, 0, dad, "opened again")
+        inbox.close(dad).join()
+        inbox.writesIn(dad, "Another link")
+        inbox.writesIn(tommy, "Meanwhile")
+        val since = reads.size
+        inbox.holdRead(dad)
+        inbox.open(tommy)
+        readAt(saved, reads, since, tommy, "another conversation opened")
+        inbox.close(tommy).join()
+        inbox.open(dad)
+        readAt(saved, reads, since, dad, "opened after another")
+        inbox.close()
+    }
 
     // Typing in [id] until the server says a note came, as the host's typing.canSend and the shared rows arrive a moment after connecting.
     private suspend fun typedUntilHeard(inbox: LiveInbox, id: String, ms: Long = 10_000) {

@@ -1,7 +1,5 @@
-using System.Threading.Channels;
 using MessageLink.App.Services;
 using MessageLink.Core.Messaging;
-using MessageLink.Core.Services;
 
 namespace MessageLink.Server;
 
@@ -12,16 +10,17 @@ namespace MessageLink.Server;
 /// web, and reading it again sooner shows nothing new.
 /// </summary>
 /// <remarks>
-/// <para><b>Where.</b> It stands between the providers and the server's history (<see cref="ProtocolServer.Compose"/>):
-/// every row a client is served is read through it, and once a name is noted it puts a <see cref="RealtimeKind.ChatChanged"/>
-/// for the conversations it knows with that number into the providers' feed, so the history builds their rows again and
-/// every client reads them. It applies only while the service shows the person by a bare number (no letters, the same
-/// test as Add to contacts' offers), so a name the service gives always wins, and a custom name set in Message Link still
-/// wins on the clients.</para>
-/// <para><b>Kept in memory only.</b> Nothing is stored or backed up; a restart forgets every name.</para>
+/// <para><b>Where.</b> The history's list rows (<see cref="HistoryRows"/>) put each service row through
+/// <see cref="Apply"/> as they build it, so the row every client reads (a list read, a row event, <c>history.feed</c>)
+/// carries the name, and the providers' own reader is left as it is. Once a name is noted, or its hour ends, the history
+/// builds the rows with that number again and tells the clients they changed. It applies only while the service shows
+/// the person by a bare number (no letters, the same test as Add to contacts' offers), so a name the service gives always
+/// wins, and a custom name set in Message Link still wins on the clients.</para>
+/// <para><b>Kept.</b> The names and their hours are in memory only, and a restart forgets them. A row built with a name
+/// is kept in the history's list copy like any row, until it is built again without it.</para>
 /// <para><b>Logs.</b> Fixed words and counts only: never a name or a number.</para>
 /// </remarks>
-internal sealed class SavedContactNames : IChatReader
+internal sealed class SavedContactNames
 {
     /// <summary>How long a noted name is shown while the service still shows the number.</summary>
     public static readonly TimeSpan Kept = TimeSpan.FromHours(1);
@@ -32,62 +31,53 @@ internal sealed class SavedContactNames : IChatReader
         // The conversations with the number the service still shows bare, as far as this knows: once none is left the
         // service has named the person everywhere, and the name goes.
         public HashSet<string> Bare { get; } = new(StringComparer.Ordinal);
-        // Those it has been shown on, each logged once.
+        // Those it has been shown on: logged once each, and built again when it ends.
         public HashSet<string> Shown { get; } = new(StringComparer.Ordinal);
         public ITimer? Expiry { get; set; }
     }
 
-    private readonly IChatReader inner;
     private readonly TimeProvider time;
     private readonly Action<string> log;
+    private readonly Func<string, Task<IReadOnlyList<string>>> find;
+    private readonly Action<IReadOnlyList<string>> rebuild;
     private readonly Lock gate = new();
     // By canonical number.
     private readonly Dictionary<string, Entry> names = new(StringComparer.Ordinal);
-    // Every one-to-one Google Messages and Google Voice conversation read, with its person's canonical number, so a name
-    // noted finds the conversations to build again.
-    private readonly Dictionary<string, string> numbers = new(StringComparer.Ordinal);
-    private readonly Channel<RealtimeEvent> changes = Channel.CreateUnbounded<RealtimeEvent>(new UnboundedChannelOptions { SingleReader = true });
 
-    public SavedContactNames(IChatReader inner, TimeProvider time, Action<string> log)
+    /// <param name="find">The conversations the history holds with a canonical number.</param>
+    /// <param name="rebuild">Builds those rows again and tells the clients.</param>
+    public SavedContactNames(TimeProvider time, Action<string> log, Func<string, Task<IReadOnlyList<string>>> find, Action<IReadOnlyList<string>> rebuild)
     {
-        this.inner = inner; this.time = time; this.log = log;
+        this.time = time; this.log = log; this.find = find; this.rebuild = rebuild;
     }
 
-    /// <summary>The phone saved <paramref name="phone"/> under <paramref name="name"/>: shown from now on. A name with no
-    /// letters, or a number that cannot be put in international form, is ignored.</summary>
-    public void Note(string phone, string name)
+    /// <summary>The phone saved <paramref name="phone"/> under <paramref name="name"/>: shown from now on. A blank name,
+    /// or a number that cannot be put in international form, is ignored.</summary>
+    public async Task NoteAsync(string phone, string name)
     {
-        if (PhoneNumbers.Canonical(phone) is not { } number || !Named(name)) return;
-        string[] chats;
+        if (PhoneNumbers.Canonical(phone) is not { } number || string.IsNullOrWhiteSpace(name)) return;
+        IReadOnlyList<string> chats;
+        try { chats = await find(number).ConfigureAwait(false); }
+        catch (Exception failure) when (failure is not OperationCanceledException)
+        {
+            log($"saved contact name failed error={failure.GetType().Name}");
+            return;
+        }
         lock (gate)
         {
             if (names.Remove(number, out var was)) was.Expiry?.Dispose();
             var entry = new Entry(name.Trim());
-            chats = [.. numbers.Where(known => known.Value == number).Select(known => known.Key)];
             entry.Bare.UnionWith(chats);
             names[number] = entry;
             entry.Expiry = time.CreateTimer(_ => Expire(number, entry), null, Kept, Timeout.InfiniteTimeSpan);
         }
-        log($"saved contact name noted chats={chats.Length}");
-        Announce(chats);
+        log($"saved contact name noted chats={chats.Count}");
+        if (chats.Count > 0) rebuild(chats);
     }
 
-    /// <summary>The providers' feed with this module's own row changes put in it, one event at a time.</summary>
-    public IRealtimeFeed Over(IRealtimeFeed feed) => new Feed(this, feed);
-
-    public async Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default)
-    {
-        var page = await inner.GetChatsAsync(olderThan, cancellationToken).ConfigureAwait(false);
-        return page with { Items = [.. page.Items.Select(Apply)] };
-    }
-
-    public async Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) =>
-        Apply(await inner.GetChatAsync(chatId, cancellationToken).ConfigureAwait(false));
-
-    public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) =>
-        inner.GetMessagesAsync(chatId, olderThan, cancellationToken);
-
-    private ChatSummary Apply(ChatSummary row)
+    /// <summary>A service's row as the clients are to see it: named, while a noted name holds for its number and the
+    /// service shows only the number.</summary>
+    public ChatSummary Apply(ChatSummary row)
     {
         if (NumberOf(row) is not { } number) return row;
         string? name = null;
@@ -95,7 +85,6 @@ internal sealed class SavedContactNames : IChatReader
         var dropped = false;
         lock (gate)
         {
-            numbers[row.Id] = number;
             if (!names.TryGetValue(number, out var entry)) return row;
             if (Named(row.Title))
             {
@@ -120,8 +109,20 @@ internal sealed class SavedContactNames : IChatReader
         return row with
         {
             Title = name,
-            Participants = [.. row.Participants.Select(person => person.IsSelf != true && !Named(person.DisplayName) ? person with { DisplayName = name } : person)],
+            Participants = [.. row.Participants.Select(person => person.IsSelf != true && PhoneNumbers.Canonical(person.Phone ?? "") == number && !Named(person.DisplayName)
+                ? person with { DisplayName = name } : person)],
         };
+    }
+
+    /// <summary>The person's number in a one-to-one Google Messages or Google Voice conversation; null for anything
+    /// else. Google keeps hidden participants with no number, some not marked as this account, so only those with a
+    /// number count.</summary>
+    public static string? NumberOf(ChatSummary row)
+    {
+        if (row.Type != "single" || row.Network is not (DirectTextRoutes.GoogleMessagesNetwork or GoogleVoiceIds.Network)) return null;
+        var numbers = row.Participants.Where(person => person.IsSelf != true).Select(person => PhoneNumbers.Canonical(person.Phone ?? "")).OfType<string>()
+            .Distinct(StringComparer.Ordinal).Take(2).ToArray();
+        return numbers is [var number] ? number : null;
     }
 
     private void Expire(string number, Entry entry)
@@ -135,48 +136,9 @@ internal sealed class SavedContactNames : IChatReader
         }
         log($"saved contact name dropped reason=expired chats={shown.Length}");
         // Built again without it: the rows the clients hold still carry it.
-        Announce(shown);
-    }
-
-    private void Announce(string[] chats)
-    {
-        if (chats.Length > 0) changes.Writer.TryWrite(new RealtimeEvent(RealtimeKind.ChatChanged, Ids: chats, ReceivedAt: time.GetUtcNow()));
-    }
-
-    // The person's number in a one-to-one Google Messages or Google Voice conversation; null for anything else.
-    private static string? NumberOf(ChatSummary row)
-    {
-        if (row.Type != "single" || row.Network is not (DirectTextRoutes.GoogleMessagesNetwork or GoogleVoiceIds.Network)) return null;
-        var others = row.Participants.Where(person => person.IsSelf != true).Select(person => person.Phone is { } phone ? PhoneNumbers.Canonical(phone) : null)
-            .Distinct(StringComparer.Ordinal).Take(2).ToArray();
-        return others is [{ } number] ? number : null;
+        if (shown.Length > 0) rebuild(shown);
     }
 
     // Add to contacts' test: a name has a letter in it; a bare number has none.
     private static bool Named(string? value) => !string.IsNullOrWhiteSpace(value) && value.Any(char.IsLetter);
-
-    private sealed class Feed(SavedContactNames owner, IRealtimeFeed inner) : IRealtimeFeed
-    {
-        public async Task RunAsync(Func<RealtimeEvent, CancellationToken, Task> receive, CancellationToken cancellationToken)
-        {
-            using var turn = new SemaphoreSlim(1, 1);
-            async Task Deliver(RealtimeEvent change, CancellationToken token)
-            {
-                await turn.WaitAsync(token).ConfigureAwait(false);
-                try { await receive(change, token).ConfigureAwait(false); }
-                finally { turn.Release(); }
-            }
-            using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            var own = Task.Run(async () =>
-            {
-                await foreach (var change in owner.changes.Reader.ReadAllAsync(stop.Token).ConfigureAwait(false)) await Deliver(change, stop.Token).ConfigureAwait(false);
-            }, CancellationToken.None);
-            try { await inner.RunAsync(Deliver, cancellationToken).ConfigureAwait(false); }
-            finally
-            {
-                await stop.CancelAsync().ConfigureAwait(false);
-                try { await own.ConfigureAwait(false); } catch (OperationCanceledException) { }
-            }
-        }
-    }
 }

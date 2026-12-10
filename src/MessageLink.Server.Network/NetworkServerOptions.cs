@@ -191,7 +191,7 @@ internal sealed record NetworkServerOptions(string DataFolder, IStateProtector P
 
     /// <summary>Told the number and name of each contact a phone saved. A server started from a <c>ProtocolServer</c>
     /// tells its <c>SavedContactNames</c>; null tells nobody.</summary>
-    internal Action<string, string>? ContactSaved { get; init; }
+    internal Func<string, string, Task>? ContactSaved { get; init; }
 
     // A record's own text prints every member, the password with them: this one names only what is safe to see.
     public override string ToString() => $"NetworkServerOptions {{ BindAddress = {BindAddress}, Port = {Port}, Page = {(PagePassword is null ? "off" : "set")}, Relay = {(RelaySocket is null ? "off" : "on")} }}";

@@ -283,7 +283,7 @@ internal sealed partial class NetworkServer : IAsyncDisposable
         {
             Hermes = options.Hermes ?? host.HermesSetup,
             Reports = options.Reports ?? host.HermesSetup as MessageLink.Core.Services.IAgentReports,
-            ContactSaved = options.ContactSaved ?? host.SavedContactNames.Note,
+            ContactSaved = options.ContactSaved ?? host.SavedContactNames.NoteAsync,
         }, cancellationToken);
 
     /// <summary>The same, over services and a journal given directly (the harness serves fakes this way).</summary>

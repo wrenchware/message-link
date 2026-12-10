@@ -172,11 +172,12 @@ it is not enforced: take care.
 The server engine: `ProtocolServer` composes the stores, backends, journal, event log and uploads.
 `ProtocolServer.Compose` is the one assembly step, shared by both servers and the sample server. `SharedStateStore` is
 the one authoritative copy of the shared state. `ServerScheduledSends`, `ServerUnsettledSends`, history, backups and
-multiple accounts live here. `SavedContactNames` stands between the providers and the history, and shows a name the
+multiple accounts live here. `SavedContactNames`, applied as the history builds its list rows, shows a name the
 phone just saved on that number's one-to-one Google Messages and Google Voice rows until the service shows its own or
-an hour passes, in memory only. `ComposedServer` (`Composition`) runs a server: the start's restore paced by the
-`RestoreLedger`, the daily backup, Google's sign-in keepers, an account's sign-in under its lifecycle lock, and the
-stop's order once the doors have closed.
+an hour passes. Its names are kept in memory; a row built with one sits in the list copy until built again.
+`ComposedServer` (`Composition`) runs a server: the start's restore paced by the `RestoreLedger`, the daily backup,
+Google's sign-in keepers, an account's sign-in under its lifecycle lock, and the stop's order once the doors have
+closed.
 
 **Invariant:** one host per data root, so two processes never run the same accounts. Enforced at run time by
 `ServerLease`, an operating-system lock on `host.lock`. `ProtocolLocalChecks` checks that the window takes no lease.

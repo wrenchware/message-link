@@ -73,7 +73,7 @@ internal sealed class PhoneContactsQueue
 
     /// <summary>Told the number and name of each contact a phone saved, new or a number added to one
     /// (<see cref="SavedContactNames"/>).</summary>
-    internal Action<string, string>? Saved { get; set; }
+    internal Func<string, string, Task>? Saved { get; set; }
 
     /// <summary>The most requests one take hands a phone; it takes again until none is left.</summary>
     internal const int TakeBatch = 20;
@@ -348,7 +348,7 @@ internal sealed class PhoneContactsQueue
                 saved = (number, named);
         }
         log($"phone contacts done kind={kind} outcome={done.Outcome}");
-        if (saved is { } contact) Saved?.Invoke(contact.Phone, contact.Name);
+        if (saved is { } contact && Saved is { } tell) await tell(contact.Phone, contact.Name).ConfigureAwait(false);
         await SaveAsync().ConfigureAwait(false);
         announce();
     }

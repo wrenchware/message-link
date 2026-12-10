@@ -79,7 +79,7 @@ internal static class PhoneContactsChecks
         var saved = new List<(string Phone, string Name)>();
         await using var server = new NetworkRig.Server(extend: services => services with { Events = events, Admin = new ServerPageChecks.Admin() },
             configure: options => options with { PushFolder = Path.Combine(Path.GetTempPath(), "messages-contacts-push-" + Guid.NewGuid().ToString("N")), PushHandler = google,
-                ContactSaved = (phone, name) => { lock (saved) saved.Add((phone, name)); } });
+                ContactSaved = (phone, name) => { lock (saved) saved.Add((phone, name)); return Task.CompletedTask; } });
         await server.StartAsync();
         var lines = new StateImportChecks.Lines();
         var roots = new List<string>();

@@ -68,6 +68,37 @@ internal sealed partial class HistoryRows(HistoryCopy copy, HistoryDatabase db, 
     /// <summary>The list as last read, if it has been.</summary>
     public IReadOnlyList<ChatSummary>? Listed => listed.IsEmpty ? null : listed.Values.ToArray();
 
+    /// <summary>Names the person's phone just saved, put on the rows as they are built; set once, before the rows are
+    /// first read.</summary>
+    public SavedContactNames? Names { get; set; }
+
+    // A service's row as clients see it.
+    private ChatSummary Named(ChatSummary row) => Names?.Apply(row) ?? row;
+
+    /// <summary>The conversations held with a canonical number (<see cref="SavedContactNames.NumberOf"/>): those in the
+    /// list as last read and those kept from earlier, so one an older page holds is found after a restart too.</summary>
+    public async Task<IReadOnlyList<string>> WithNumberAsync(string number)
+    {
+        var found = new HashSet<string>(listed.Values.Where(row => SavedContactNames.NumberOf(row) == number).Select(row => row.Id), StringComparer.Ordinal);
+        foreach (var held in await db.ReadListedAsync(stop).ConfigureAwait(false))
+        {
+            if (found.Contains(held.ChatId) || held.Payload is not { Length: > 0 } payload) continue;
+            try
+            {
+                if (JsonSerializer.Deserialize<ChatSummary>(payload, ProtocolJson.Options) is { } row && SavedContactNames.NumberOf(row) == number) found.Add(held.ChatId);
+            }
+            catch (JsonException) { }
+        }
+        return [.. found];
+    }
+
+    /// <summary>Rows whose name changed without the service: built again, and the clients told they changed.</summary>
+    public void Rebuild(IReadOnlyList<string> chatIds)
+    {
+        foreach (var id in chatIds) Soon(id, read: false);
+        Events?.Append(new RealtimeEvent(RealtimeKind.ChatChanged, Ids: chatIds));
+    }
+
     private static TaskCompletionSource CompletedSource()
     {
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -100,7 +131,7 @@ internal sealed partial class HistoryRows(HistoryCopy copy, HistoryDatabase db, 
     {
         var since = Turn;
         var row = await chats.GetChatAsync(chatId, cancellationToken).ConfigureAwait(false);
-        if (!copy.IsReady) return row;
+        if (!copy.IsReady) return Named(row);
         if (Keep(row, since)) Soon(chatId, read: false);
         return await BuildAsync(row, cancellationToken).ConfigureAwait(false);
     }
@@ -110,7 +141,7 @@ internal sealed partial class HistoryRows(HistoryCopy copy, HistoryDatabase db, 
     {
         var since = Turn;
         var page = await chats.GetChatsAsync(olderThan, cancellationToken).ConfigureAwait(false);
-        if (!copy.IsReady) return page;
+        if (!copy.IsReady) return page with { Items = [.. page.Items.Select(Named)] };
         var built = new ChatSummary[page.Items.Count];
         for (var i = 0; i < built.Length; i++)
         {
@@ -414,6 +445,7 @@ internal sealed partial class HistoryRows(HistoryCopy copy, HistoryDatabase db, 
     /// </summary>
     private async Task<ChatSummary> BuildAsync(ChatSummary row, CancellationToken cancellationToken)
     {
+        row = Named(row);
         if (copy.Whole(row.Id) is not { } chat) return row;
         try
         {

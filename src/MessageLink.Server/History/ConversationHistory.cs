@@ -64,13 +64,15 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
     /// <param name="facts">Each conversation's service's own facts (its budget, its echo of sends, its events). Every
     /// server states them: none taken for granted.</param>
     public ConversationHistory(HistoryDatabase db, IChatReader chats, IMessageSender sender, IMessagePeek? peek, IHistoryWindowReader? windows,
-        IMessageActions? actions, IMessageMutations? mutations, Action<string> log, IHistoryFacts facts)
+        IMessageActions? actions, IMessageMutations? mutations, Action<string> log, IHistoryFacts facts, TimeProvider? clock = null)
     {
         refusals = new RefusalLedger(db, timings, ForgetRefusedAsync, log);
         this.db = db; this.chats = refusals.Over(chats); links = chats as ILinkPreviewLoader; this.sender = sender; this.peek = peek; this.windows = windows; this.actions = actions; this.mutations = mutations;
         this.log = log; this.facts = facts;
         copy = new HistoryCopy(db, this.chats, sender, peek, this.facts, timings, log, stop.Token);
         rows = new HistoryRows(copy, db, this.chats, this.facts, timings, log, stop.Token);
+        SavedNames = new SavedContactNames(clock ?? TimeProvider.System, log, rows.WithNumberAsync, rows.Rebuild);
+        rows.Names = SavedNames;
         mirror = new HistoryMirror(copy, timings, log);
         walker = new HistoryWalker(copy, rows, mirror, this.chats, this.facts, timings, log, stop.Token);
         copy.RowChanged = id => rows.Soon(id, read: false);
@@ -131,6 +133,9 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
 
     /// <summary>The log the history changes go into.</summary>
     public void Attach(EventLog log) => copy.Events = rows.Events = log;
+
+    /// <summary>Names the person's phone just saved, shown on the rows until the service shows its own.</summary>
+    public SavedContactNames SavedNames { get; }
 
     /// <summary>The providers' feed, each event's messages read into the copy beside it.</summary>
     public IRealtimeFeed Over(IRealtimeFeed source) => new ObservedFeed(this, source);

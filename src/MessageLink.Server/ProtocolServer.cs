@@ -134,10 +134,7 @@ internal sealed class ProtocolServer : IDisposable
     internal static ProtocolServer Compose(ServerCoreOptions core)
     {
         var log = core.Log;
-        // A name just saved through the phone goes on the rows as they leave the providers, so every part of the server
-        // and every client reads the same row.
-        var savedNames = new SavedContactNames(core.Conversations.Chats, core.Clock ?? TimeProvider.System, log);
-        var conversations = core.Conversations with { Chats = savedNames };
+        var conversations = core.Conversations;
         var shared = core.SharedState;
         // The server's state, appended to the log whenever it changes, and put in the log ahead of the connection event
         // that announced it. The publisher and the log refer to each other, so the hook is set through a local.
@@ -147,8 +144,8 @@ internal sealed class ProtocolServer : IDisposable
         // The whole history sees each event first, nearest the providers: the messages it names are in the copy before
         // anything else reads them.
         var history = new ConversationHistory(core.WholeHistory, conversations.Chats, conversations.Sender, conversations.Peek, conversations.Windows,
-            conversations.Actions, conversations.Mutations, log, conversations.Facts) { WalkDelay = core.HistoryWalkDelay ?? HistoryTimings.DefaultWalkDelay };
-        var source = history.Over(savedNames.Over(core.ProviderFeed));
+            conversations.Actions, conversations.Mutations, log, conversations.Facts, core.Clock) { WalkDelay = core.HistoryWalkDelay ?? HistoryTimings.DefaultWalkDelay };
+        var source = history.Over(core.ProviderFeed);
         // The incoming unarchive runs in the log's source, so it sees every provider event once however many clients
         // read the log. The merges are a row of the shared state, read under the profile the store files the rows under
         // once the identity below is attached to it; before that nothing can be told of the merges, and the unarchive
@@ -212,7 +209,7 @@ internal sealed class ProtocolServer : IDisposable
             Imports = new ServerStateImport(shared, uploads, () => Task.Run(() => statePublisher.Refresh()), log),
         };
         server = new ProtocolServer(services, core.Version, eventLog, statePublisher, journal, uploads, typingHub, identity, scheduled, unsettled, repeats, savedPhotos, history, core.Hermes,
-            core.CaughtUp, core.Tailnet, savedNames);
+            core.CaughtUp, core.Tailnet, history.SavedNames);
         step.Took("host.rest");
         // Loaded and started off this thread: a message found sending is carried as interrupted, one whose window
         // passed while the server was down is held, and the rest wait for their time. A start that fails is tried again

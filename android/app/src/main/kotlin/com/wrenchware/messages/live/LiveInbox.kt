@@ -227,8 +227,8 @@ class LiveInbox(
             override fun redrawAll() = publish("read")
             override suspend fun refresh(chatId: String) = refreshChat(chatId)
             override fun row(chatId: String) = summaries[chatId]
-            override fun onScreen(chatId: String) = isVisible(chatId)
-            override suspend fun readOnScreen() { visible?.let { open -> markReadNow(open, explicit = false, stillLooking(open)) } }
+            override fun onScreen(chatId: String) = gate.onScreen(chatId)
+            override suspend fun readOnScreen() = readOpen()
         },
         scope, log,
     )
@@ -273,8 +273,10 @@ class LiveInbox(
     private var messengerScope: String? = null
     /** Each account's one-way scope, which its saved messages are filed under (HostIdentity.SavedScopes): account id to scope. */
     private var savedScopes: Map<String, String> = emptyMap()
-    private var visible: String? = null
-    private var foreground = true
+    /** What is open on screen, whether the app is in front, and when an automatic read may fire (ReadGate). */
+    private val gate = ReadGate(::membersOf)
+    private val visible get() = gate.visible
+    private val foreground get() = gate.foreground
     /** The provider conversations open on screen with the app in front, for Firebase's thread to read ([onScreen]); empty otherwise. */
     @Volatile private var looking: Set<String> = emptySet()
     // Called on this inbox's own thread whenever [visible] or [foreground] changes.
@@ -880,10 +882,7 @@ class LiveInbox(
                     // Where the frames carry them, typing ends by the frame that brings the message (historyChanged, rowChanged).
                     if (!framed) typingNotes.landed(chatId, arrived.ifEmpty { listOfNotNull(summaries[chatId]?.preview) })
                 }
-                if (change.isNewMessage == true && !framed && conversation != null && isVisible(chatId)) {
-                    val open = visible!!
-                    markReadNow(open, explicit = false, stillLooking(open))
-                }
+                if (change.isNewMessage == true && !framed && conversation != null && gate.onScreen(chatId)) readOpen()
                 return listOf(chatId)
             }
             RealtimeKind.MessageDeleted -> {
@@ -1069,7 +1068,7 @@ class LiveInbox(
         }
         publish("reconnect")
         // Its thread waited for this page, so it was not read when opened (open), or something arrived in it: read now, if it is still looked at.
-        if ((unread.isNotEmpty() || arrived) && open != null && foreground && visible == open) markReadNow(open, explicit = false, stillLooking(open))
+        if ((unread.isNotEmpty() || arrived) && open != null) readIfInFront(open)
     }
 
     private suspend fun refreshChat(chatId: String) {
@@ -1127,9 +1126,9 @@ class LiveInbox(
         if (lastChange.size > 64) lastChange.keys.firstOrNull { it != chatId }?.let { lastChange.remove(it) }
         val open = visible
         // On screen with the frames carrying it: what it held before, so an arrival is told from a message that changed or one older than it.
-        val held = if (isVisible(chatId) && framesCarry(chatId)) threadCopy.messagesOf(chatId) else null
+        val held = if (gate.onScreen(chatId) && framesCarry(chatId)) threadCopy.messagesOf(chatId) else null
         // The visit it arrived on: a read decided now is not made on a later one.
-        val wanted = if (held != null) stillLooking(open!!) else null
+        val wanted = if (held != null) gate.stillLooking(open!!) else null
         val behind = threadCopy.changed(change)
         if (!behind && held != null) arrived(chatId, WholeHistory.arrived(held, change.messages), wanted!!)
         // A member on screen whose page never came (it failed with the server there) waits with an empty thread: read when the server says it changed,
@@ -1144,7 +1143,7 @@ class LiveInbox(
             // Behind, with something new in it: read now, on the visit it arrived on.
             if (held != null) arrived(chatId, WholeHistory.arrived(held, result!!.messages), wanted!!)
             // Not read while its thread waited (markReadNow): read now, if it is still looked at.
-            else if (owed && foreground && visible == open) markReadNow(open!!, explicit = false, stillLooking(open))
+            else if (owed) readIfInFront(open!!)
         }
     }
 
@@ -1156,8 +1155,7 @@ class LiveInbox(
     private suspend fun arrived(chatId: String, messages: List<ChatMessage>, wanted: () -> Boolean) {
         if (messages.isEmpty()) return
         if (!catchUp.replaying) typingNotes.landed(chatId, messages)
-        val open = visible ?: return
-        if (!foreground || !wanted()) return
+        val open = gate.inFrontWhile(wanted) ?: return
         markReadNow(open, explicit = false, wanted)
         val newest = messages.maxOf { it.timestamp }
         if (summaries[chatId]?.lastActivity?.isBefore(newest) != false) readOnRow[chatId] = wanted
@@ -1176,7 +1174,7 @@ class LiveInbox(
         val line = change.row.preview
         if (!catchUp.replaying && line != null && (before == null || WholeHistory.order.compare(line, before) > 0)) typingNotes.landed(chatId, listOf(line))
         val wanted = readOnRow.remove(chatId) ?: return
-        if (foreground && isVisible(chatId) && wanted()) markReadNow(visible!!, explicit = false, wanted)
+        if (gate.onScreen(chatId)) gate.inFrontWhile(wanted)?.let { open -> markReadNow(open, explicit = false, wanted) }
     }
 
     /** The revision of the copy of [chatId] held or kept here, for a push's catch-up to sync from (PushCatchUp). */
@@ -1213,16 +1211,13 @@ class LiveInbox(
         try { pagesCame = opening(id) }
         finally {
             // Where a merge sends, once its members' pages are in: behind the read above, which it must not hold up.
-            if (look != null) scope.launch { lookBack(id, pagesCame, stillLooking(id), look) }
+            if (look != null) scope.launch { lookBack(id, pagesCame, gate.stillLooking(id), look) }
         }
     }
 
     // The opening of [id]; whether every member's page came, which its look-back needs.
     private suspend fun opening(id: String): Boolean {
-        visible = id
-        visit++
-        // A hold from another app's link lasts for the visit it opened, not for another conversation or a later visit.
-        readHold?.let { hold -> readHold = if (hold.id == id && hold.visit == null) hold.copy(visit = visit) else null }
+        gate.open(id)
         lookingChanged()
         // When it began opening, for the diary's lines on what it draws from here.
         val opened = threadCopy.opened(id)
@@ -1249,7 +1244,7 @@ class LiveInbox(
         }
         // Read on this phone the moment it is opened, rather than bold for the seconds the connection and page take. Only here: the service is
         // told below, once the page has come, so it is never read up to an older message; something newer than this is unread again.
-        if (foreground && visible == id && readHold?.id != id && reads.openedEarly(members.mapNotNull { summaries[it] })) publish(listOf(id), "open_read_early")
+        if (gate.readsEarly(id) && reads.openedEarly(members.mapNotNull { summaries[it] })) publish(listOf(id), "open_read_early")
         val loads = threadCopy.toRead(members, foldedCalls)
         // Whether every member read here came: only then does the server hold each, which a look-back from its copy alone needs (lookBack).
         var pagesCame = true
@@ -1270,7 +1265,7 @@ class LiveInbox(
         permissions(id)
         publish(listOf(id), "open_permissions")
         // Only if the person is still looking at it: one tapped and left while its history came is not read.
-        if (foreground && visible == id) markReadNow(id, explicit = false, stillLooking(id))
+        readIfInFront(id)
         // As after a list read, at most every half hour: one left open on a steady connection reads no list for hours.
         scope.launch { checkCopies() }
         return pagesCame
@@ -1282,7 +1277,7 @@ class LiveInbox(
      */
     fun retryPage(id: String) = scope.launch {
         // The visit tapped in: one left and opened again meanwhile reads by its own page, not this one.
-        val looking = stillLooking(id)
+        val looking = gate.stillLooking(id)
         val again = threadCopy.retry(membersOf(id))
         if (again.isEmpty()) return@launch
         threadCopy.beginReading(again)
@@ -1302,7 +1297,7 @@ class LiveInbox(
     private fun unheld(id: String) = membersOf(id).filter { !threadCopy.holds(it) && !(isMerge(id) && callPreview(it) != null) }
 
     fun close(id: String) = scope.launch {
-        if (visible == id) { visible = null; lookingChanged() }
+        if (gate.close(id)) lookingChanged()
         routeLooks.left(id)
         drafts.letGo(visible)
         // Still drawn as the screen leaves it: the diary's thread lines follow it through this last change.
@@ -1349,35 +1344,29 @@ class LiveInbox(
         val due = threadCopy.olderRetryDue(visible?.takeIf { foreground }) ?: return
         log("live history older retried")
         // Asked again as the load begins: a close queued before it ends the retry (an older page can be a request to the service, Instagram's among them).
-        loadOlder(due, onlyIf = stillLooking(due))
+        loadOlder(due, onlyIf = gate.stillLooking(due))
     }
 
     fun setForeground(value: Boolean) = scope.launch {
-        foreground = value
+        gate.setForeground(value)
         lookingChanged()
         // A merge's look-back cut short by going behind looks again, rather than leaving the person to choose a service after a moment away.
         if (value) visible?.takeIf(::isMerge)?.let { id ->
-            routeLooks.resume(id)?.let { look -> publish(listOf(id), "route_resume"); scope.launch { lookBack(id, unheld(id).isEmpty(), stillLooking(id), look) } }
+            routeLooks.resume(id)?.let { look -> publish(listOf(id), "route_resume"); scope.launch { lookBack(id, unheld(id).isEmpty(), gate.stillLooking(id), look) } }
         }
         // Drawn while the check below waits on the server, not ahead of it.
         if (value && timerOwed) { timerOwed = false; scope.launch { publish("timer") } }
         // Back in front, the state the phone says anyway doubles as a check that the connection still answers: Android may have frozen the app with it
         // open, and a connection neither end has seen die would otherwise hold every read until its ping fails (tens of seconds).
         stateClient(probe = value)
-        if (value) visible?.let { open -> markReadNow(open, explicit = false, stillLooking(open)) }
+        if (value) readOpen()
     }
 
-    private fun isVisible(chatId: String) = foreground && visible != null && chatId in membersOf(visible!!)
+    // An automatic read of what is open on screen, for the visit on screen now; ReadGate's check before it leaves says whether it goes.
+    private suspend fun readOpen() { visible?.let { open -> markReadNow(open, explicit = false, gate.stillLooking(open)) } }
 
-    // Counts openings of a conversation: an automatic read belongs to the visit that decided it. Left and opened again while its mark waited for a connection,
-    // the new visit marks for itself once its own page is in (Google Voice marks the whole thread, so the old mark could take in what arrived since).
-    @Volatile private var visit = 0L
-
-    /** Whether the person is still on the visit to [open] that is on screen now: an automatic read's [markReadNow] check, asked right before it leaves. */
-    private fun stillLooking(open: String): () -> Boolean {
-        val decided = visit
-        return { foreground && visible == open && visit == decided }
-    }
+    // An automatic read of [id], if it is open on screen with the app in front (ReadGate.inFront).
+    private suspend fun readIfInFront(id: String) { if (gate.inFront(id)) markReadNow(id, explicit = false, gate.stillLooking(id)) }
 
     // What this phone tells the server of itself (client.state), whenever any of it changes: present while the app is in front, never busy, the services
     // read privately as the shared choice says (all of them until it is known), and no objection to link previews, so the PC's own choice decides
@@ -1456,30 +1445,23 @@ class LiveInbox(
         return !plan.isEmpty
     }
 
-    // A conversation another app opened (an sms: link, the dialer's Message): not read by being on screen until the person touches or types in it, as
-    // any app or web page can open one. [visit] is the visit it opened, once open() has begun it.
-    private data class ReadHold(val id: String, val visit: Long?)
-    @Volatile private var readHold: ReadHold? = null
-
-    /** [id] is about to open at another app's asking: it is not marked read until [touched]. Set before the screen opens it. */
-    fun holdRead(id: String) { readHold = ReadHold(id, null) }
+    /** [id] is about to open at another app's asking (an sms: link, the dialer's Message): not marked read until [touched]. Set before the screen opens it. */
+    fun holdRead(id: String) = gate.hold(id)
 
     /** The person touched or typed in [id]: a hold from another app's link ends, and it is read as any open conversation is. */
     fun touched(id: String) {
-        if (readHold?.id != id) return
+        if (!gate.holds(id)) return
         scope.launch {
-            if (readHold?.id != id) return@launch
-            readHold = null
+            if (!gate.touched(id)) return@launch
             log("live read hold ended reason=touched")
-            if (foreground && visible == id) markReadNow(id, explicit = false, stillLooking(id))
+            readIfInFront(id)
         }
     }
 
     private suspend fun markReadNow(id: String, explicit: Boolean, wanted: () -> Boolean = { true }) {
-        if (!explicit && readHold?.id == id) { log("live read held back reason=outside"); return }
-        // Opening one waits for its page when its copy is older than the server's, or, open on screen, when it has none yet and its thread shows none of its
-        // messages (ReadState.begin): told read sooner, the service would take it as read up to the list's newest line, unseen.
-        val waiting = if (explicit) 0 else (membersOf(id).filter(threadCopy::isStale) + if (id == visible) unheld(id) else emptyList()).distinct().size
+        if (gate.heldBack(id, explicit)) { log("live read held back reason=outside"); return }
+        // An automatic read waits for the page of each member whose copy has not reached the server's newest (ReadGate.waiting, ReadState.begin).
+        val waiting = gate.waiting(id, explicit, threadCopy::isStale) { unheld(id) }
         if (!reads.begin(membersOf(id), explicit, waiting)) return
         val view = shared()
         // Only this conversation's row is drawn again, and only for what changed: the whole list two or three times a read, and once per conversation

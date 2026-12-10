@@ -51,7 +51,8 @@ internal static class SharedRig
         public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) => Inner.GetMessagesAsync(chatId, olderThan, cancellationToken);
     }
 
-    // The store's clock: the system's, unless a check sets the moment.
+    // The store's clock: the system's, unless a check sets the moment. Not ManualClock: the shared host's own timers
+    // and waits must run in real time.
     internal sealed class StoreClock : TimeProvider
     {
         private long ticks = -1;

@@ -729,12 +729,6 @@ internal static class ProtocolMutationChecks
 
     // ---- The journal on its own ----
 
-    private sealed class Clock : TimeProvider
-    {
-        public DateTimeOffset Now = new(2026, 10, 8, 12, 0, 0, TimeSpan.Zero);
-        public override DateTimeOffset GetUtcNow() => Now;
-    }
-
     private static Task<byte[]> Ok(CancellationToken _) => Task.FromResult("{\"ok\":true}"u8.ToArray());
 
     private static async Task PruningAsync()
@@ -766,7 +760,7 @@ internal static class ProtocolMutationChecks
         Console.WriteLine("PASS The journal holds at most MaxEntries operations, drops the oldest finished first, never drops a running one, and a pruned id is simply unknown");
 
         // By age: from the moment an operation finished.
-        var clock = new Clock();
+        var clock = new ManualClock(new(2026, 10, 8, 12, 0, 0, TimeSpan.Zero));
         var aged = new OperationJournal(clock) { MaxAge = TimeSpan.FromHours(1) };
         await aged.ExecuteAsync("old", "fp", Ok, CancellationToken.None);
         clock.Now += TimeSpan.FromMinutes(40);

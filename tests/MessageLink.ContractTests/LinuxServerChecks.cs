@@ -266,7 +266,7 @@ internal static class LinuxServerChecks
         var root = Temporary();
         try
         {
-            var clock = new Clock();
+            var clock = new ManualClock(new(2026, 10, 9, 12, 0, 0, TimeSpan.Zero));
             var lines = new List<string>();
             var protector = new UnmarkedXorProtector();
             RestoreLedger Open() => RestoreLedger.For(root, protector, clock, lines.Add);
@@ -632,12 +632,6 @@ internal static class LinuxServerChecks
         using var aes = new System.Security.Cryptography.AesGcm(key, 16);
         aes.Encrypt(result.AsSpan(4, 12), plain, result.AsSpan(16, plain.Length), result.AsSpan(16 + plain.Length), "Message Link server Messenger retained history v1"u8);
         return result;
-    }
-
-    private sealed class Clock : TimeProvider
-    {
-        public DateTimeOffset Now = new(2026, 10, 9, 12, 0, 0, TimeSpan.Zero);
-        public override DateTimeOffset GetUtcNow() => Now;
     }
 
     private sealed class RefusableXor : IStateProtector

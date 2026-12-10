@@ -875,7 +875,9 @@ internal static class TypingChannelChecks
     }
 
     // Time moves only when the check moves it. A timer fires at its own moment, in order, on the thread that moved the
-    // clock, so whatever it wakes runs before the clock moves on.
+    // clock, so whatever it wakes runs before the clock moves on. Not ManualClock, which moves to the end of an Advance
+    // before firing what came due and fires a periodic timer once per Advance: the typing channel's checks need each
+    // timer at its own moment, and a hook inside a read.
     internal sealed class Clock(DateTimeOffset start) : TimeProvider
     {
         private readonly object gate = new();

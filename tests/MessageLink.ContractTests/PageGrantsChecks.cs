@@ -30,38 +30,12 @@ internal static class PageGrantsChecks
         if (!value) throw new Exception($"Assertion failed at PageGrantsChecks.cs:{line}{(what is null ? "" : " " + what)}");
     }
 
-    // A clock whose timers fire only when the check says.
-    private sealed class Clock : TimeProvider
-    {
-        public DateTimeOffset Now = new(2026, 11, 29, 12, 0, 0, TimeSpan.Zero);
-        public readonly List<Timer> Timers = [];
-        public override DateTimeOffset GetUtcNow() => Now;
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            var timer = new Timer(callback, state, this);
-            Timers.Add(timer);
-            return timer;
-        }
-        public int Live => Timers.Count(timer => !timer.Disposed);
-        public void Fire() { foreach (var timer in Timers.Where(timer => !timer.Disposed).ToArray()) timer.Callback(timer.State); }
-
-        public sealed class Timer(TimerCallback callback, object? state, Clock clock) : ITimer
-        {
-            public TimerCallback Callback => callback;
-            public object? State => state;
-            public bool Disposed;
-            public bool Change(TimeSpan dueTime, TimeSpan period) => !Disposed;
-            public void Dispose() { Disposed = true; _ = clock; }
-            public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
-        }
-    }
-
     private static readonly TimeSpan Life = TimeSpan.FromMinutes(10);
 
     // A grant lives for its lifetime from when it was given, and not a moment past it; a sliding one from its last use.
     private static void Lifetimes()
     {
-        var clock = new Clock();
+        var clock = new ManualClock(new(2026, 11, 29, 12, 0, 0, TimeSpan.Zero));
         using var fixedLife = new PageGrants<string>(clock, new GrantRules(Life, 4));
         var token = fixedLife.Issue("v", "s");
         Check(Regex.IsMatch(token, "^[0-9a-f]{64}$"), "a token is 32 random bytes as hex: " + token);
@@ -99,7 +73,7 @@ internal static class PageGrantsChecks
     // nothing for anyone.
     private static void SingleUse()
     {
-        var clock = new Clock();
+        var clock = new ManualClock(new(2026, 11, 29, 12, 0, 0, TimeSpan.Zero));
         var dropped = new List<string>();
         using var grants = new PageGrants<string>(clock, new GrantRules(Life, 4), dropped.Add);
         var token = grants.Issue("pass", "s");
@@ -119,7 +93,7 @@ internal static class PageGrantsChecks
     // Each grant is its session's alone; one given before a sign-in (setup) only to a browser with none.
     private static void Bindings()
     {
-        var clock = new Clock();
+        var clock = new ManualClock(new(2026, 11, 29, 12, 0, 0, TimeSpan.Zero));
         using var grants = new PageGrants<string>(clock, new GrantRules(Life, 4));
         var mine = grants.Issue("v", "session-a");
         Check(grants.TryUse(mine, "session-a", out _) && !grants.TryUse(mine, "session-b", out _) && !grants.TryUse(mine, null, out _) && !grants.TryUse(mine, "session-a ", out _),
@@ -132,7 +106,7 @@ internal static class PageGrantsChecks
     // At most so many: one more pushes out the oldest (a slot of one is replaced), and the store says so.
     private static void Capacity()
     {
-        var clock = new Clock();
+        var clock = new ManualClock(new(2026, 11, 29, 12, 0, 0, TimeSpan.Zero));
         var dropped = new List<string>();
         using var slot = new PageGrants<string>(clock, new GrantRules(Life, 1), dropped.Add);
         var first = slot.Issue("first", "s");
@@ -149,7 +123,7 @@ internal static class PageGrantsChecks
     // ran out.
     private static void PutBack()
     {
-        var clock = new Clock();
+        var clock = new ManualClock(new(2026, 11, 29, 12, 0, 0, TimeSpan.Zero));
         using var grants = new PageGrants<string>(clock, new GrantRules(Life, 1));
         var token = grants.Issue("choice", "s");
         clock.Now += TimeSpan.FromMinutes(4);
@@ -178,34 +152,26 @@ internal static class PageGrantsChecks
     // as long as the server runs), and the sweep runs only while something is held.
     private static void Sweep()
     {
-        var clock = new Clock();
+        var clock = new ManualClock(new(2026, 11, 29, 12, 0, 0, TimeSpan.Zero));
         var dropped = new List<string>();
         using var grants = new PageGrants<string>(clock, new GrantRules(Life, 4), dropped.Add);
-        Check(clock.Live == 0, "a sweep ran with nothing held");
+        Check(clock.Pending == 0, "a sweep ran with nothing held");
         grants.Issue("secret", "s");
-        Check(clock.Live == 1, "nothing sweeps a held grant");
-        clock.Now += Life - TimeSpan.FromSeconds(1);
-        clock.Fire();
-        Check(dropped.Count == 0 && clock.Live == 1, "the sweep dropped a live grant");
-        clock.Now += TimeSpan.FromSeconds(1);
-        clock.Fire();
-        Check(dropped.SequenceEqual(["secret"]) && clock.Live == 0, "the sweep left an ended grant, or kept running with nothing held");
+        Check(clock.Pending == 1, "nothing sweeps a held grant");
+        clock.Advance(Life - TimeSpan.FromSeconds(1));
+        Check(dropped.Count == 0 && clock.Pending == 1, "the sweep dropped a live grant");
+        clock.Advance(PageGrants<string>.SweepEvery);
+        Check(dropped.SequenceEqual(["secret"]) && clock.Pending == 0, "the sweep left an ended grant, or kept running with nothing held");
         // Disposed of: every grant is forgotten and said, none is handed out, and no new one is taken.
         dropped.Clear();
         var kept = grants.Issue("kept", "s");
         grants.Dispose();
-        Check(dropped.SequenceEqual(["kept"]) && !grants.TryUse(kept, "s", out _) && clock.Live == 0, "a disposed store kept a grant");
+        Check(dropped.SequenceEqual(["kept"]) && !grants.TryUse(kept, "s", out _) && clock.Pending == 0, "a disposed store kept a grant");
         try { grants.Issue("after", "s"); Check(false, "a disposed store took a grant"); } catch (ObjectDisposedException) { }
         Console.WriteLine("PASS Page grants past their lifetime are swept away while nobody asks, said to their owner, and the sweep runs only while one is held");
     }
 
     // ---- The page with no listener ----
-
-    internal sealed class PageClock : TimeProvider
-    {
-        public DateTimeOffset Now = new(2026, 11, 29, 12, 0, 0, TimeSpan.Zero);
-        public override DateTimeOffset GetUtcNow() => Now;
-    }
 
     internal sealed record Answer(int Status, string? Location, IReadOnlyList<string> Cookies, string Body)
     {
@@ -216,7 +182,7 @@ internal static class PageGrantsChecks
     internal sealed class Bench : IAsyncDisposable
     {
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "messages-grants-" + Guid.NewGuid().ToString("N"));
-        public PageClock Clock { get; } = new();
+        public ManualClock Clock { get; } = new(new(2026, 11, 29, 12, 0, 0, TimeSpan.Zero));
         public List<string> Lines { get; } = [];
         public List<string> Shown { get; } = [];
         public ServerPage Page { get; private set; } = null!;

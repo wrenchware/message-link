@@ -1003,12 +1003,6 @@ internal static class PushChecks
         }
     }
 
-    private sealed class ManualClock : TimeProvider
-    {
-        public DateTimeOffset Now = new(2026, 10, 30, 12, 0, 0, TimeSpan.Zero);
-        public override DateTimeOffset GetUtcNow() => Now;
-    }
-
     // The test push: urgent, kind test, its id the phone answers with; shown, not within 30 s, refused with Google's
     // status, the address gone; and each push's outcome counted per phone for the health.
     private static async Task TestPushAsync()
@@ -1020,7 +1014,7 @@ internal static class PushChecks
             using var phone = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             var auth = RandomNumberGenerator.GetBytes(16);
             await registry.SetAsync(new PushRegistry.Registration("phone", "token-phone", "com.wrenchware.messages", WebPushEncryption.Point(phone), auth, DateTimeOffset.UtcNow, true));
-            var clock = new ManualClock();
+            var clock = new ManualClock(new(2026, 10, 30, 12, 0, 0, TimeSpan.Zero));
             var lines = new List<string>();
             var health = new PushHealth(clock, lines.Add);
             var transport = new StatusTransport(new(PushOutcome.Sent, 200));

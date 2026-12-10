@@ -30,7 +30,7 @@ internal static class StartupPauseChecks
 
     private static void Pause()
     {
-        var clock = new Clock(new DateTimeOffset(2026, 5, 10, 10, 0, 0, TimeSpan.FromHours(2)), PlusTwo);
+        var clock = new ManualClock(new DateTimeOffset(2026, 5, 10, 10, 0, 0, TimeSpan.FromHours(2)), PlusTwo);
         var pause = new NotificationPause(clock);
         var changes = 0;
         pause.Changed += (_, _) => changes++;
@@ -227,7 +227,7 @@ internal static class StartupPauseChecks
     {
         var pause = new NotificationPause();
         var f = new Fixture();
-        var clock = new RepeatClock();
+        var clock = new ManualClock(DateTimeOffset.UtcNow);
         var preferences = new NotificationPreferences { RepeatInterval = TimeSpan.FromMinutes(15), AwayReason = NotificationPause.Compose(pause, () => null) };
         var observer = new NotificationObserver(f.Backend, f.Backend, f.Backend, f.Tokens, f.Store, f.Presenter, preferences);
         using var repeats = new NotificationRepeatService(observer, f.Backend, f.Backend, f.Tokens, f.Store, f.Presenter, preferences, clock: clock);
@@ -237,10 +237,10 @@ internal static class StartupPauseChecks
         Check(f.Presenter.Shown == 1);
         pause.PauseFor(TimeSpan.FromHours(1));
         Check(preferences.AwayReason() is not null);
-        clock.Advance();
+        clock.Advance(TimeSpan.FromMinutes(15));
         Check(await repeats.DeliverDueAsync() == 0 && f.Presenter.Shown == 1);
         pause.Resume();
-        clock.Advance();
+        clock.Advance(TimeSpan.FromMinutes(15));
         Check(await repeats.DeliverDueAsync() == 1 && f.Presenter.Shown == 2 && f.Presenter.Last is { IsRepeat: true });
         Check(f.Backend.Reads == 0 && f.Backend.Sends == 0);
         Console.WriteLine("PASS Unread repeats stay quiet while paused and resume with the pause");
@@ -362,20 +362,6 @@ internal static class StartupPauseChecks
 
     private static void Check(bool value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     { if (!value) throw new Exception($"Startup and pause assertion failed at StartupPauseChecks.cs:{line}"); }
-
-    private sealed class Clock(DateTimeOffset now, TimeZoneInfo zone) : TimeProvider
-    {
-        public DateTimeOffset Now = now;
-        public override DateTimeOffset GetUtcNow() => Now.ToUniversalTime();
-        public override TimeZoneInfo LocalTimeZone => zone;
-    }
-
-    private sealed class RepeatClock : TimeProvider
-    {
-        private DateTimeOffset now = DateTimeOffset.UtcNow;
-        public override DateTimeOffset GetUtcNow() => now;
-        public void Advance() => now += TimeSpan.FromMinutes(15);
-    }
 
     // The notification fakes from NotificationChecks, as much of them as these checks use.
     private sealed class Fixture

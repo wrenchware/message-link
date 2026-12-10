@@ -185,8 +185,10 @@ internal static class PhoneContactsChecks
                 "a contact key from elsewhere was kept");
             await Until(() => google.Sends.Count > sends, "the search did not wake the phone");
             Check((string?)JsonNode.Parse(google.Sends[^1])!["message"]!["android"]!["priority"] == "HIGH", "a search's wake was not urgent");
-            Check((await Within(pc.CallAsync<PhoneContactSearchParams, PhoneContactSearch>(ProtocolMethods.PhoneContactsSearch, new("Bea")))).State == PhoneContactSearchStates.NoAnswer,
-                "a search the phone never answered");
+            // The server's clock moves only when the check moves it, past the search's wait until the call ends.
+            var unanswered = pc.CallAsync<PhoneContactSearchParams, PhoneContactSearch>(ProtocolMethods.PhoneContactsSearch, new("Bea"));
+            await Until(() => { server.Time.Advance(queue.SearchWait); return unanswered.IsCompleted; }, "the search never ran out");
+            Check((await Within(unanswered)).State == PhoneContactSearchStates.NoAnswer, "a search the phone never answered");
             Check(await Throws<Exception>(() => Within(pc.CallAsync<PhoneContactSearchParams, PhoneContactSearch>(ProtocolMethods.PhoneContactsSearch, new("A")))), "a one-letter search");
 
             // The PC's own service: told at once when the phone answers within its wait, later when it does not, and
@@ -294,7 +296,7 @@ internal static class PhoneContactsChecks
         var folder = Path.Combine(Path.GetTempPath(), "messages-contacts-offline-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var clock = new ContactClock();
+            var clock = new ManualClock(new(2026, 11, 6, 0, 0, 0, TimeSpan.Zero));
             var protector = new XorProtector();
             var lines = new List<string>();
             Task<PhoneContactsQueue> Open() => PhoneContactsQueue.LoadAsync(folder, protector, _ => true, _ => "Synthetic phone", _ => false, _ => false,
@@ -349,12 +351,6 @@ internal static class PhoneContactsChecks
             Console.WriteLine("PASS Offline new contact, existing contact and photo set/remove requests survive restart once; answers drop photo bytes, account changes strand existing-contact requests, and expired requests never reach the phone");
         }
         finally { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); }
-    }
-
-    private sealed class ContactClock : TimeProvider
-    {
-        public DateTimeOffset Now = new(2026, 11, 6, 0, 0, 0, TimeSpan.Zero);
-        public override DateTimeOffset GetUtcNow() => Now;
     }
 
     // What only the window shows: every way to Add to contacts asks whether a phone saves contacts, and nothing reaches

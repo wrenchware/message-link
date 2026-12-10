@@ -13,7 +13,8 @@ internal static class Quick
     // through all twelve seconds of them, once per send.
     public static readonly TimeSpan Lookup = TimeSpan.FromMilliseconds(10);
     // For code that takes a TimeProvider: its timers (and so its Task.Delay) run at a tenth of their length, while the
-    // clock it reads is the real one, so an age compared against the time still reads true.
+    // clock it reads is the real one, so an age compared against the time still reads true. Not ManualClock: time here
+    // runs on its own, only faster for timers.
     public static readonly TimeProvider Timers = new ScaledTimers(0.1);
 
     // The feed a SyncViewModel runs, made as the client composition makes the window's (ComposedClient.Feed): its own lines go to log.

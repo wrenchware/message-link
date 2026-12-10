@@ -38,12 +38,6 @@ internal static class MlinkConnectionChecks
         if (!value) throw new Exception($"Assertion failed at MlinkConnectionChecks.cs:{line}{(what is null ? "" : " " + what)}");
     }
 
-    private sealed class Clock : TimeProvider
-    {
-        public DateTimeOffset Now = new(2026, 11, 11, 12, 0, 0, TimeSpan.Zero);
-        public override DateTimeOffset GetUtcNow() => Now;
-    }
-
     private sealed class Scratch : IDisposable
     {
         public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "mlink-connection-" + Guid.NewGuid().ToString("N"));
@@ -85,9 +79,9 @@ internal static class MlinkConnectionChecks
         ConnectWait = Waits.Patience, StartWait = Waits.Patience, AppProtector = new UnmarkedXorProtector(), Join = new JoinOptions("Test terminal") { ConnectTimeout = Waits.Patience },
     };
 
-    private static async Task<(NetworkServer Host, Clock Clock, List<string> Log)> HostAsync(string folder, bool page = false)
+    private static async Task<(NetworkServer Host, ManualClock Clock, List<string> Log)> HostAsync(string folder, bool page = false)
     {
-        var clock = new Clock();
+        var clock = new ManualClock(new(2026, 11, 11, 12, 0, 0, TimeSpan.Zero));
         var log = new List<string>();
         var options = new NetworkServerOptions(folder, new UnmarkedXorProtector(), line => { lock (log) log.Add(line); }) { BindAddress = "127.0.0.1", Port = 0, Time = clock };
         if (page) options = NetworkRig.WithPassword(options);

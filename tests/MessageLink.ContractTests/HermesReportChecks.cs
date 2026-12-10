@@ -54,24 +54,13 @@ internal static partial class HermesReportChecks
 
     // ---- Rigs ----
 
-    internal sealed class Clock(DateTimeOffset start) : TimeProvider
-    {
-        private long ticks = start.UtcTicks;
-        public DateTimeOffset Now
-        {
-            get => new(Interlocked.Read(ref ticks), TimeSpan.Zero);
-            set => Interlocked.Exchange(ref ticks, value.UtcTicks);
-        }
-        public override DateTimeOffset GetUtcNow() => Now;
-    }
-
     /// <summary>A Hermes backend over the fake, with the profile mltest set up, its feed and log kept, on a clock of
     /// its own.</summary>
     internal sealed class Rig : IAsyncDisposable
     {
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "messages-reports-" + Guid.NewGuid().ToString("N"));
         public HermesChecks.FakeHermes Hermes { get; } = new();
-        public Clock Clock { get; } = new(new DateTimeOffset(2026, 11, 16, 12, 0, 0, TimeSpan.Zero));
+        public ManualClock Clock { get; } = new(new DateTimeOffset(2026, 11, 16, 12, 0, 0, TimeSpan.Zero));
         public ConcurrentQueue<string> Log { get; } = new();
         /// <summary>The store's protector, whose next save a check can hold.</summary>
         public HermesChecks.Protector Sealer { get; } = new();
@@ -135,7 +124,7 @@ internal static partial class HermesReportChecks
     {
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "messages-reportdoor-" + Guid.NewGuid().ToString("N")[..12]);
         public ConcurrentQueue<string> Log { get; } = new();
-        public Clock PageClock { get; } = new(new DateTimeOffset(2026, 10, 13, 12, 0, 0, TimeSpan.Zero));
+        public ManualClock PageClock { get; } = new(new DateTimeOffset(2026, 10, 13, 12, 0, 0, TimeSpan.Zero));
         public NetworkServer Host { get; private set; } = null!;
         public HttpClient Client { get; private set; } = null!;
         public string Origin => $"https://127.0.0.1:{Host.Port}";

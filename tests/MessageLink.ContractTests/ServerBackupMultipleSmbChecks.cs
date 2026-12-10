@@ -21,7 +21,7 @@ internal static partial class ServerBackupChecks
         var exports = registrations.ToDictionary(r => r.Key, r => new MultipleAccountBackupChecks.Exporter(r.Identity![..32]));
         var parent = new MultipleSmbMessenger(new Messenger(), exports.ToDictionary(p => p.Key, p => (IServerBackupMessenger)p.Value));
         var at = DateTimeOffset.UtcNow;
-        ServerBackupService Open(DateTimeOffset now) => new(made.Paths, made.Protector, null, parent, "test", _ => { }, new BackupClock(now)) { FileServer = new SmbFileServer(14459) };
+        ServerBackupService Open(DateTimeOffset now) => new(made.Paths, made.Protector, null, parent, "test", _ => { }, new ManualClock(now)) { FileServer = new SmbFileServer(14459) };
         var service = Open(at);
         Check(await service.ChooseSmbAsync("127.0.0.1", "fixture", "backups", "nobody", "", "fixture-only", token) == "chosen");
         await service.SetPasswordAsync(Password);

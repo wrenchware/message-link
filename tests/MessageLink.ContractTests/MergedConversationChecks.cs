@@ -158,7 +158,7 @@ internal static partial class MergedConversationChecks
         Console.WriteLine("PASS A confirmed photo preserves its merged timeline row and source even when another provider uses the same message ID");
 
         await f.Merges.SetAsync(id, g => g with { Archived = true });
-        var unarchiver = new IncomingMessageUnarchiver(f.Backend, f.Backend, f.State, new Clock()) { MergeOf = (chat, _) => Task.FromResult(f.Merges.Find(f.Merges.DisplayId(chat.Id))), MergeArrived = async (chat, _, lift, _) =>
+        var unarchiver = new IncomingMessageUnarchiver(f.Backend, f.Backend, f.State, new ManualClock(At.AddHours(1))) { MergeOf = (chat, _) => Task.FromResult(f.Merges.Find(f.Merges.DisplayId(chat.Id))), MergeArrived = async (chat, _, lift, _) =>
             {
                 if (!lift || f.Merges.Find(f.Merges.DisplayId(chat.Id)) is not { Archived: true } held) return false;
                 await f.Merges.SetAsync(held.Id, g => g with { Archived = false });
@@ -170,7 +170,7 @@ internal static partial class MergedConversationChecks
         await f.Merges.SetAsync(id, g => g with { Archived = true });
         Check(!await unarchiver.ObserveAsync(new(RealtimeKind.MessageChanged, a.Id, ["newest"], true), default));
         Check(f.Merges.Find(id)?.Archived == true);
-        var restarted = new IncomingMessageUnarchiver(f.Backend, f.Backend, f.State, new Clock()) { MergeOf = (chat, _) => Task.FromResult(f.Merges.Find(f.Merges.DisplayId(chat.Id))), MergeArrived = async (chat, _, lift, _) =>
+        var restarted = new IncomingMessageUnarchiver(f.Backend, f.Backend, f.State, new ManualClock(At.AddHours(1))) { MergeOf = (chat, _) => Task.FromResult(f.Merges.Find(f.Merges.DisplayId(chat.Id))), MergeArrived = async (chat, _, lift, _) =>
             {
                 if (!lift || f.Merges.Find(f.Merges.DisplayId(chat.Id)) is not { Archived: true } held) return false;
                 await f.Merges.SetAsync(held.Id, g => g with { Archived = false });
@@ -1296,7 +1296,7 @@ internal static partial class MergedConversationChecks
         "Synthetic " + chat + " " + id, "text", false, false, false, null, null, [], [], new(null, null, null, null, new Dictionary<string, bool?>()));
     // A service whose clock runs ahead of this PC's: its text already on screen is stamped later than a Send using
     // choice made after it. The send's own update observes that text again, which must not end the choice and flip the
-    // route back. The PC's clock is at minute 10 (RouteClock).
+    // route back. The PC's clock is at minute 10 (the fixture's clock).
     private static async Task ClockAheadAsync(ChatSummary a, ChatSummary b)
     {
         var f = new Fixture();
@@ -1415,11 +1415,9 @@ internal static partial class MergedConversationChecks
     {
         public FakeTokens Tokens = new("synthetic-profile"); public MemoryState Store = new(); public Backend Backend = new();
         public PrivateState State; public MergedConversations Merges; public MergedChatReader Reader;
-        public RouteClock Clock = new();
+        public ManualClock Clock = new(At.AddMinutes(10));
         public Fixture() { State = new(Store, Tokens); Merges = new(State, GoogleVoiceModels.TextRouteForCall, Clock); Reader = new(Backend, Merges); }
     }
-    private sealed class Clock : TimeProvider { public override DateTimeOffset GetUtcNow() => At.AddHours(1); }
-    private sealed class RouteClock : TimeProvider { public DateTimeOffset Now = At.AddMinutes(10); public override DateTimeOffset GetUtcNow() => Now; }
     private sealed class Backend : IChatReader, IMessageSender, IMessageActions, IChatSettingsBackend
     {
         public readonly List<(string Chat, string? Reply, string Text)> Sent = [];

@@ -127,28 +127,28 @@ internal static class NotificationOptionChecks
             var chat = f.Add(f.Backend.Chat with { Id = "messenger:a", Network = "Messenger", Title = "Synthetic chat" }, "Synthetic hello");
             f.Preferences.Options = NotificationOptions.Default.WithSound("Messenger", NotificationSound.Reminder);
             f.Preferences.RepeatInterval = TimeSpan.FromMinutes(15);
-            var clock = new RepeatClock();
+            var clock = new ManualClock(DateTimeOffset.UtcNow);
             var observer = await f.ObserverAsync();
             using var repeats = new NotificationRepeatService(observer, f.Backend, f.Backend, f.Tokens, f.Store, f.Shaped, f.Preferences, clock: clock);
             await observer.ObserveAsync(new(RealtimeKind.MessageChanged, chat.Id, ["m"]), default);
             Check(f.Presenter.Shown.Single().Sound == NotificationSound.Reminder);
-            clock.Advance(); Check(await repeats.DeliverDueAsync() == 1);
+            clock.Advance(TimeSpan.FromMinutes(15)); Check(await repeats.DeliverDueAsync() == 1);
             Check(f.Presenter.Shown[^1] is { IsRepeat: true, Sound: NotificationSound.Reminder, Title: "Synthetic chat", Preview: "Synthetic hello" });
             f.Preferences.Options = f.Preferences.Options with { Detail = NotificationDetail.None };
-            clock.Advance(); Check(await repeats.DeliverDueAsync() == 1);
+            clock.Advance(TimeSpan.FromMinutes(15)); Check(await repeats.DeliverDueAsync() == 1);
             Check(f.Presenter.Shown[^1] is { IsRepeat: true, Sound: NotificationSound.Reminder, Title: "Message Link", Preview: "New message" });
             f.Preferences.Options = f.Preferences.Options.WithCustomSound("Messenger", "mine.wav");
-            clock.Advance(); Check(await repeats.DeliverDueAsync() == 1);
+            clock.Advance(TimeSpan.FromMinutes(15)); Check(await repeats.DeliverDueAsync() == 1);
             Check(f.Presenter.Shown[^1] is { IsRepeat: true, Sound: NotificationSound.Custom, CustomSound: "mine.wav" });
             // Turned off since: the repeat stops.
             f.Preferences.Options = f.Preferences.Options.WithService("Messenger", false);
             var before = f.Presenter.Shown.Count;
             var resolves = f.Backend.Resolves;
-            clock.Advance(); Check(await repeats.DeliverDueAsync() == 0);
+            clock.Advance(TimeSpan.FromMinutes(15)); Check(await repeats.DeliverDueAsync() == 0);
             Check(f.Presenter.Shown.Count == before && observer.DeliverySummary.Contains("repeat not shown (service off)"));
             // Forgotten before anything is read for it: not counted as shown, not checked again, said once.
             Check(f.Backend.Resolves == resolves);
-            clock.Advance(); Check(await repeats.DeliverDueAsync() == 0 && f.Backend.Resolves == resolves);
+            clock.Advance(TimeSpan.FromMinutes(15)); Check(await repeats.DeliverDueAsync() == 0 && f.Backend.Resolves == resolves);
             Check(observer.DeliverySummary.Split("repeat not shown (service off)").Length == 2);
             Check(f.Backend.Reads == 0 && f.Backend.Sends == 0);
         });
@@ -312,13 +312,6 @@ internal static class NotificationOptionChecks
         public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(Chats.GetValueOrDefault(chatId) ?? Chat);
         public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-    }
-
-    private sealed class RepeatClock : TimeProvider
-    {
-        private DateTimeOffset now = DateTimeOffset.UtcNow;
-        public override DateTimeOffset GetUtcNow() => now;
-        public void Advance() => now += TimeSpan.FromMinutes(15);
     }
 
     private sealed class MappedStore : INotificationStore

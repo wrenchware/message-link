@@ -579,7 +579,7 @@ internal static class ActivityStreamChecks
     {
         var store = new MemoryState();
         var tokens = new FakeTokens("activity-profile");
-        var merges = new MergedConversations(new PrivateState(store, tokens), clock: new InstantClock(T0));
+        var merges = new MergedConversations(new PrivateState(store, tokens), clock: new ManualClock(T0) { Timers = ClockTimers.AtOnce });
         await merges.EnsureLoadedAsync();
         var a = Chat("messenger:pa", type: "single", title: "Pat");
         var b = Chat("instagram:pb", type: "single", title: "Pat") with { Network = "Instagram" };
@@ -628,7 +628,7 @@ internal static class ActivityStreamChecks
     {
         public readonly PeekFake Peek = new();
         public readonly FakeTokens Tokens = new("activity-profile");
-        public readonly InstantClock Clock = new(T0);
+        public readonly ManualClock Clock = new(T0) { Timers = ClockTimers.AtOnce };
         public readonly ActivityStream Stream;
         private readonly CancellationTokenSource stop = new();
         private readonly Task worker;
@@ -675,20 +675,6 @@ internal static class ActivityStreamChecks
         { Interlocked.Increment(ref Reads); throw new Exception("must not be called"); }
         public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default)
         { Interlocked.Increment(ref Reads); throw new Exception("must not be called"); }
-    }
-
-    // Now is set by hand; every timer fires at once, so the stream's waits cost the checks nothing.
-    private sealed class InstantClock(DateTimeOffset start) : TimeProvider
-    {
-        private long ticks = start.UtcTicks;
-        public DateTimeOffset Now
-        {
-            get => new(Interlocked.Read(ref ticks), TimeSpan.Zero);
-            set => Interlocked.Exchange(ref ticks, value.UtcTicks);
-        }
-        public override DateTimeOffset GetUtcNow() => Now;
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
-            System.CreateTimer(callback, state, dueTime == Timeout.InfiniteTimeSpan ? dueTime : TimeSpan.Zero, Timeout.InfiniteTimeSpan);
     }
 
     // The outbox's provider: counts submissions and lookups, answers with what the check sets.

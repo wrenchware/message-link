@@ -78,6 +78,9 @@ internal static partial class ServerBackupChecks
         Console.WriteLine("PASS Four simulated days of added-account disconnection or repeated export failure write partial archives no more than daily across restart, preserve older dailies and complete anchors, and still warn when stale");
     }
 
+    // Hands each timer the schedule sets to the check, which fires it whatever its due time once it has moved the time on
+    // an hour: the next timer is how the check knows that hour's work is done. Not ManualClock, which fires a timer only
+    // at its own moment.
     private sealed class ScheduleClock(DateTimeOffset now) : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = now;

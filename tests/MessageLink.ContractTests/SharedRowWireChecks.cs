@@ -136,11 +136,6 @@ internal static class SharedRowWireChecks
     private static Task ConnectedAsync(TestClient client) => Until(async () => (await client.Replica.ServerKnownAsync()) is { Settling: false, Version: >= ProtocolVersion.SharedReading },
         "the first connection to settle");
 
-    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => now;
-    }
-
     // The writes against a fixture: as many, each with the fixture's key and its payload byte for byte once the
     // placeholders are filled in. On a difference the writes are printed as they came, for a reader to see what moved.
     // A removal matches no fixture entry. Each placeholder stands for a store-made id's 32 hex digits alone, which it
@@ -268,7 +263,7 @@ internal static class SharedRowWireChecks
     private static async Task MergesAsync()
     {
         using var host = new TestServer();
-        using (var client = Client(host, host.Folder.Sub("merges"), new FixedClock(MergeNow)))
+        using (var client = Client(host, host.Folder.Sub("merges"), new ManualClock(MergeNow)))
         {
             await ConnectedAsync(client);
             var ids = await Within(ChangeMergesAsync(client.Merges));
@@ -277,7 +272,7 @@ internal static class SharedRowWireChecks
             await HeldAsync(host, MergesKey, Seam(client).Writes.All, "the merges");
         }
         var local = new Local();
-        var made = await Within(ChangeMergesAsync(new MergedConversations(new PrivateState(local, new FakeTokens(LocalKey)), clock: new FixedClock(MergeNow))));
+        var made = await Within(ChangeMergesAsync(new MergedConversations(new PrivateState(local, new FakeTokens(LocalKey)), clock: new ManualClock(MergeNow))));
         Same("the merges over state.db", local.Writes.All, MergesFixture, made);
         Console.WriteLine("PASS The merges write the fixture's key and bytes for a merge, a timed mute, a sending choice, an added and a removed member, a rename and an unmerge, over a replica and over state.db alike");
     }

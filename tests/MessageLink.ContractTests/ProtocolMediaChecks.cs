@@ -248,13 +248,6 @@ internal static partial class ProtocolMediaChecks
 
     private static ProtocolServices HostOf(MediaFake fake, UploadStore? store) => new(Attachments: fake, Media: fake, AttachmentBatches: fake, Uploads: store);
 
-    private sealed class ManualClock : TimeProvider
-    {
-        public DateTimeOffset Now = new(2026, 10, 8, 12, 0, 0, TimeSpan.Zero);
-        public override DateTimeOffset GetUtcNow() => Now;
-        public void Advance(TimeSpan span) => Now += span;
-    }
-
     // Answers in small pieces, as a stream from a decoder or a socket does.
     private sealed class TrickleStream(byte[] bytes, int piece) : Stream
     {
@@ -843,7 +836,7 @@ internal static partial class ProtocolMediaChecks
 
     private static async Task ExpiryAndBoundsAsync()
     {
-        var clock = new ManualClock();
+        var clock = new ManualClock(new(2026, 10, 8, 12, 0, 0, TimeSpan.Zero));
         var log = new List<string>();
         using var store = new UploadStore(time: clock, log: log.Add) { IdleLifetime = TimeSpan.FromHours(1) };
 
@@ -908,7 +901,7 @@ internal static partial class ProtocolMediaChecks
         Console.WriteLine("PASS The store bounds one upload, the total declared and the number held (all settable), refuses beyond them and gives room back when an upload goes");
 
         // Over the wire, with a server whose clock the test moves.
-        var wireClock = new ManualClock();
+        var wireClock = new ManualClock(new(2026, 10, 8, 12, 0, 0, TimeSpan.Zero));
         using var wireStore = new UploadStore(time: wireClock);
         using var raw = new RawHost(HostOf(new MediaFake(), wireStore));
         await raw.HelloAsync();
@@ -1387,7 +1380,7 @@ internal static partial class ProtocolMediaChecks
 
     private static async Task ReadCacheAsync()
     {
-        var clock = new ManualClock();
+        var clock = new ManualClock(new(2026, 10, 8, 12, 0, 0, TimeSpan.Zero));
         var cache = new MediaReadCache(clock) { Lifetime = TimeSpan.FromSeconds(30), FinishedLifetime = TimeSpan.FromSeconds(2), MaxEntries = 2, MaxBytes = 100 };
         var fetched = new ConcurrentDictionary<string, int>();
         Func<CancellationToken, Task<byte[]>> Fetch(string key, int size = 10) => _ =>
@@ -1587,7 +1580,7 @@ internal static partial class ProtocolMediaChecks
             await raw.UploadAsync(Secret(40), name: name, end: false);
             await raw.AskTextAsync(ProtocolMethods.MediaUploadChunk, "{\"uploadId\":\"secret-id\",\"offset\":0,\"data\":\"U0VDUkVU\"}");
             await raw.AskTextAsync(ProtocolMethods.MediaUploadBegin, "{\"mimeType\":\"secret/type\",\"length\":-5,\"fileName\":\"" + name + "\"}");
-            var clock = new ManualClock();
+            var clock = new ManualClock(new(2026, 10, 8, 12, 0, 0, TimeSpan.Zero));
             var expiring = new UploadStore(time: clock, log: Write);
             expiring.Begin("secret/type", 10);
             clock.Advance(TimeSpan.FromHours(2));

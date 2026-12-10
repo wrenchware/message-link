@@ -168,14 +168,13 @@ internal static class IncomingArchiveChecks
     {
         public Backend Backend { get; }
         public Store Store { get; } = new();
-        public Clock Clock { get; } = new();
+        public ManualClock Clock { get; } = new(Now);
         public IncomingMessageUnarchiver Observer;
         public Fixture(string id = "messenger:c") { Backend = new(id); Observer = CreateObserver(); }
         public IncomingMessageUnarchiver CreateObserver() => new(Backend, Backend, new PrivateState(Store, new FakeTokens("synthetic-profile")), Clock);
         public RealtimeEvent Event => new(RealtimeKind.MessageChanged, Backend.Chat.Id, ["m"], true);
         public Task<bool> ConnectAsync(string? scope = null) => Observer.ObserveAsync(new(RealtimeKind.Connected, ReceivedAt: Now.AddMinutes(-1), Scope: scope ?? Backend.Chat.Id.Split(':')[0] + ":"), default);
     }
-    private sealed class Clock : TimeProvider { public DateTimeOffset Now = IncomingArchiveChecks.Now; public override DateTimeOffset GetUtcNow() => Now; }
     private sealed class Store : IPrivateStateStore
     {
         public readonly Dictionary<string, byte[]> Values = [];

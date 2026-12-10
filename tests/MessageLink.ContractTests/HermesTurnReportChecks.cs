@@ -58,17 +58,6 @@ internal static partial class HermesTurnReportChecks
 
     // ---- The rig ----
 
-    private sealed class Clock(DateTimeOffset start) : TimeProvider
-    {
-        private long ticks = start.UtcTicks;
-        public DateTimeOffset Now
-        {
-            get => new(Interlocked.Read(ref ticks), TimeSpan.Zero);
-            set => Interlocked.Exchange(ref ticks, value.UtcTicks);
-        }
-        public override DateTimeOffset GetUtcNow() => Now;
-    }
-
     private sealed record Carried(long Seq, string At, string Text);
 
     /// <summary>A backend over the fake with mltest set up and reports turned on, its log kept, on a clock of its
@@ -77,7 +66,7 @@ internal static partial class HermesTurnReportChecks
     {
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "messages-turnreports-" + Guid.NewGuid().ToString("N"));
         public HermesChecks.FakeHermes Hermes { get; } = new();
-        public Clock Clock { get; } = new(Start);
+        public ManualClock Clock { get; } = new(Start) { Timers = ClockTimers.Real };
         public ConcurrentQueue<string> Log { get; } = new();
         public HermesBackend Backend { get; private set; } = null!;
         public byte[] Hash { get; private set; } = [];

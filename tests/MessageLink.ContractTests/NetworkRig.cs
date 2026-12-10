@@ -14,17 +14,11 @@ internal static class NetworkRig
 {
     private static readonly DateTimeOffset At = new(2026, 10, 9, 12, 0, 0, TimeSpan.Zero);
 
-    internal sealed class Clock : TimeProvider
-    {
-        public DateTimeOffset Now = At;
-        public override DateTimeOffset GetUtcNow() => Now;
-    }
-
     // The harness's server, paired as OwnKey, with a network server in front, stopped and started again on the same
     // folder.
     internal sealed class Server : IAsyncDisposable
     {
-        private readonly Clock clock = new();
+        private readonly ManualClock clock = new(At);
         private readonly HarnessServer server;
         private NetworkServer? host;
         private bool stopped;
@@ -49,7 +43,7 @@ internal static class NetworkRig
         public byte[] Pin => Convert.FromHexString(host!.Fingerprint);
         public NetworkServer Host => host ?? throw new InvalidOperationException("The server is stopped.");
         public string ServerId => ReplicatedStateStore.ServerIdOf(Pin);
-        public Clock Time => clock;
+        public ManualClock Time => clock;
 
         /// <summary>Moves the server's clock past any wait a code or a password try left.</summary>
         public void Pace() => clock.Now += PairingCodes.LongestWait;

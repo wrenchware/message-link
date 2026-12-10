@@ -95,18 +95,11 @@ internal static class HermesRepeatChecks
         }
     }
 
-    private sealed class Clock(DateTimeOffset start) : TimeProvider
-    {
-        public DateTimeOffset Now = start;
-        public override DateTimeOffset GetUtcNow() => Now;
-        public override TimeZoneInfo LocalTimeZone => Eastern;
-    }
-
-    private static (ServerRepeats Repeats, Prompts Prompts, Clock Clock, string Folder) Make(DateTimeOffset start, string? folder = null)
+    private static (ServerRepeats Repeats, Prompts Prompts, ManualClock Clock, string Folder) Make(DateTimeOffset start, string? folder = null)
     {
         folder ??= Path.Combine(Path.GetTempPath(), "messages-repeats-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
-        var clock = new Clock(start);
+        var clock = new ManualClock(start, Eastern);
         var store = new SharedStateStore(Path.Combine(folder, SharedStateStore.FileName), new CopyingProtector(), null, clock);
         store.Attach(null, _ => Task.FromResult(NotificationIdentity.ProfileOf(LocalKey)));
         var prompts = new Prompts();

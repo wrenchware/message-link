@@ -259,7 +259,7 @@ internal static class WindowsServerChecks
     private static async Task PacingAsync()
     {
         using var root = new Folder();
-        var time = new Clock(DateTimeOffset.Parse("2026-10-30T09:00:00Z", System.Globalization.CultureInfo.InvariantCulture));
+        var time = new ManualClock(DateTimeOffset.Parse("2026-10-30T09:00:00Z", System.Globalization.CultureInfo.InvariantCulture));
         File.WriteAllBytes(Path.Combine(root, "state.key"), System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
         var protector = new FileKeyStateProtector(Path.Combine(root, "state.key"));
         var lines = new List<string>();
@@ -582,13 +582,6 @@ internal static class WindowsServerChecks
     private static void Check(bool value, string? what = null, [CallerLineNumber] int line = 0)
     {
         if (!value) throw new Exception($"Assertion failed at WindowsServerChecks.cs:{line}{(what is null ? "" : " " + what)}");
-    }
-
-    private sealed class Clock(DateTimeOffset now) : TimeProvider
-    {
-        private DateTimeOffset current = now;
-        public override DateTimeOffset GetUtcNow() => current;
-        public void Advance(TimeSpan by) => current += by;
     }
 
     internal sealed class Folder : IDisposable

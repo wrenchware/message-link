@@ -20,7 +20,7 @@ internal static class ConnectionWarningChecks
         var syncLines = new System.Collections.Concurrent.ConcurrentQueue<string>();
         using var sync = new SyncViewModel(Quick.Feed(feed, backend, chats.Inbox, outbox, syncLines.Enqueue), backend, history, composer) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
         sync.Allocated += (_, line) => syncLines.Enqueue(line);
-        var clock = new Clock(); var notice = new ShellNotice(clock);
+        var clock = new ManualClock(); var notice = new ShellNotice(clock);
         notice.BeginStartup(); sync.Start();
         feed.Emit(new(RealtimeKind.Connected, Scope: "google-direct:"));
         feed.Emit(new(RealtimeKind.Disconnected, Scope: "messenger:"));
@@ -30,9 +30,9 @@ internal static class ConnectionWarningChecks
             "A provider failure is represented independently of an in-progress snapshot");
 
         // The connection succeeds while the old batch is still awaiting history. No Connected event is consumed.
-        clock.Advance(8); backend.Connections["messenger:"] = true;
+        clock.Advance(TimeSpan.FromSeconds(8)); backend.Connections["messenger:"] = true;
         notice.EndStartup(); notice.Update(sync.Warning);
-        clock.Advance(3); notice.Update(sync.Warning);
+        clock.Advance(TimeSpan.FromSeconds(3)); notice.Update(sync.Warning);
         Check(sync.ConnectionState == SyncState.Updating && sync.Warning is null && !notice.IsOpen && !notice.NeedsTick,
             "Recovered Messenger never flashes a stale warning while its Connected event is delayed");
         initial.SetResult(Empty);
@@ -50,7 +50,7 @@ internal static class ConnectionWarningChecks
         backend.Connections["messenger:"] = false;
         feed.Emit(new(RealtimeKind.Disconnected, Scope: "messenger:"));
         await Until(() => sync.ConnectionState == SyncState.PartiallyConnected);
-        notice.Update(sync.Warning); clock.Advance(3); notice.Update(sync.Warning);
+        notice.Update(sync.Warning); clock.Advance(TimeSpan.FromSeconds(3)); notice.Update(sync.Warning);
         Check(notice.IsOpen && notice.Message.StartsWith("Messenger is unavailable."),
             "A lasting Messenger outage still opens the connection warning");
         var recovery = Hold(); backend.Page = recovery.Task;
@@ -87,7 +87,7 @@ internal static class ConnectionWarningChecks
         // A pass that throws says where it was and what threw, never the exception's message.
         Check(syncLines.Any(line => line.StartsWith("sync failed stage=list type=IOException inner=none hresult=0x", StringComparison.Ordinal) && !line.Contains("synthetic", StringComparison.Ordinal)),
             "A failed synchronization pass logs no stage or exception type");
-        notice.Update(sync.Warning); clock.Advance(3); notice.Update(sync.Warning);
+        notice.Update(sync.Warning); clock.Advance(TimeSpan.FromSeconds(3)); notice.Update(sync.Warning);
         Check(notice.IsOpen && notice.Message.StartsWith("Connection interrupted"),
             "Actual synchronization failures still open a warning while providers are connected");
         var retry = Hold(); backend.Page = retry.Task;
@@ -108,13 +108,6 @@ internal static class ConnectionWarningChecks
     {
         if (!passed) throw new Exception(reason);
         Console.WriteLine("PASS " + reason);
-    }
-    private sealed class Clock : TimeProvider
-    {
-        private long ticks;
-        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-        public override long GetTimestamp() => ticks;
-        public void Advance(double seconds) => ticks += TimeSpan.FromSeconds(seconds).Ticks;
     }
     private sealed class Backend : IChatReader, IMessageSender, IProviderConnectionState
     {

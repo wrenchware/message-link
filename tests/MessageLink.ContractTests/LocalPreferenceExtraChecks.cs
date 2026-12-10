@@ -93,7 +93,7 @@ internal static class LocalPreferenceExtraChecks
         Console.WriteLine("PASS Timed mute: Until in the future reads muted, in the past unmuted, and none as a mute until turned off");
 
         // Decided when read, not when saved: the same file reads unmuted once the reader's moment is past it.
-        var clock = new Clock(DateTimeOffset.UtcNow.AddHours(2));
+        var clock = new ManualClock(DateTimeOffset.UtcNow.AddHours(2));
         Check(await new LocalPreferenceChatReader(source, store, tokens, clock: clock).GetChatAsync("future") is { IsMuted: false, MutedUntil: null });
         Check(await new LocalPreferenceChatReader(source, store, tokens, clock: clock).GetChatAsync("always") is { IsMuted: true });
         Console.WriteLine("PASS Timed mute: the reader computes IsMuted at the moment it reads");
@@ -143,7 +143,7 @@ internal static class LocalPreferenceExtraChecks
     {
         var tokens = new FakeTokens("synthetic-credential");
         var now = DateTimeOffset.UtcNow;
-        var clock = new Clock(now);
+        var clock = new ManualClock(now);
         var state = new PrivateState(new MemoryState(), tokens);
         var merges = new MergedConversations(state, clock: clock);
         var source = new ListedChats() { Chats = [Person("gm:a", "Google Messages") with { UnreadCount = 1 }, Person("ms:b", "Messenger") with { UnreadCount = 1 }] };
@@ -211,7 +211,7 @@ internal static class LocalPreferenceExtraChecks
         Console.WriteLine("PASS Timed mute: a conversation whose timed mute has ended notifies again, one still muted does not");
 
         // A merged conversation: its group's end decides, by the time the message arrives.
-        var clock = new Clock(DateTimeOffset.UtcNow.AddHours(-2));
+        var clock = new ManualClock(DateTimeOffset.UtcNow.AddHours(-2));
         var merges = new MergedConversations(new PrivateState(new MemoryState(), tokens), clock: clock);
         var a = Person("gm:a", "Google Messages") with { UnreadCount = 1 }; var b = Person("ms:b", "Messenger") with { UnreadCount = 1 };
         backend.Chats[a.Id] = a; backend.Chats[b.Id] = b;
@@ -371,11 +371,6 @@ internal static class LocalPreferenceExtraChecks
         new(null, null, null, null, new Dictionary<string, bool?>()));
     private static void Check(bool value) { if (!value) throw new Exception("Local preference extra assertion failed"); }
 
-    private sealed class Clock(DateTimeOffset now) : TimeProvider
-    {
-        public DateTimeOffset Now = now;
-        public override DateTimeOffset GetUtcNow() => Now;
-    }
     private sealed class Backend : IMessageSender, IReadStateWriter, IChatReader
     {
         public Dictionary<string, ChatSummary> Chats = [];

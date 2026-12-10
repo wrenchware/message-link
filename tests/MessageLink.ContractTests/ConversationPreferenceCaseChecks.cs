@@ -37,7 +37,7 @@ internal static class ConversationPreferenceCaseChecks
                     rows.Set(SharedCategories.Snooze.KeyOf(profile, id),
                         System.Text.Encoding.UTF8.GetString(SharedRows.Snoozes.Encode(new ChatSnooze(profile, id, snooze.Value.GetDateTimeOffset()))));
                 }
-            var clock = new Clock(now);
+            var clock = new ManualClock(now);
             var tokens = new FakeTokens(LocalKey);
             ChatSummary shown;
             if (item.TryGetProperty("merge", out var merge))
@@ -145,11 +145,6 @@ internal static class ConversationPreferenceCaseChecks
         public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) =>
             chats.FirstOrDefault(chat => chat.Id == chatId) is { } chat ? Task.FromResult(chat) : throw new InvalidOperationException("Not listed.");
         public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-    }
-
-    private sealed class Clock(DateTimeOffset now) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => now;
     }
 
     private static void Check(bool value, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)

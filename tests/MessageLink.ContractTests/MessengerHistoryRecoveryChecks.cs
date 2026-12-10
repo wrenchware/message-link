@@ -29,9 +29,9 @@ internal static class MessengerHistoryRecoveryChecks
         using var deadline = new CancellationTokenSource(Patience);
         var send = requests.CallAsync("ui.sendText", null, deadline.Token, priority: true);
         var frame = await frames.Reader.ReadAsync(deadline.Token);
-        var clock = new Clock();
+        var clock = new ManualClock(DateTimeOffset.UnixEpoch) { Timers = ClockTimers.AtOnce };
         var answered = false;
-        clock.Waited = () =>
+        clock.OnWait = () =>
         {
             if (answered || clock.Elapsed < TimeSpan.FromSeconds(4)) return;
             answered = true;
@@ -53,7 +53,7 @@ internal static class MessengerHistoryRecoveryChecks
 
     private static async Task SendWinsIdleRaceAsync()
     {
-        var clock = new Clock();
+        var clock = new ManualClock(DateTimeOffset.UnixEpoch) { Timers = ClockTimers.AtOnce };
         var recovery = new MessengerHistoryRecovery(clock);
         var sendingUntil = TimeSpan.Zero;
         var tries = 0;
@@ -77,7 +77,7 @@ internal static class MessengerHistoryRecoveryChecks
 
     private static async Task DedupAndBudgetAsync()
     {
-        var clock = new Clock();
+        var clock = new ManualClock(DateTimeOffset.UnixEpoch) { Timers = ClockTimers.AtOnce };
         var recovery = new MessengerHistoryRecovery(clock);
         var generation = new object();
         var held = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -102,12 +102,12 @@ internal static class MessengerHistoryRecoveryChecks
     {
         foreach (var reason in new[] { "shutdown", "replacement" })
         {
-            var clock = new Clock();
+            var clock = new ManualClock(DateTimeOffset.UnixEpoch) { Timers = ClockTimers.AtOnce };
             var recovery = new MessengerHistoryRecovery(clock);
             var generation = new object();
             object? current = generation;
             var closing = false;
-            clock.Waited = () =>
+            clock.OnWait = () =>
             {
                 if (clock.Elapsed < TimeSpan.FromSeconds(2)) return;
                 if (reason == "shutdown") closing = true;
@@ -125,7 +125,7 @@ internal static class MessengerHistoryRecoveryChecks
 
     private static async Task FailedRestartAsync()
     {
-        var clock = new Clock();
+        var clock = new ManualClock(DateTimeOffset.UnixEpoch) { Timers = ClockTimers.AtOnce };
         var recovery = new MessengerHistoryRecovery(clock);
         var calls = 0;
         Task<string?> Fail() { calls++; throw new IOException("synthetic transport failure"); }
@@ -136,33 +136,6 @@ internal static class MessengerHistoryRecoveryChecks
             Check(await refused.RunAsync(new object(), () => true, () => 0, () => Task.FromResult<string?>(code)) == code);
         Check(await refused.RunAsync(new object(), () => true, () => 0, () => Task.FromResult<string?>(null)) == "reconnected");
         Console.WriteLine("PASS A failed history reconnect spends its bounded attempt and does not trigger an immediate login loop");
-    }
-
-    private sealed class Clock : TimeProvider
-    {
-        private long ticks;
-        public TimeSpan Elapsed => TimeSpan.FromTicks(Interlocked.Read(ref ticks));
-        public Action? Waited { get; set; }
-        public void Advance(TimeSpan amount) => Interlocked.Add(ref ticks, amount.Ticks);
-        public override long GetTimestamp() => Interlocked.Read(ref ticks);
-        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-        public override DateTimeOffset GetUtcNow() => DateTimeOffset.UnixEpoch + Elapsed;
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            if (dueTime != Timeout.InfiniteTimeSpan)
-            {
-                Advance(dueTime);
-                Waited?.Invoke();
-                ThreadPool.QueueUserWorkItem(_ => callback(state));
-            }
-            return new Fired();
-        }
-        private sealed class Fired : ITimer
-        {
-            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
-            public void Dispose() { }
-            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-        }
     }
 
     private static void Check(bool condition, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)

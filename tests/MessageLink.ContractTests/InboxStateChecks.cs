@@ -62,7 +62,7 @@ internal static class InboxStateChecks
 
     private static async Task MuteClockAsync()
     {
-        var clock = new Clock(Start);
+        var clock = new ManualClock(Start);
         var soon = Start.AddHours(1); var later = Start.AddHours(8);
         var reader = new Reader([Chat("timed", 1) with { UnreadCount = 2, IsMuted = true, MutedUntil = soon },
             Chat("later", 2) with { UnreadCount = 1, IsMuted = true, MutedUntil = later }, Chat("always", 3) with { UnreadCount = 1, IsMuted = true }]);
@@ -84,7 +84,7 @@ internal static class InboxStateChecks
         Console.WriteLine("PASS Inbox state: a timed mute ends at its moment by the inbox's clock, and ExpireMutes names it for its saved mute to be cleared");
 
         // A moment the timer passes runs ahead of a clock that lags it: a later publish does not bring the mute back.
-        var behind = new Clock(Start);
+        var behind = new ManualClock(Start);
         using var lagging = new InboxState(new Reader([Chat("timed", 1) with { IsMuted = true, MutedUntil = soon }]), clock: behind);
         await lagging.RefreshAsync(announce: false);
         Check(lagging.ExpireMutes(soon.AddSeconds(1)) == 1 && !Row(lagging, "timed").IsMuted, "the timer's moment ends it");
@@ -100,7 +100,7 @@ internal static class InboxStateChecks
 
     private static async Task MergedMuteLapseAsync()
     {
-        var clock = new Clock(Start);
+        var clock = new ManualClock(Start);
         var state = new PrivateState(new MemoryState(), new FakeTokens("synthetic-credential"));
         var merges = new MergedConversations(state, clock: clock);
         var reader = new Reader([Person("gm:a", "Google Messages") with { UnreadCount = 1 }, Person("ms:b", "Messenger") with { UnreadCount = 1 }]);
@@ -241,11 +241,6 @@ internal static class InboxStateChecks
 
     // A saved draft row as ComposerDrafts reads it.
     private sealed record Draft(string Text, string? ReplyId, string? ReplyPreview);
-    private sealed class Clock(DateTimeOffset now) : TimeProvider
-    {
-        public DateTimeOffset Now = now;
-        public override DateTimeOffset GetUtcNow() => Now;
-    }
     private sealed record Reader(ChatSummary[] Chats) : IChatReader
     {
         public ChatSummary[] Extra { get; init; } = [];

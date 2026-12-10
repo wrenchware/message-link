@@ -94,12 +94,6 @@ internal static class ProtocolSharedStateChecks
 
     private static string Source(string path) => File.ReadAllText(Path.Combine(RepositoryRoot(), path.Replace('/', Path.DirectorySeparatorChar)));
 
-    private sealed class ManualClock(DateTimeOffset start) : TimeProvider
-    {
-        public DateTimeOffset Now = start;
-        public override DateTimeOffset GetUtcNow() => Now;
-    }
-
     // The store as a server attaches it: its commits into an event log (or a list), and the keys judged under one
     // profile.
     private static SharedStateStore NewStore(string folder, Action<SharedChange>? publish = null, string? profile = null, TimeProvider? clock = null, Action<string>? log = null)

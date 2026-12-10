@@ -40,7 +40,7 @@ internal static class ProtocolJournalChecks
     // never more than MaxAge back.
     private static async Task RemembersFromAsync()
     {
-        var store = new MemoryStore(); var clock = new Clock(); var first = clock.Now;
+        var store = new MemoryStore(); var clock = new ManualClock(new(2026, 10, 8, 12, 0, 0, TimeSpan.Zero)); var first = clock.Now;
         using (var journal = Open(store, clock: clock))
         {
             Check(journal.RemembersFrom == first);
@@ -109,7 +109,7 @@ internal static class ProtocolJournalChecks
     private static async Task DurableStartAsync()
     {
         var store = new MemoryStore { FailWrites = true };
-        using var journal = Open(store, clock: new Clock());
+        using var journal = Open(store, clock: new ManualClock(new(2026, 10, 8, 12, 0, 0, TimeSpan.Zero)));
         var calls = 0;
         Task<byte[]> Counted(CancellationToken _) { Interlocked.Increment(ref calls); return Task.FromResult(new byte[] { (byte)'1' }); }
         var refused = await Catch(() => journal.ExecuteAsync("durable", "fp", Counted, CancellationToken.None, durableStart: true));
@@ -120,7 +120,7 @@ internal static class ProtocolJournalChecks
         // Only an entry started durably answers for such an id; another request that took it reads as one that
         // may have been made, across a restart too.
         Check(journal.LookupDurable("durable") is { State: OpState.Failed, Error.Code: ProtocolErrorCodes.Cancelled } && journal.LookupDurable("ordinary").State == OpState.Running);
-        var kept = new MemoryStore(); var clock = new Clock();
+        var kept = new MemoryStore(); var clock = new ManualClock(new(2026, 10, 8, 12, 0, 0, TimeSpan.Zero));
         using (var first = Open(kept, clock: clock))
         {
             await Catch(() => first.ExecuteAsync("kept-durable", "fp", Counted, new CancellationToken(canceled: true), durableStart: true));
@@ -130,12 +130,6 @@ internal static class ProtocolJournalChecks
         using (var restarted = Open(kept, clock: clock))
             Check(restarted.LookupDurable("kept-durable").State == OpState.Failed && restarted.LookupDurable("kept-ordinary").State == OpState.Running, "a restart forgot which entry was started durably");
         Console.WriteLine("PASS Journal: a durable start that could not be written is never made, and answers cancelled");
-    }
-
-    private sealed class Clock : TimeProvider
-    {
-        public DateTimeOffset Now = new(2026, 10, 8, 12, 0, 0, TimeSpan.Zero);
-        public override DateTimeOffset GetUtcNow() => Now;
     }
 
     private sealed class PassThrough : IStateProtector
@@ -177,7 +171,7 @@ internal static class ProtocolJournalChecks
 
     private static async Task UnpublishedSendSurvivesAsync()
     {
-        var store = new MemoryStore(); var clock = new Clock(); var calls = 0; var attempts = 0;
+        var store = new MemoryStore(); var clock = new ManualClock(new(2026, 10, 8, 12, 0, 0, TimeSpan.Zero)); var calls = 0; var attempts = 0;
         using var first = Open(store, clock: clock);
         first.UnsettledSendRecorder = _ => { Interlocked.Increment(ref attempts); throw new IOException("Synthetic shared store unavailable"); };
         Check(await Fails(() => first.ExecuteAsync("unpublished-send", "fp", _ => { calls++; throw new SendException(true, $"Synthetic words never persisted") { Done = true }; },
@@ -208,7 +202,7 @@ internal static class ProtocolJournalChecks
     // none may wait on a stuck shared write, the failure being published included (its own answer can wait too).
     private static async Task StuckPublicationHoldsNothingUpAsync()
     {
-        using var journal = Open(new MemoryStore(), clock: new Clock());
+        using var journal = Open(new MemoryStore(), clock: new ManualClock(new(2026, 10, 8, 12, 0, 0, TimeSpan.Zero)));
         var stuck = new TaskCompletionSource();
         var entered = 0;
         journal.UnsettledSendRecorder = _ => { Interlocked.Increment(ref entered); return stuck.Task; };
@@ -229,7 +223,7 @@ internal static class ProtocolJournalChecks
     // answer and end (its completion can take up publishing the earlier failure and wait on the stuck write).
     private static async Task SuccessAfterFailedWriteAsync()
     {
-        using var after = Open(new MemoryStore(), clock: new Clock());
+        using var after = Open(new MemoryStore(), clock: new ManualClock(new(2026, 10, 8, 12, 0, 0, TimeSpan.Zero)));
         var failing = true; var hung = new TaskCompletionSource(); var tries = 0;
         after.UnsettledSendRecorder = _ => { Interlocked.Increment(ref tries); return Volatile.Read(ref failing) ? Task.FromException(new IOException("Synthetic")) : hung.Task; };
         await Within(Catch(() => after.ExecuteAsync("failed-write", "fp", FailsUnsure, CancellationToken.None, "synthetic-chat")));
@@ -249,7 +243,7 @@ internal static class ProtocolJournalChecks
     // completion or a restart (the second can find publication busy, return, and be left for nobody).
     private static async Task ConcurrentFailuresBothPublishedAsync()
     {
-        using var journal = Open(new MemoryStore(), clock: new Clock());
+        using var journal = Open(new MemoryStore(), clock: new ManualClock(new(2026, 10, 8, 12, 0, 0, TimeSpan.Zero)));
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var published = new List<string>();
@@ -410,7 +404,7 @@ internal static class ProtocolJournalChecks
     private static async Task PruningAsync()
     {
         var store = new MemoryStore();
-        var clock = new Clock();
+        var clock = new ManualClock(new(2026, 10, 8, 12, 0, 0, TimeSpan.Zero));
         var first = Open(store, clock: clock);
         await first.ExecuteAsync("old", "fp", Returns(Receipt), CancellationToken.None);
         clock.Now += TimeSpan.FromHours(23);
@@ -426,7 +420,7 @@ internal static class ProtocolJournalChecks
 
         // By age, on write: what aged out while the server ran is not in the next file.
         var running = new MemoryStore();
-        var clock2 = new Clock();
+        var clock2 = new ManualClock(new(2026, 10, 8, 12, 0, 0, TimeSpan.Zero));
         var host = Open(running, clock: clock2);
         host.MaxAge = TimeSpan.FromHours(1);
         await host.ExecuteAsync("a", "fp", Returns(Receipt), CancellationToken.None);
@@ -446,7 +440,7 @@ internal static class ProtocolJournalChecks
         Check(onDisk.Count == 3 && onDisk.Lookup("op-2").State == OpState.Unknown && Enumerable.Range(3, 3).All(i => onDisk.Lookup("op-" + i).State == OpState.Done), "the file holds only what the journal holds");
 
         // By count, at load: a file holding more than the bound is cut to it, oldest finished first.
-        var bigClock = new Clock();
+        var bigClock = new ManualClock(new(2026, 10, 8, 12, 0, 0, TimeSpan.Zero));
         var builder = new StringBuilder("{\"v\":1,\"entries\":[");
         const int stored = 10_010;
         for (var i = 0; i < stored; i++)

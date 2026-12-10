@@ -142,9 +142,8 @@ internal static class MergeJoinChecks
 
     private sealed class Fixture
     {
-        public FakeTokens Tokens = new("synthetic-profile"); public MemoryState Store = new(); public Clock Clock = new();
+        public FakeTokens Tokens = new("synthetic-profile"); public MemoryState Store = new(); public ManualClock Clock = new(At.AddMinutes(10));
         public PrivateState State; public MergedConversations Merges;
         public Fixture() { State = new(Store, Tokens); Merges = new(State, GoogleVoiceModels.TextRouteForCall, Clock); }
     }
-    private sealed class Clock : TimeProvider { public override DateTimeOffset GetUtcNow() => At.AddMinutes(10); }
 }

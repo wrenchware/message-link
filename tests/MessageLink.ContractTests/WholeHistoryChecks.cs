@@ -854,7 +854,7 @@ internal static partial class WholeHistoryChecks
         var service = new Service();
         service.Thread(Refused, 4);
         service.Thread(Deleted, 4);
-        var clock = new DayClock();
+        var clock = new ManualClock(new(2026, 12, 2, 12, 0, 0, TimeSpan.Zero));
         var lines = new List<string>();
         var db = new HistoryDatabase(Path.Combine(folder, "history.db"), new AesProtector());
         var history = new ConversationHistory(db, service, service, null, null, service, service, line => { lock (lines) lines.Add(line); }, new Facts(_ => true))
@@ -882,7 +882,7 @@ internal static partial class WholeHistoryChecks
             service.Refused.Add(Refused);
             foreach (var day in new[] { 0, 1, 2, 3, 14 })
             {
-                clock.Day = day;
+                clock.Now = clock.Start.AddDays(day);
                 try { await history.GetChatAsync(Refused); throw new Exception("The refused conversation was answered."); }
                 catch (NoSuchChatException) { }
                 await Within(history.RefusalsCounted);
@@ -921,7 +921,7 @@ internal static partial class WholeHistoryChecks
         var folder = Path.Combine(Path.GetTempPath(), "messages-history-refused-catchup-" + Guid.NewGuid().ToString("N"));
         var service = new Service();
         service.Thread(Refused, 4);
-        var clock = new DayClock();
+        var clock = new ManualClock(new(2026, 12, 2, 12, 0, 0, TimeSpan.Zero));
         var lines = new List<string>();
         var db = new HistoryDatabase(Path.Combine(folder, "history.db"), new AesProtector());
         // Retries an hour on, so each day's refusal is that day's catch-up and nothing left from the day before.
@@ -941,7 +941,7 @@ internal static partial class WholeHistoryChecks
             service.Refused.Add(Refused);
             foreach (var day in new[] { 0, 1, 2, 3, 14 })
             {
-                clock.Day = day;
+                clock.Now = clock.Start.AddDays(day);
                 var before = Failed();
                 service.Emit(new RealtimeEvent(RealtimeKind.Connected, Scope: "svc:"));
                 // The walker's line comes after the ledger saw the refusal.
@@ -1140,13 +1140,6 @@ internal static partial class WholeHistoryChecks
         }
         public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) =>
             inner.GetMessagesAsync(chatId, olderThan, cancellationToken);
-    }
-
-    // Noon UTC on 2026-12-02, plus whole days.
-    private sealed class DayClock : TimeProvider
-    {
-        public int Day;
-        public override DateTimeOffset GetUtcNow() => new DateTimeOffset(2026, 12, 2, 12, 0, 0, TimeSpan.Zero).AddDays(Day);
     }
 
     // An older page waiting behind a read of its conversation while the conversation is forgotten (deleted on the

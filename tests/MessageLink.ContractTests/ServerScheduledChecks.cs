@@ -139,51 +139,6 @@ internal static partial class ServerScheduledChecks
         }
     }
 
-    // Time moves only when a check advances it; a timer fires when its moment is passed.
-    private sealed class ManualClock(DateTimeOffset start) : TimeProvider
-    {
-        private readonly object gate = new();
-        private DateTimeOffset now = start;
-        private readonly List<Timer> timers = [];
-        public override DateTimeOffset GetUtcNow() { lock (gate) return now; }
-        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
-        public void Advance(TimeSpan by)
-        {
-            Timer[] due;
-            lock (gate)
-            {
-                now += by;
-                due = [.. timers.Where(t => t.Due <= now)];
-                foreach (var timer in due) timers.Remove(timer);
-            }
-            foreach (var timer in due) timer.Fire();
-        }
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            var timer = new Timer(this, callback, state);
-            timer.Change(dueTime, period);
-            return timer;
-        }
-        private sealed class Timer(ManualClock clock, TimerCallback callback, object? state) : ITimer
-        {
-            public DateTimeOffset Due { get; private set; }
-            public void Fire() => callback(state);
-            public bool Change(TimeSpan dueTime, TimeSpan period)
-            {
-                lock (clock.gate)
-                {
-                    clock.timers.Remove(this);
-                    if (dueTime == Timeout.InfiniteTimeSpan) return true;
-                    Due = clock.now + dueTime;
-                    clock.timers.Add(this);
-                }
-                return true;
-            }
-            public void Dispose() { lock (clock.gate) clock.timers.Remove(this); }
-            public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
-        }
-    }
-
     // The provider behind the server: every send asked of it is a frame, counted, with the words it carried.
     private sealed class Provider : IMessageSender, IMessageActions, IChatReader, IProviderConnectionState, IReadStateWriter, IAttachmentBackend, IAttachmentBatchBackend
     {

@@ -481,7 +481,7 @@ internal static class MergedSourceChecks
 
     private sealed class Fixture
     {
-        public FakeTokens Tokens = new("synthetic-profile"); public MemoryState Store = new(); public Backend Backend = new(); public Clock Clock = new();
+        public FakeTokens Tokens = new("synthetic-profile"); public MemoryState Store = new(); public Backend Backend = new(); public ManualClock Clock = new(At.AddMinutes(10));
         public PrivateState State; public MergedConversations Merges; public MergedChatReader Reader;
         public Fixture() { State = new(Store, Tokens); Merges = new(State, GoogleVoiceModels.TextRouteForCall, Clock); Reader = new(Backend, Merges); }
         // A Google Messages, a Messenger and an Instagram conversation with the same synthetic person, known to the
@@ -494,7 +494,6 @@ internal static class MergedSourceChecks
             return chats;
         }
     }
-    private sealed class Clock : TimeProvider { public DateTimeOffset Now = At.AddMinutes(10); public override DateTimeOffset GetUtcNow() => Now; }
     // Merged pages read, counted.
     private sealed class Counting(IChatReader inner) : IChatReader
     {

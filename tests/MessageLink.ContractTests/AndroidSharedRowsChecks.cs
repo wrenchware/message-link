@@ -185,7 +185,7 @@ internal static class AndroidSharedRowsChecks
     // MESSAGES_SAVED_FIXTURE_WRITE=1 (FixtureFiles.Written); otherwise the PC must still write it as it is.
     private static async Task StarredOnThePcAsync()
     {
-        var clock = new Clock { Now = Noon };
+        var clock = new ManualClock(Noon);
         var store = new Store();
         using var saves = new SavedMessages(store, clock);
         var dad = Summary("google-direct:dad", "google-direct:paired", "Dad", "Google Messages");
@@ -216,12 +216,6 @@ internal static class AndroidSharedRowsChecks
     private static ChatMessage Message(string id, string chatId, string? text, params MessageAttachment[] attachments) => new(id, chatId, "p:" + chatId, "Pat", Noon, id,
         text, "text", false, false, false, null, null, attachments, [new MessageReaction("like", "me")],
         new MessageDelivery("SUCCESS", 1, true, Noon, new Dictionary<string, bool?> { ["me"] = true }));
-
-    private sealed class Clock : TimeProvider
-    {
-        public DateTimeOffset Now;
-        public override DateTimeOffset GetUtcNow() => Now;
-    }
 
     // SavedMessages clears the bytes it reads, so each read is a copy.
     private sealed class Store : MessageLink.Core.Services.IPrivateStateStore

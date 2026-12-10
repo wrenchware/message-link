@@ -291,12 +291,6 @@ internal static partial class ServerPageChecks
         if (!value) throw new Exception($"Assertion failed at ServerPageChecks.cs:{line}{(what is null ? "" : " " + what)}");
     }
 
-    private sealed class Clock : TimeProvider
-    {
-        public DateTimeOffset Now = new(2026, 10, 13, 12, 0, 0, TimeSpan.Zero);
-        public override DateTimeOffset GetUtcNow() => Now;
-    }
-
     // What the page reads of the server: a status, accounts (one named with markup, which must come out as text), and
     // nothing else.
     internal sealed class Admin : IServerAdmin
@@ -332,21 +326,21 @@ internal static partial class ServerPageChecks
         public string Root { get; }
         public string Keys => Path.Combine(Root, "keys");
         public StateImportChecks.Lines Lines { get; } = new();
-        public Clock Clock { get; }
+        public ManualClock Clock { get; }
         public NetworkServer Host { get; private set; } = null!;
         public HttpClient Browser { get; private set; } = null!;
         public string Origin => $"https://127.0.0.1:{Host.Port}";
         private readonly bool keepRoot;
 
-        private Site(string root, Clock clock, bool keepRoot) { Root = root; Clock = clock; this.keepRoot = keepRoot; }
+        private Site(string root, ManualClock clock, bool keepRoot) { Root = root; Clock = clock; this.keepRoot = keepRoot; }
 
-        public static async Task<Site> StartAsync(string? password, string? root = null, Clock? clock = null, int perAddress = 2, TailnetBoard? tailnet = null,
+        public static async Task<Site> StartAsync(string? password, string? root = null, ManualClock? clock = null, int perAddress = 2, TailnetBoard? tailnet = null,
             ProtocolServices? services = null, HttpMessageHandler? google = null, ServerPageBackups? backups = null, Func<string?, bool>? onceSignIn = null, bool desktopTrust = false,
             Func<string, bool>? desktopSignIn = null, Admin? admin = null, TimeSpan? passwordGrace = null, MessageLink.App.Services.Hermes.HermesBackend? hermes = null,
             Func<string, string?, Func<bool>, Task<MessageLink.App.Services.NativeAuthenticationStart>>? desktopAccountSignIn = null,
             Func<ServerPageParts, ServerPageParts>? parts = null)
         {
-            var site = new Site(root ?? Path.Combine(Path.GetTempPath(), "messages-page-" + Guid.NewGuid().ToString("N")), clock ?? new Clock(), root is not null);
+            var site = new Site(root ?? Path.Combine(Path.GetTempPath(), "messages-page-" + Guid.NewGuid().ToString("N")), clock ?? new ManualClock(new(2026, 10, 13, 12, 0, 0, TimeSpan.Zero)), root is not null);
             Directory.CreateDirectory(site.Root);
             var logs = new ServerLogFiles(new Dictionary<string, string> { [ServerLogNames.Server] = Path.Combine(site.Root, "server.log") });
             site.Host = await NetworkServer.StartAsync((services ?? new ProtocolServices()) with { Admin = admin ?? new Admin(), Logs = logs }, new OperationJournal(), "9.9.9",
@@ -1583,7 +1577,7 @@ internal static partial class ServerPageChecks
     // step asks, and what an empty field sent to it comes to.
     private static void PasswordAgainRule()
     {
-        var clock = new Clock();
+        var clock = new ManualClock(new(2026, 10, 13, 12, 0, 0, TimeSpan.Zero));
         var rule = new PasswordAgain(clock) { Grace = TimeSpan.FromMinutes(10) };
         const string step = "remove";
         PasswordAgain.Answer Judge(string? session, string presented = "", bool onThisPc = false) => rule.Judge(session, onThisPc, step, presented);
@@ -2035,7 +2029,7 @@ internal static partial class ServerPageChecks
     private static async Task KeptAcrossRestartsAsync()
     {
         var root = Path.Combine(Path.GetTempPath(), "messages-page-" + Guid.NewGuid().ToString("N"));
-        var clock = new Clock();
+        var clock = new ManualClock(new(2026, 10, 13, 12, 0, 0, TimeSpan.Zero));
         try
         {
             string cookie, token;
@@ -2107,7 +2101,7 @@ internal static partial class ServerPageChecks
         foreach (var nextPassword in new string?[] { Password + " and more", null })
         {
             var root = Path.Combine(Path.GetTempPath(), "messages-page-" + Guid.NewGuid().ToString("N"));
-            var clock = new Clock();
+            var clock = new ManualClock(new(2026, 10, 13, 12, 0, 0, TimeSpan.Zero));
             try
             {
                 string cookie;

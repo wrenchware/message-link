@@ -990,7 +990,7 @@ internal static class MlinkTerminalChecks
         public readonly MergedConversations Merges;
         public readonly PeekFake Peek = new();
         public readonly FakeTokens Tokens = new("terminal-profile");
-        public readonly InstantClock StreamClock = new(T0);
+        public readonly ManualClock StreamClock = new(T0) { Timers = ClockTimers.AtOnce };
         public readonly ManualClock Clock = new(T0.AddHours(1));
         public readonly FakeSender Sender = new();
         public readonly ThrowingReader Reader = new();
@@ -1148,26 +1148,4 @@ internal static class MlinkTerminalChecks
             Task.FromResult(new Page<SearchHit>([], false, null, null));
     }
 
-    // Every timer fires at once, so the stream's waits cost nothing.
-    private sealed class InstantClock(DateTimeOffset start) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => start;
-        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
-            System.CreateTimer(callback, state, dueTime == Timeout.InfiniteTimeSpan ? dueTime : TimeSpan.Zero, Timeout.InfiniteTimeSpan);
-    }
-
-    // Time never moves: the session's own timers (backfill, echo holds) never fire in these checks.
-    private sealed class ManualClock(DateTimeOffset start) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => start;
-        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) => new Idle();
-        private sealed class Idle : ITimer
-        {
-            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
-            public void Dispose() { }
-            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-        }
-    }
 }

@@ -352,15 +352,6 @@ internal static class ProtocolReadingChecks
         public void NoteComposerActivity(string? chatId) => Noted.Enqueue(chatId ?? "<null>");
     }
 
-    // Time moves only when the test says so.
-    private sealed class ActivityClock : TimeProvider
-    {
-        private long ticks;
-        public void Advance(TimeSpan by) => Interlocked.Add(ref ticks, by.Ticks);
-        public override long GetTimestamp() => Interlocked.Read(ref ticks);
-        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-    }
-
     private static async Task NoteActivityAsync()
     {
         // The same notes reach the sink in one process and over the wire (spaced a throttle interval apart, so none is
@@ -372,7 +363,7 @@ internal static class ProtocolReadingChecks
         var typing = new TypingFake { Reading = new PrivateReading() };
         typing.Reading.Set(ReadService.Messenger, true);
         using var protocol = ProtocolRig.Start(new ProtocolServices(Typing: new PrivateReadingServerTyping(typing), ComposerActivity: host), "0.0.0-test");
-        var clock = new ActivityClock();
+        var clock = new ManualClock();
         var proxy = new ComposerActivityProxy(protocol.Client, clock);
         foreach (var chat in chats) proxy.NoteComposerActivity(chat);
         await Until(() => protocol.Served.Count(ProtocolMethods.TypingNoteActivity) == chats.Length - 1, "the notes to cross");
@@ -397,7 +388,7 @@ internal static class ProtocolReadingChecks
         // its own.
         var throttled = new ActivityFake();
         using var counted = ProtocolRig.Start(new ProtocolServices(ComposerActivity: throttled), "0.0.0-test");
-        var time = new ActivityClock();
+        var time = new ManualClock();
         var port = new ComposerActivityProxy(counted.Client, time);
         async Task Settled(int calls) => await Until(() => counted.Served.Count(ProtocolMethods.TypingNoteActivity) == calls, $"{calls} notes to cross");
         port.NoteComposerActivity("messenger:1");
@@ -430,7 +421,7 @@ internal static class ProtocolReadingChecks
         Check(table.Count <= 16, $"the throttle remembers {table.Count} conversations");
         // The caller never waits: a connection that is gone loses the note without a word.
         using var gone = ProtocolRig.Start(new ProtocolServices(ComposerActivity: new ActivityFake()), "0.0.0-test");
-        var orphan = new ComposerActivityProxy(gone.Client, new ActivityClock());
+        var orphan = new ComposerActivityProxy(gone.Client, new ManualClock());
         gone.Dispose();
         orphan.NoteComposerActivity("messenger:1");
         // Fixed: a note lost on a closed connection is silent, so there is nothing to wait for.
@@ -444,7 +435,7 @@ internal static class ProtocolReadingChecks
     // same HelperRestarts and the same refusals as ServerHelperRestarter, without a provider behind them.
     private sealed class RestartRig
     {
-        public readonly HelperRestartChecks.SteppingClock Clock = new();
+        public readonly ManualClock Clock = new() { Timers = ClockTimers.AtOnce };
         public readonly ConcurrentQueue<string> Lines = new();
         public readonly Dictionary<string, HelperRestartChecks.FakeTarget> Targets = new(StringComparer.Ordinal);
         public readonly HelperRestarts Restarts;

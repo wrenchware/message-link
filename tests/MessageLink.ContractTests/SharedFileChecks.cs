@@ -238,7 +238,7 @@ internal static class SharedFileChecks
         Check(share.Refusal is null);
 
         // The composer shows another conversation and never the chosen one: after the first wait, nothing is staged.
-        var clock = new SteppingClock();
+        var clock = new ManualClock { Timers = ClockTimers.AtOnce };
         var elsewhere = new FakeComposer("messenger:other") { Shown = false };
         Check(await ShareHandOff.StageAsync(elsewhere, "messenger:chosen", share, clock) == ShareOutcome.NotReady);
         Check(elsewhere.Staged.Count == 0 && elsewhere.Appended.Count == 0 && clock.Elapsed > ComposerInsertion.ForwardFirstWait);
@@ -251,7 +251,7 @@ internal static class SharedFileChecks
         await composer.SelectAsync("messenger:chosen");
         composer.Text = "A draft";
         var chosen = new FakeComposer("messenger:chosen", composer) { ReadyAfter = 3 };
-        Check(await ShareHandOff.StageAsync(chosen, "messenger:chosen", share, new SteppingClock()) == ShareOutcome.Staged);
+        Check(await ShareHandOff.StageAsync(chosen, "messenger:chosen", share, new ManualClock { Timers = ClockTimers.AtOnce }) == ShareOutcome.Staged);
         Check(chosen.Staged.Count == 1 && chosen.Staged[0].SequenceEqual([photo]) && composer.Text == "A draft\rhttps://example.com/");
         // Fixed: the hand-off gives no signal that it sent nothing; a stray send would show after a moment.
         await Task.Delay(50);
@@ -262,31 +262,32 @@ internal static class SharedFileChecks
         foreach (var otherAllows in new[] { true, false })
         {
             var switched = new SwitchingComposer("messenger:chosen", "messenger:other", SwitchingComposer.Moment.AttachPending, otherAllows);
-            var waiting = new SteppingClock { OnFirstWait = switched.OpenOther };
+            var waiting = new ManualClock { Timers = ClockTimers.AtOnce };
+            waiting.OnWait = () => { waiting.OnWait = null; switched.OpenOther(); };
             Check(await ShareHandOff.StageAsync(switched, "messenger:chosen", share, waiting) == ShareOutcome.NotReady);
             Check(switched.Staged.Count == 0 && switched.Appended.Count == 0 && switched.StatusText is null);
         }
         // Or while the files are being staged: they stay in the chosen conversation, and the link is not added to the other.
         var movedOn = new SwitchingComposer("messenger:chosen", "messenger:other", SwitchingComposer.Moment.Staging, otherAllows: true);
-        Check(await ShareHandOff.StageAsync(movedOn, "messenger:chosen", share, new SteppingClock()) == ShareOutcome.NotReady);
+        Check(await ShareHandOff.StageAsync(movedOn, "messenger:chosen", share, new ManualClock { Timers = ClockTimers.AtOnce }) == ShareOutcome.NotReady);
         Check(movedOn.Staged.SequenceEqual(["messenger:chosen"]) && movedOn.Appended.Count == 0 && movedOn.StatusText is null);
 
         // Attachments the service does not allow: said in the composer after a bounded wait, and nothing added.
         var refused = new FakeComposer("messenger:chosen") { CanAttach = false };
-        Check(await ShareHandOff.StageAsync(refused, "messenger:chosen", share, new SteppingClock()) == ShareOutcome.NoAttachments);
+        Check(await ShareHandOff.StageAsync(refused, "messenger:chosen", share, new ManualClock { Timers = ClockTimers.AtOnce }) == ShareOutcome.NoAttachments);
         Check(refused.StatusText == ShareHandOff.NoAttachments && refused.Staged.Count == 0 && refused.Appended.Count == 0);
         // A reply being written blocks attaching, as a drop is blocked.
         var replying = new FakeComposer("messenger:chosen") { HasReply = true };
-        Check(await ShareHandOff.StageAsync(replying, "messenger:chosen", share, new SteppingClock()) == ShareOutcome.Reply);
+        Check(await ShareHandOff.StageAsync(replying, "messenger:chosen", share, new ManualClock { Timers = ClockTimers.AtOnce }) == ShareOutcome.Reply);
         Check(replying.StatusText == ShareHandOff.ReplyBlocks && replying.Staged.Count == 0 && replying.Appended.Count == 0);
         // Files the transfer turns down leave the link out too: a share is staged whole or not at all.
         var turnedDown = new FakeComposer("messenger:chosen") { StageResult = false };
-        Check(await ShareHandOff.StageAsync(turnedDown, "messenger:chosen", share, new SteppingClock()) == ShareOutcome.FilesRefused);
+        Check(await ShareHandOff.StageAsync(turnedDown, "messenger:chosen", share, new ManualClock { Timers = ClockTimers.AtOnce }) == ShareOutcome.FilesRefused);
         Check(turnedDown.Staged.Count == 1 && turnedDown.Appended.Count == 0);
         // A link alone needs no attachment permission.
         var linkOnly = ShareInspection.Inspect(ShareRequest.Parse(["--share", link], Program)!);
         var textOnly = new FakeComposer("messenger:chosen") { CanAttach = false };
-        Check(await ShareHandOff.StageAsync(textOnly, "messenger:chosen", linkOnly, new SteppingClock()) == ShareOutcome.Staged);
+        Check(await ShareHandOff.StageAsync(textOnly, "messenger:chosen", linkOnly, new ManualClock { Timers = ClockTimers.AtOnce }) == ShareOutcome.Staged);
         Check(textOnly.Appended.SequenceEqual(["https://example.com/"]) && textOnly.Staged.Count == 0);
 
         // From the Share sheet: a photo, then the link and the text typed into the message box after it, link first.
@@ -294,13 +295,13 @@ internal static class SharedFileChecks
         using var sheetComposer = new ComposerViewModel(sender, outbox) { IsLive = true };
         await sheetComposer.SelectAsync("messenger:chosen");
         var fromSheet = new FakeComposer("messenger:chosen", sheetComposer);
-        Check(await ShareHandOff.StageAsync(fromSheet, "messenger:chosen", sheet, new SteppingClock()) == ShareOutcome.Staged);
+        Check(await ShareHandOff.StageAsync(fromSheet, "messenger:chosen", sheet, new ManualClock { Timers = ClockTimers.AtOnce }) == ShareOutcome.Staged);
         Check(fromSheet.Staged.Count == 1 && fromSheet.Staged[0].SequenceEqual([photo]) && sheetComposer.Text == "https://example.com/\rDinner here?");
         // Text longer than the message box takes is the composer's refusal, as a paste's is; nothing else is sent either.
         var tooLong = ShareInspection.Inspect(ShareRequest.FromSheet(new([], Text: new string('a', 70_000))));
         Check(tooLong.Refusal is null);
         var full = new FakeComposer("messenger:chosen", sheetComposer);
-        Check(await ShareHandOff.StageAsync(full, "messenger:chosen", tooLong, new SteppingClock()) == ShareOutcome.TooLong);
+        Check(await ShareHandOff.StageAsync(full, "messenger:chosen", tooLong, new ManualClock { Timers = ClockTimers.AtOnce }) == ShareOutcome.TooLong);
         await Task.Delay(50);
         Check(sender.Sends == 0 && !outbox.HasUnsettled);
         Console.WriteLine("PASS Share: staged only into the chosen conversation's composer, once it is ready; refusals said there; nothing is sent");
@@ -354,24 +355,6 @@ internal static class SharedFileChecks
             Staged.Add(Current);
             if (switchAt == Moment.Staging) OpenOther();
             return Task.FromResult(true);
-        }
-    }
-
-    // Each wait moves time on by exactly what it asked for and returns at once, so the hand-off's bounds cost nothing.
-    private sealed class SteppingClock : TimeProvider
-    {
-        private long ticks;
-        // Runs when the first wait starts, as something the person does while the hand-off waits.
-        public Action? OnFirstWait;
-        public TimeSpan Elapsed => TimeSpan.FromTicks(Interlocked.Read(ref ticks));
-        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-        public override long GetTimestamp() => Interlocked.Read(ref ticks);
-        public override DateTimeOffset GetUtcNow() => new DateTimeOffset(2026, 9, 28, 12, 0, 0, TimeSpan.Zero) + Elapsed;
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            if (dueTime > TimeSpan.Zero && dueTime != Timeout.InfiniteTimeSpan) Interlocked.Add(ref ticks, dueTime.Ticks);
-            Interlocked.Exchange(ref OnFirstWait, null)?.Invoke();
-            return System.CreateTimer(callback, state, dueTime == Timeout.InfiniteTimeSpan ? dueTime : TimeSpan.Zero, Timeout.InfiniteTimeSpan);
         }
     }
 

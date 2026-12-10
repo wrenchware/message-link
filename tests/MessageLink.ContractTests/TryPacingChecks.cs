@@ -17,12 +17,6 @@ internal static class TryPacingChecks
         if (!value) throw new Exception($"Assertion failed at TryPacingChecks.cs:{line}{(what is null ? "" : " " + what)}");
     }
 
-    private sealed class Clock : TimeProvider
-    {
-        public DateTimeOffset Now = new(2026, 11, 21, 12, 0, 0, TimeSpan.Zero);
-        public override DateTimeOffset GetUtcNow() => Now;
-    }
-
     // One try: after `Wait` from the step before, from `Source`, right or wrong; `Looked` is whether it was looked at.
     private readonly record struct Step(TimeSpan Wait, string Source, bool Right, bool Looked);
 
@@ -55,7 +49,7 @@ internal static class TryPacingChecks
         };
         foreach (var (name, rules, steps) in cases)
         {
-            var clock = new Clock();
+            var clock = new ManualClock(new(2026, 11, 21, 12, 0, 0, TimeSpan.Zero));
             var pacing = new TryPacing(clock, rules);
             for (var i = 0; i < steps.Length; i++)
             {
@@ -78,7 +72,7 @@ internal static class TryPacingChecks
     {
         foreach (var rules in new[] { PacingRules.Code, PacingRules.Password })
         {
-            var clock = new Clock();
+            var clock = new ManualClock(new(2026, 11, 21, 12, 0, 0, TimeSpan.Zero));
             var pacing = new TryPacing(clock, rules);
             void Wrong(string source)
             {

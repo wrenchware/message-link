@@ -93,7 +93,7 @@ internal static partial class ServerBackupChecks
     {
         var made = await MakeServerAsync(root, "share-location");
         var share = new MemoryShare();
-        var clock = new StepClock();
+        var clock = new ManualClock(DateTimeOffset.UtcNow);
         var service = new ServerBackupService(made.Paths, made.Protector, null, new Messenger(), "9.9.9", _ => { }, clock) { FileServer = share };
         await service.SetPasswordAsync(Password);
         Check(await service.ChooseSmbAsync("nas", "backups", "Message Link", "me", "", "share secret", default) == "chosen" && service.SavedShare is { Server: "nas" });
@@ -156,12 +156,6 @@ internal static partial class ServerBackupChecks
         Check(service.Folder == local && (await service.RunAsync()).Started && await service.IdleAsync(TimeSpan.FromSeconds(4)) && service.Settings.LastFailure is null,
             "a share's refusal paused the folder chosen after it");
         Console.WriteLine("PASS A share's backup is published, counted, read back and copied out for a restore; a refused sign-in pauses backups until Test, and one that stops answering holds the next try");
-    }
-
-    private sealed class StepClock : TimeProvider
-    {
-        public DateTimeOffset Now = DateTimeOffset.UtcNow;
-        public override DateTimeOffset GetUtcNow() => Now;
     }
 
     // One share's folder in memory, signed in with one password.
@@ -354,15 +348,10 @@ internal static partial class ServerBackupChecks
         }
     }
 
-    private sealed class BackupClock(DateTimeOffset now) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => now;
-    }
-
     private static async Task SmbScheduleAsync(Made made, ServerBackupService service, List<string> names)
     {
         var now = DateTimeOffset.UtcNow.AddHours(25);
-        var scheduled = new ServerBackupService(made.Paths, made.Protector, null, new Messenger(), "9.9.9", _ => { }, new BackupClock(now))
+        var scheduled = new ServerBackupService(made.Paths, made.Protector, null, new Messenger(), "9.9.9", _ => { }, new ManualClock(now))
         { FileServer = new SmbFileServer(14459), FirstCheck = TimeSpan.Zero, Poll = TimeSpan.FromMilliseconds(20) };
         using (var stop = new CancellationTokenSource())
         {
@@ -374,7 +363,7 @@ internal static partial class ServerBackupChecks
         names.Add(scheduled.Settings.LastName!);
         var failures = new List<string>();
         now = now.AddHours(25);
-        var unavailable = new ServerBackupService(made.Paths, made.Protector, null, new Messenger(), "9.9.9", failures.Add, new BackupClock(now))
+        var unavailable = new ServerBackupService(made.Paths, made.Protector, null, new Messenger(), "9.9.9", failures.Add, new ManualClock(now))
         { FileServer = new SmbFileServer(1), FirstCheck = TimeSpan.Zero, Poll = TimeSpan.FromMilliseconds(20) };
         using (var stop = new CancellationTokenSource())
         {

@@ -1,7 +1,6 @@
 using System.Runtime.CompilerServices;
 using MessageLink.App.Services.Hermes;
 using MessageLink.Core.Services;
-using Clock = HermesReportChecks.Clock;
 
 // Report access on its own (HermesReportAccess): who may post to a Hermes thread outside a turn. A profile removed
 // loses its token, codes and limits, and the same name added again starts fresh; a changed address or key keeps them; a
@@ -29,7 +28,7 @@ internal static class HermesAccessChecks
     private sealed class Rig : IDisposable
     {
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "messages-access-" + Guid.NewGuid().ToString("N"));
-        public Clock Clock { get; } = new(Start);
+        public ManualClock Clock { get; } = new(Start);
         public List<string> Log { get; } = [];
         public HermesStore Store { get; }
         public HermesReportAccess Access { get; }
@@ -142,7 +141,7 @@ internal static class HermesAccessChecks
     {
         var root = Path.Combine(Path.GetTempPath(), "messages-access-" + Guid.NewGuid().ToString("N"));
         var sealer = new HermesChecks.Protector();
-        var backend = new HermesBackend(sealer, new HermesStore(root, sealer), new HttpClient(new HermesChecks.FakeHermes()), new Clock(Start), _ => { });
+        var backend = new HermesBackend(sealer, new HermesStore(root, sealer), new HttpClient(new HermesChecks.FakeHermes()), new ManualClock(Start), _ => { });
         try
         {
             await backend.ConfigureAsync("http://hermes.test:8642", [new("mltest", "key-one"), new("second", "key-two")]);

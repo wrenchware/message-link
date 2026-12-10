@@ -285,12 +285,6 @@ internal static partial class ServerAdminChecks
         }
     }
 
-    private sealed class Clock : TimeProvider
-    {
-        public DateTimeOffset Now = new(2026, 10, 13, 4, 0, 0, TimeSpan.Zero);
-        public override DateTimeOffset GetUtcNow() => Now;
-    }
-
     // Who each account is, from its own entry in the conversations already loaded: a phone's number for Google
     // Messages, a name for the rest, and nothing invented.
     private static async Task AccountNamesAsync()
@@ -316,7 +310,7 @@ internal static partial class ServerAdminChecks
         public Messenger Messenger { get; } = new();
         public Instagram Instagram { get; } = new();
         public Voice Voice { get; } = new();
-        public Clock Clock { get; } = new();
+        public ManualClock Clock { get; } = new(new(2026, 10, 13, 4, 0, 0, TimeSpan.Zero));
         public StateImportChecks.Lines Lines { get; } = new();
         public SemaphoreSlim MessengerLogin { get; } = new(1, 1);
         public SemaphoreSlim InstagramLogin { get; } = new(1, 1);

@@ -88,7 +88,7 @@ internal static class KeepAheadChecks
     {
         var rows = Enumerable.Range(0, 10).Select(index => Chat("c" + index, Now.AddMinutes(-index))).ToList();
         var copies = new HeldCopies();
-        var clock = new HelperRestartChecks.SteppingClock();
+        var clock = new ManualClock { Timers = ClockTimers.AtOnce };
         var ahead = new KeepAhead(_ => Task.FromResult<IReadOnlyList<ChatSummary>>(rows), copies, clock: clock, limits: new(PaceSeconds: 0.5));
         await ahead.RunPassAsync(CancellationToken.None);
         Check(clock.Elapsed == TimeSpan.FromSeconds(5), $"ten requests, half a second after each ({clock.Elapsed})");

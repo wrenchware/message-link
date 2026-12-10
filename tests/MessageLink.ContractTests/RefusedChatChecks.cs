@@ -382,7 +382,7 @@ internal static class RefusedChatChecks
         /// <summary>What the forget under way was last told about being due.</summary>
         public bool? StillDue() => due?.Invoke();
 
-        public void Today(int day) => timings.Clock = new DayClock(day);
+        public void Today(int day) => timings.Clock = new ManualClock(new DateTimeOffset(2026, 12, 2, 12, 0, 0, TimeSpan.Zero).AddDays(day));
 
         /// <summary>Looks the conversation up on that day: answered when <paramref name="failure"/> is null, otherwise
         /// failing with it.</summary>
@@ -423,11 +423,6 @@ internal static class RefusedChatChecks
         }
 
         public static void Delete(string folder) { try { Directory.Delete(folder, true); } catch (IOException) { } }
-    }
-
-    private sealed class DayClock(int day) : TimeProvider
-    {
-        public override DateTimeOffset GetUtcNow() => new DateTimeOffset(2026, 12, 2, 12, 0, 0, TimeSpan.Zero).AddDays(day);
     }
 
     private sealed class Lookup : IChatReader

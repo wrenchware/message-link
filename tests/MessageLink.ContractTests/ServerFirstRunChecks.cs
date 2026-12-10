@@ -154,12 +154,6 @@ internal static class ServerFirstRunChecks
 
     // ---- A server with its page on its first run ----
 
-    private sealed class Clock : TimeProvider
-    {
-        public DateTimeOffset Now = new(2026, 10, 30, 12, 0, 0, TimeSpan.Zero);
-        public override DateTimeOffset GetUtcNow() => Now;
-    }
-
     private sealed class Admin(int accounts = 0) : IServerAdmin
     {
         public Task<ServerStatus> StatusAsync(CancellationToken cancellationToken = default) =>
@@ -175,12 +169,12 @@ internal static class ServerFirstRunChecks
         public string Keys => Path.Combine(Root, "keys");
         public Lines Lines { get; } = new();
         public Lines Shown { get; } = new();
-        public required Clock Clock { get; init; }
+        public required ManualClock Clock { get; init; }
         public NetworkServer Host { get; private set; } = null!;
         private readonly List<HttpClient> browsers = [];
         public string Origin => $"https://127.0.0.1:{Host.Port}";
 
-        public static async Task<Site> StartAsync(string root, Clock clock, string? password = null, TailnetBoard? tailnet = null, HttpMessageHandler? tailscale = null, int accounts = 0, bool withBackups = false, bool desktop = false, bool push = false)
+        public static async Task<Site> StartAsync(string root, ManualClock clock, string? password = null, TailnetBoard? tailnet = null, HttpMessageHandler? tailscale = null, int accounts = 0, bool withBackups = false, bool desktop = false, bool push = false)
         {
             var site = new Site { Root = root, Clock = clock };
             Directory.CreateDirectory(root);
@@ -279,7 +273,7 @@ internal static class ServerFirstRunChecks
     private static async Task SetupAsync()
     {
         var root = NewRoot();
-        var clock = new Clock();
+        var clock = new ManualClock(new(2026, 10, 30, 12, 0, 0, TimeSpan.Zero));
         try
         {
             string session;
@@ -389,14 +383,14 @@ internal static class ServerFirstRunChecks
         var root = NewRoot();
         try
         {
-            await using (var site = await Site.StartAsync(root, new Clock()))
+            await using (var site = await Site.StartAsync(root, new ManualClock(new(2026, 10, 30, 12, 0, 0, TimeSpan.Zero))))
             {
                 Check((await site.GetAsync("/setup", local: "127.0.0.2")).Response.StatusCode == HttpStatusCode.NotFound
                     && (await site.PostAsync("/setup", new Dictionary<string, string> { ["code"] = Code(site.Shown) }, local: "127.0.0.2")).Response.StatusCode == HttpStatusCode.NotFound,
                     "the setup screen answered off the home network");
                 Check(site.Lines.Count("^server setup_code closed") == 0 && site.Shown.Count("^server setup code=") == 1, "a code was taken from off the home network");
             }
-            await using (var site = await Site.StartAsync(root, new Clock(), password: "correct  horse battery"))
+            await using (var site = await Site.StartAsync(root, new ManualClock(new(2026, 10, 30, 12, 0, 0, TimeSpan.Zero)), password: "correct  horse battery"))
                 Check(site.Lines.All.Contains("server page off reason=changed_by_unraid") && site.Shown.Count("^server setup code=") == 0 && (await site.GetAsync("/setup")).Response.StatusCode == HttpStatusCode.NotFound,
                     string.Join(" | ", site.Lines.All));
         }
@@ -442,7 +436,7 @@ internal static class ServerFirstRunChecks
             board.Set(new TailnetView("NeedsLogin", Login: "https://login.tailscale.com/a/0123abcd"));
             try
             {
-                await using var site = await Site.StartAsync(root, new Clock(), tailnet: board, withBackups: true, desktop: desktop, push: true);
+                await using var site = await Site.StartAsync(root, new ManualClock(new(2026, 10, 30, 12, 0, 0, TimeSpan.Zero)), tailnet: board, withBackups: true, desktop: desktop, push: true);
                 var session = await SetUpAsync(site);
                 var walked = await WalkAsync(site, session);
                 var checklist = await ChecklistAsync(site, session);
@@ -478,7 +472,7 @@ internal static class ServerFirstRunChecks
     private static async Task WalkthroughAsync()
     {
         var root = NewRoot();
-        var clock = new Clock();
+        var clock = new ManualClock(new(2026, 10, 30, 12, 0, 0, TimeSpan.Zero));
         var board = new TailnetBoard(true);
         board.Set(new TailnetView("NeedsLogin", Login: "https://login.tailscale.com/a/0123abcd"));
         try
@@ -544,7 +538,7 @@ internal static class ServerFirstRunChecks
         var board = new TailnetBoard(true, port: 9876);
         try
         {
-            await using var site = await Site.StartAsync(root, new Clock(), tailnet: board, desktop: true);
+            await using var site = await Site.StartAsync(root, new ManualClock(new(2026, 10, 30, 12, 0, 0, TimeSpan.Zero)), tailnet: board, desktop: true);
             var session = await SetUpAsync(site);
             var first = (await site.GetAsync("/welcome", session)).Body;
             Check(first.Contains("Only using it at home on a PC? You can skip both.", StringComparison.Ordinal) && first.Contains("lets your phone and laptop reach this server", StringComparison.Ordinal),
@@ -574,7 +568,7 @@ internal static class ServerFirstRunChecks
     private static async Task PhoneAsync()
     {
         var root = NewRoot();
-        var clock = new Clock();
+        var clock = new ManualClock(new(2026, 10, 30, 12, 0, 0, TimeSpan.Zero));
         var board = new TailnetBoard(true, port: 9876);
         board.Set(new TailnetView("Running", Name: "messages-server", Address: "100.64.0.10", Owner: "owner@example.com", Expiry: "off", Lock: "off", Rules: "yours", Users: 1));
         try
@@ -853,7 +847,7 @@ internal static class ServerFirstRunChecks
     private static async Task TailnetPageAsync()
     {
         var root = NewRoot();
-        var clock = new Clock();
+        var clock = new ManualClock(new(2026, 10, 30, 12, 0, 0, TimeSpan.Zero));
         var board = new TailnetBoard(true);
         var signedOut = 0;
         board.SignOut = () => { signedOut++; return true; };

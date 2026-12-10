@@ -699,7 +699,8 @@ internal static class MultipleAccountChecks
         catch (OperationCanceledException) { }
     }
 
-    // The system's time, counting how often it is read and the timers made from it that are not yet disposed.
+    // The system's time, counting how often it is read and the timers made from it that are not yet disposed. Not
+    // ManualClock: the typing watch it counts runs on real timers.
     private sealed class CountingClock : TimeProvider
     {
         private int timers;

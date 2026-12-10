@@ -17,7 +17,7 @@ internal static partial class ServerPageChecks
         Directory.CreateDirectory(paths.Data);
         Directory.CreateDirectory(Path.Combine(root, "Backups"));
         // The service's own clock: a refused sign-in holds the next for 30 seconds, which the check steps past.
-        var serviceClock = new Clock();
+        var serviceClock = new ManualClock(new(2026, 10, 13, 12, 0, 0, TimeSpan.Zero));
         var fileServer = new MadeUpFileServer();
         var service = new ServerBackupService(paths, new StateImportChecks.Protector(), null, null, "9.9.9", _ => { }, serviceClock) { FileServer = fileServer };
         var asked = fileServer.Asked;

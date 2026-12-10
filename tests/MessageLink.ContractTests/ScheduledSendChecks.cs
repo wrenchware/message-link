@@ -723,7 +723,7 @@ internal static class ScheduledSendChecks
         await rig.Scheduled.StartAsync();
         var item = await rig.Scheduled.ScheduleAsync(Chat, Words, rig.Clock.GetUtcNow().AddMinutes(5));
         // The pass starts 9.5 minutes after its time, and the service takes a minute to answer the send check.
-        rig.Sender.DuringPermission = () => rig.Clock.Skip(TimeSpan.FromMinutes(1));
+        rig.Sender.DuringPermission = () => rig.Clock.Now += TimeSpan.FromMinutes(1);
         await rig.MoveAsync(TimeSpan.FromMinutes(5) + TimeSpan.FromSeconds(570));
         Check(rig.Sender.Sends == 0 && rig.Scheduled.Find(item.Id) is { State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Late });
         Check(rig.Logged("overdue_held", "reason=late") == 1 && rig.Logged("scheduled-send due") == 0);

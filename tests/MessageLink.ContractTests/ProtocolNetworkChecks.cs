@@ -70,12 +70,6 @@ internal static class ProtocolNetworkChecks
         public void Dispose() { try { Directory.Delete(Path, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }
 
-    private sealed class Clock : TimeProvider
-    {
-        public DateTimeOffset Now = new(2026, 10, 9, 12, 0, 0, TimeSpan.Zero);
-        public override DateTimeOffset GetUtcNow() => Now;
-    }
-
     private sealed class Lines
     {
         private readonly List<string> lines = [];
@@ -91,7 +85,7 @@ internal static class ProtocolNetworkChecks
     {
         private readonly Folder folder;
         public Lines Log { get; } = new();
-        public Clock Clock { get; } = new();
+        public ManualClock Clock { get; } = new(new(2026, 10, 9, 12, 0, 0, TimeSpan.Zero));
         public NetworkServer Host { get; private set; } = null!;
         public string Data => folder.Path;
         public Uri Socket => new($"wss://127.0.0.1:{Host.Port}{NetworkEndpoint.Target}");
@@ -237,7 +231,7 @@ internal static class ProtocolNetworkChecks
 
     private static void Codes()
     {
-        var clock = new Clock();
+        var clock = new ManualClock(new(2026, 10, 9, 12, 0, 0, TimeSpan.Zero));
         var log = new Lines();
         var codes = new PairingCodes(clock, log.Add);
         Check(!codes.Open && codes.Take("ABCDE-FGHJK") is null && log.All().Length == 0, "no code is open until one is issued");
@@ -308,7 +302,7 @@ internal static class ProtocolNetworkChecks
     private static async Task RegistryAsync()
     {
         using var folder = new Folder();
-        var clock = new Clock();
+        var clock = new ManualClock(new(2026, 10, 9, 12, 0, 0, TimeSpan.Zero));
         var log = new Lines();
         var registry = await DeviceRegistry.LoadAsync(folder.Path, new UnmarkedXorProtector(), clock, log.Add);
         Check(registry.Count == 0 && !File.Exists(registry.Path) && log.Has("^server devices count=0$"));
@@ -380,7 +374,7 @@ internal static class ProtocolNetworkChecks
     {
         using var folder = new Folder();
         using var keys = new Folder();
-        var clock = new Clock();
+        var clock = new ManualClock(new(2026, 10, 9, 12, 0, 0, TimeSpan.Zero));
         var log = new Lines();
         var protector = new Failing();
         var registry = await DeviceRegistry.LoadAsync(folder.Path, protector, clock, log.Add, keys.Path);
@@ -439,7 +433,7 @@ internal static class ProtocolNetworkChecks
     {
         using var folder = new Folder();
         var log = new Lines();
-        var registry = await DeviceRegistry.LoadAsync(folder.Path, new UnmarkedXorProtector(), new Clock(), log.Add);
+        var registry = await DeviceRegistry.LoadAsync(folder.Path, new UnmarkedXorProtector(), new ManualClock(new(2026, 10, 9, 12, 0, 0, TimeSpan.Zero)), log.Add);
         var code = "ABCDEFGHJK"u8.ToArray();
         var channel = new LosingChannel();
         channel.In.Writer.TryWrite(Frames.Serialize(new HelloFrame(ProtocolVersion.Current, "0.0.0-test")));
@@ -983,7 +977,7 @@ internal static class ProtocolNetworkChecks
 
     private static void JoinDoor()
     {
-        var clock = new Clock();
+        var clock = new ManualClock(new(2026, 10, 9, 12, 0, 0, TimeSpan.Zero));
         var log = new Lines();
         var joins = new JoinRequests(clock, log.Add);
         JoinRequests.Admission Admit(string address, out JoinRequests.Request? request) => joins.Admit(IPAddress.Parse(address), out request);

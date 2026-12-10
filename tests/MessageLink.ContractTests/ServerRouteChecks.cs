@@ -91,12 +91,6 @@ internal static class ServerRouteChecks
         public int Count(string pattern) => All().Count(line => Regex.IsMatch(line, pattern));
     }
 
-    private sealed class Clock : TimeProvider
-    {
-        public DateTimeOffset Now = new(2026, 11, 10, 12, 0, 0, TimeSpan.Zero);
-        public override DateTimeOffset GetUtcNow() => Now;
-    }
-
     // A stream that says when it was closed: the dialer and the endpoint must close every connection they do not hand
     // out, and only those.
     private sealed class Tracked(Stream inner) : Stream
@@ -525,7 +519,7 @@ internal static class ServerRouteChecks
         private readonly string folder = Path.Combine(Path.GetTempPath(), "messages-route-" + Guid.NewGuid().ToString("N"));
         private readonly HarnessServer server;
         public Lines Log { get; } = new();
-        public Clock Clock { get; } = new();
+        public ManualClock Clock { get; } = new(new(2026, 11, 10, 12, 0, 0, TimeSpan.Zero));
         public NetworkServer Network { get; private set; } = null!;
         public byte[] Pin => Convert.FromHexString(Network.Fingerprint);
 

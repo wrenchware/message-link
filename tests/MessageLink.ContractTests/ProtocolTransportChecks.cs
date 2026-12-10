@@ -898,30 +898,23 @@ internal static class ProtocolTransportChecks
 
     // ---- Measurement ----
 
-    private sealed class ManualTime : TimeProvider
-    {
-        public long Ticks;
-        public override long TimestampFrequency => 1000;
-        public override long GetTimestamp() => Ticks;
-    }
-
     private static async Task MeasurementLinesAsync()
     {
         var written = new List<string>();
-        var time = new ManualTime();
+        var time = new ManualClock();
         var stats = new ProtocolCallStats("protocol calls", written.Add, time);
         stats.Record("chats.get", TimeSpan.FromMilliseconds(2));
         stats.Record("chats.get", TimeSpan.FromMilliseconds(4));
         stats.Record("accounts.list", TimeSpan.FromMilliseconds(1));
         Check(written.Count == 0, "nothing is written before a minute has passed");
-        time.Ticks = 59_000;
+        time.Now = time.Start.AddSeconds(59);
         stats.Record("chats.get", TimeSpan.FromMilliseconds(6));
         Check(written.Count == 0);
-        time.Ticks = 61_000;
+        time.Now = time.Start.AddSeconds(61);
         stats.Record("chats.get", TimeSpan.FromMilliseconds(6));
         Check(written.SequenceEqual(["protocol calls method=accounts.list n=1 avg_ms=1.00 worst_ms=1.00", "protocol calls method=chats.get n=4 avg_ms=4.50 worst_ms=6.00"]), string.Join(" | ", written));
         written.Clear();
-        time.Ticks = 62_000;
+        time.Now = time.Start.AddSeconds(62);
         stats.Record("chats.get", TimeSpan.FromMilliseconds(1));
         Check(written.Count == 0, "at most once a minute");
         stats.Flush();

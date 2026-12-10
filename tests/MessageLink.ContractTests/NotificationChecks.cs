@@ -492,19 +492,19 @@ internal static class NotificationChecks
         await Test("Unread repeats are opt-in and reuse the original notification action identity", async () =>
         {
             var f = await Fixture.CreateAsync(); f.Store.Record = null;
-            var clock = new RepeatClock();
+            var clock = new ManualClock(DateTimeOffset.UtcNow);
             var preferences = new NotificationPreferences();
             var observer = new NotificationObserver(f.Backend, f.Backend, f.Backend, f.Tokens, f.Store, f.Presenter, preferences);
             using var repeats = new NotificationRepeatService(observer, f.Backend, f.Backend, f.Tokens, f.Store, f.Presenter, preferences, clock: clock);
             await observer.ObserveAsync(new(RealtimeKind.Connected), default);
             f.Backend.Message = f.Backend.Message with { Timestamp = DateTimeOffset.UtcNow.AddSeconds(1) };
             await observer.ObserveAsync(new(RealtimeKind.MessageChanged, "c", ["m"]), default);
-            clock.Advance(); Check(await repeats.DeliverDueAsync() == 0 && f.Presenter.Shown == 1);
+            clock.Advance(TimeSpan.FromMinutes(15)); Check(await repeats.DeliverDueAsync() == 0 && f.Presenter.Shown == 1);
             preferences.RepeatInterval = TimeSpan.FromMinutes(15); f.Store.Record = null;
             await observer.ObserveAsync(new(RealtimeKind.MessageChanged, "c", ["m"]), default);
             var original = f.Presenter.Last!.Record;
             Check(await repeats.DeliverDueAsync() == 0);
-            clock.Advance(); Check(await repeats.DeliverDueAsync() == 1);
+            clock.Advance(TimeSpan.FromMinutes(15)); Check(await repeats.DeliverDueAsync() == 1);
             Check(f.Presenter.Last is { IsRepeat: true, Attribution: "Still unread" } && f.Presenter.Last.Record == original);
             Check(f.Backend.Reads == 0 && f.Backend.Sends == 0);
         });
@@ -512,7 +512,7 @@ internal static class NotificationChecks
             await Test($"Unread repeats respect {reason} and never change account state", async () =>
             {
                 var f = await Fixture.CreateAsync(); f.Store.Record = null;
-                var clock = new RepeatClock();
+                var clock = new ManualClock(DateTimeOffset.UtcNow);
                 var preferences = new NotificationPreferences { RepeatInterval = TimeSpan.FromMinutes(15) };
                 var observer = new NotificationObserver(f.Backend, f.Backend, f.Backend, f.Tokens, f.Store, f.Presenter, preferences, accountScopes: f.Scopes);
                 using var repeats = new NotificationRepeatService(observer, f.Backend, f.Backend, f.Tokens, f.Store, f.Presenter, preferences, clock: clock, accountScopes: f.Scopes);
@@ -534,12 +534,12 @@ internal static class NotificationChecks
                 if (reason == "reply") f.Store.Record = f.Store.Record! with { ReplyState = NotificationActionState.Accepted };
                 if (reason == "read-action") f.Store.Record = f.Store.Record! with { ReadState = NotificationActionState.Complete };
                 if (reason == "deleted") f.Backend.Message = f.Backend.Message with { IsDeleted = true };
-                clock.Advance(); Check(await repeats.DeliverDueAsync() == 0 && f.Presenter.Shown == 1 && f.Backend.Reads == 0 && f.Backend.Sends == 0);
+                clock.Advance(TimeSpan.FromMinutes(15)); Check(await repeats.DeliverDueAsync() == 0 && f.Presenter.Shown == 1 && f.Backend.Reads == 0 && f.Backend.Sends == 0);
             });
         await Test("Reading the newest linked source still repeats an older unread source once per person", async () =>
         {
             var f = await Fixture.CreateAsync();
-            var store = new MappedStore(); var clock = new RepeatClock();
+            var store = new MappedStore(); var clock = new ManualClock(DateTimeOffset.UtcNow);
             var preferences = new NotificationPreferences { RepeatInterval = TimeSpan.FromMinutes(15) };
             var a = f.Backend.Chat with { Id = "messenger:a", Network = "Messenger", Participants = [new("synthetic-a", "Synthetic")] };
             var b = a with { Id = "instagram:b", Network = "Instagram", AccountId = "second" };
@@ -553,18 +553,18 @@ internal static class NotificationChecks
             await observer.ObserveAsync(new(RealtimeKind.Connected), default);
             await observer.ObserveAsync(new(RealtimeKind.MessageChanged, a.Id, ["m"]), default);
             await observer.ObserveAsync(new(RealtimeKind.MessageChanged, b.Id, ["m"]), default);
-            clock.Advance(); Check(await repeats.DeliverDueAsync() == 1);
+            clock.Advance(TimeSpan.FromMinutes(15)); Check(await repeats.DeliverDueAsync() == 1);
             f.Backend.Chats[b.Id] = b with { UnreadCount = 0 };
-            clock.Advance(); Check(await repeats.DeliverDueAsync() == 1 && f.Presenter.Last!.Record.ChatId == a.Id);
+            clock.Advance(TimeSpan.FromMinutes(15)); Check(await repeats.DeliverDueAsync() == 1 && f.Presenter.Last!.Record.ChatId == a.Id);
             f.Backend.Chats[a.Id] = a with { UnreadCount = 0 };
-            clock.Advance(); Check(await repeats.DeliverDueAsync() == 0);
+            clock.Advance(TimeSpan.FromMinutes(15)); Check(await repeats.DeliverDueAsync() == 0);
             Check(f.Backend.Reads == 0 && f.Backend.Sends == 0);
         });
         foreach (var lapsed in new[] { true, false })
             await Test($"A merged conversation's timed mute {(lapsed ? "that has ended lets repeats resume" : "still to end holds them")}", async () =>
             {
                 var f = await Fixture.CreateAsync();
-                var store = new MappedStore(); var clock = new RepeatClock();
+                var store = new MappedStore(); var clock = new ManualClock(DateTimeOffset.UtcNow);
                 var preferences = new NotificationPreferences { RepeatInterval = TimeSpan.FromMinutes(15) };
                 var a = f.Backend.Chat with { Id = "messenger:a", Network = "Messenger", Participants = [new("synthetic-a", "Synthetic")] };
                 var b = a with { Id = "instagram:b", Network = "Instagram", AccountId = "second" };
@@ -580,7 +580,7 @@ internal static class NotificationChecks
                 // Muted for five minutes or an hour; the repeat comes due fifteen minutes on. The group still says
                 // Muted once its five minutes are up, since nothing has changed it since.
                 await merges.SetMutedAsync(mergedId, true, DateTimeOffset.UtcNow + (lapsed ? TimeSpan.FromMinutes(5) : TimeSpan.FromHours(1)));
-                clock.Advance();
+                clock.Advance(TimeSpan.FromMinutes(15));
                 Check(merges.Find(mergedId) is { Muted: true } && await repeats.DeliverDueAsync() == (lapsed ? 1 : 0) && f.Presenter.Shown == (lapsed ? 2 : 1));
                 Check(f.Backend.Reads == 0 && f.Backend.Sends == 0);
             });
@@ -826,12 +826,6 @@ internal static class NotificationChecks
         public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(Chats.GetValueOrDefault(chatId) ?? Chat);
         public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-    }
-    private sealed class RepeatClock : TimeProvider
-    {
-        private DateTimeOffset now = DateTimeOffset.UtcNow;
-        public override DateTimeOffset GetUtcNow() => now;
-        public void Advance() => now += TimeSpan.FromMinutes(15);
     }
     private sealed class AccountScopes : INotificationAccountScope
     {

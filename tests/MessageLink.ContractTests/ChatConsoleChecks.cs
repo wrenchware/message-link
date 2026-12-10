@@ -1097,7 +1097,7 @@ internal static partial class ChatConsoleChecks
         public readonly MergedConversations Merges;
         public readonly PeekFake Peek = new();
         public readonly FakeTokens Tokens = new("console-profile");
-        public readonly InstantClock StreamClock = new(T0);
+        public readonly ManualClock StreamClock = new(T0) { Timers = ClockTimers.AtOnce };
         public readonly ManualClock Clock = new(T0.AddHours(1));
         public readonly FakeSender Sender = new();
         public readonly ThrowingReader Reader = new();
@@ -1371,65 +1371,6 @@ internal static partial class ChatConsoleChecks
         }
     }
 
-    // Now is set by hand; every timer fires at once, so the stream's waits cost nothing.
-    private sealed class InstantClock(DateTimeOffset start) : TimeProvider
-    {
-        private long ticks = start.UtcTicks;
-        public DateTimeOffset Now
-        {
-            get => new(Interlocked.Read(ref ticks), TimeSpan.Zero);
-            set => Interlocked.Exchange(ref ticks, value.UtcTicks);
-        }
-        public override DateTimeOffset GetUtcNow() => Now;
-        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
-            System.CreateTimer(callback, state, dueTime == Timeout.InfiniteTimeSpan ? dueTime : TimeSpan.Zero, Timeout.InfiniteTimeSpan);
-    }
-
-    // Time moves only when a check advances it; a timer fires when its moment is passed.
-    private sealed class ManualClock(DateTimeOffset start) : TimeProvider
-    {
-        private readonly object gate = new();
-        private DateTimeOffset now = start;
-        private readonly List<Timer> timers = [];
-        public override DateTimeOffset GetUtcNow() { lock (gate) return now; }
-        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
-        public void Advance(TimeSpan by)
-        {
-            Timer[] due;
-            lock (gate)
-            {
-                now += by;
-                due = [.. timers.Where(t => t.Due <= now)];
-                foreach (var timer in due) timers.Remove(timer);
-            }
-            foreach (var timer in due) timer.Fire();
-        }
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            var timer = new Timer(this, callback, state);
-            timer.Change(dueTime, period);
-            return timer;
-        }
-        private sealed class Timer(ManualClock clock, TimerCallback callback, object? state) : ITimer
-        {
-            public DateTimeOffset Due { get; private set; }
-            public void Fire() => callback(state);
-            public bool Change(TimeSpan dueTime, TimeSpan period)
-            {
-                lock (clock.gate)
-                {
-                    clock.timers.Remove(this);
-                    if (dueTime == Timeout.InfiniteTimeSpan) return true;
-                    Due = clock.now + dueTime;
-                    clock.timers.Add(this);
-                }
-                return true;
-            }
-            public void Dispose() { lock (clock.gate) clock.timers.Remove(this); }
-            public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
-        }
-    }
 }
 
 /// <summary>The console's preferences in memory, for the console checks.</summary>

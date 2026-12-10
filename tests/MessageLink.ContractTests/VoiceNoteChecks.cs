@@ -47,7 +47,7 @@ internal static class VoiceNoteChecks
 
     private static async Task RecordsAndDeletesAsync()
     {
-        var folder = Folder(); var clock = new Clock(); var recorder = new FakeRecorder { Written = [1, 2, 3, 4, 5] };
+        var folder = Folder(); var clock = new ManualClock(); var recorder = new FakeRecorder { Written = [1, 2, 3, 4, 5] };
         var session = new VoiceNoteSession(recorder, folder, clock);
         Check(await session.StartAsync() && session.State == VoiceNoteState.Recording && session.Outcome == "recording");
         // The file the microphone writes is in the recordings folder, named so the sweep knows it, and only while it
@@ -71,7 +71,7 @@ internal static class VoiceNoteChecks
 
     private static async Task CancelDeletesAsync()
     {
-        var folder = Folder(); var clock = new Clock(); var recorder = new FakeRecorder();
+        var folder = Folder(); var clock = new ManualClock(); var recorder = new FakeRecorder();
         var session = new VoiceNoteSession(recorder, folder, clock);
         Check(await session.StartAsync());
         clock.Advance(TimeSpan.FromSeconds(30));
@@ -97,7 +97,7 @@ internal static class VoiceNoteChecks
 
     private static async Task LimitAsync()
     {
-        var folder = Folder(); var clock = new Clock(); var recorder = new FakeRecorder();
+        var folder = Folder(); var clock = new ManualClock(); var recorder = new FakeRecorder();
         var session = new VoiceNoteSession(recorder, folder, clock);
         Check(await session.StartAsync());
         clock.Advance(TimeSpan.FromMinutes(5) - TimeSpan.FromSeconds(1));
@@ -136,13 +136,13 @@ internal static class VoiceNoteChecks
         })
         {
             var recorder = new FakeRecorder { Answer = answer };
-            var session = new VoiceNoteSession(recorder, folder, new Clock());
+            var session = new VoiceNoteSession(recorder, folder, new ManualClock());
             Check(!await session.StartAsync() && session.State == VoiceNoteState.Idle && session.Problem == words && session.Outcome == outcome &&
                 !File.Exists(session.FilePath) && Leftovers(folder).Length == 0 && recorder.Disposed >= 1);
             Check(session.Tick() == VoiceNoteTick.Idle && await session.StopAsync() is null);
         }
         // Windows may refuse by throwing rather than answering; that is the same refusal.
-        var throwing = new VoiceNoteSession(new FakeRecorder { ThrowDenied = true }, folder, new Clock());
+        var throwing = new VoiceNoteSession(new FakeRecorder { ThrowDenied = true }, folder, new ManualClock());
         Check(!await throwing.StartAsync() && throwing.Problem == VoiceNoteRules.AccessDenied && Leftovers(folder).Length == 0);
         // The words say where the person allows it; nothing here changes the setting.
         Check(VoiceNoteRules.AccessDenied.Contains("Settings > Privacy & security > Microphone", StringComparison.Ordinal) &&
@@ -152,7 +152,7 @@ internal static class VoiceNoteChecks
 
     private static async Task FailuresAsync()
     {
-        var folder = Folder(); var clock = new Clock();
+        var folder = Folder(); var clock = new ManualClock();
         var unplugged = new FakeRecorder();
         var session = new VoiceNoteSession(unplugged, folder, clock);
         Check(await session.StartAsync());
@@ -176,7 +176,7 @@ internal static class VoiceNoteChecks
     {
         var folder = Folder();
         var slow = new FakeRecorder { HoldStart = true };
-        var session = new VoiceNoteSession(slow, folder, new Clock());
+        var session = new VoiceNoteSession(slow, folder, new ManualClock());
         var starting = session.StartAsync();
         Check(session.State == VoiceNoteState.Starting && File.Exists(session.FilePath));
         session.Cancel();
@@ -278,15 +278,6 @@ internal static class VoiceNoteChecks
 
     private static void Check(bool condition, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     { if (!condition) throw new Exception($"Voice note assertion failed at line {line}"); }
-
-    // Time moves only when a check moves it.
-    private sealed class Clock : TimeProvider
-    {
-        private long ticks = 1_000_000;
-        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-        public override long GetTimestamp() => ticks;
-        public void Advance(TimeSpan by) => ticks += by.Ticks;
-    }
 
     // A microphone that writes what it is told, when it is told.
     private sealed class FakeRecorder : IVoiceRecorder

@@ -44,7 +44,7 @@ internal static class HelperRestartChecks
 
     private static async Task WaitsForSendsAsync()
     {
-        var clock = new SteppingClock();
+        var clock = new ManualClock { Timers = ClockTimers.AtOnce };
         var lines = new ConcurrentQueue<string>();
         var restarts = new HelperRestarts(clock, lines.Enqueue);
         var target = new FakeTarget("messenger") { Sending = at => at < TimeSpan.FromSeconds(4) ? 1 : 0, Clock = clock };
@@ -62,7 +62,7 @@ internal static class HelperRestartChecks
     // and a yes counts only for those sends.
     private static async Task StagedByTheHostAsync()
     {
-        var clock = new SteppingClock();
+        var clock = new ManualClock { Timers = ClockTimers.AtOnce };
         var lines = new ConcurrentQueue<string>();
         var restarts = new HelperRestarts(clock, lines.Enqueue);
 
@@ -70,7 +70,7 @@ internal static class HelperRestartChecks
         Check((await restarts.RunAsync("messenger:", idle, settle: true, force: false, token: null)) is { Outcome: "settled", WaitedMs: 0 } && idle.Restarts.Count == 0);
         Check((await restarts.RunAsync("messenger:", idle, settle: false, force: false, token: null)) is { Outcome: "reconnected", Forced: false } && idle.Restarts.Count == 1);
         // Sends that settle inside the wait are waited for by the settle call, which still stops nothing.
-        var later = new SteppingClock();
+        var later = new ManualClock { Timers = ClockTimers.AtOnce };
         var settling = new FakeTarget("gvoice") { Sending = at => at < TimeSpan.FromSeconds(3) ? 1 : 0, Clock = later };
         Check((await new HelperRestarts(later, _ => { }).RunAsync("gvoice:k:", settling, true, false, null)) is { Outcome: "settled" } settled && settled.WaitedMs == 3000 && settling.Restarts.Count == 0);
 
@@ -124,9 +124,9 @@ internal static class HelperRestartChecks
     // the client's controls are held for the stop alone.
     private static async Task StagesAroundTheStopAsync()
     {
-        static (FakeHost Host, FakeClient Client, FakeTarget Target, SteppingClock Clock) Rig(Func<TimeSpan, int>? sending = null, Func<TimeSpan, long>? began = null)
+        static (FakeHost Host, FakeClient Client, FakeTarget Target, ManualClock Clock) Rig(Func<TimeSpan, int>? sending = null, Func<TimeSpan, long>? began = null)
         {
-            var clock = new SteppingClock();
+            var clock = new ManualClock { Timers = ClockTimers.AtOnce };
             var target = new FakeTarget("messenger") { Clock = clock };
             if (sending is not null) target.Sending = sending;
             if (began is not null) target.Began = began;
@@ -196,7 +196,7 @@ internal static class HelperRestartChecks
 
     private static async Task RefusedWhileSigningInAsync()
     {
-        var clock = new SteppingClock();
+        var clock = new ManualClock { Timers = ClockTimers.AtOnce };
         var lines = new ConcurrentQueue<string>();
         var signing = new FakeTarget("google_messages") { Refuse = () => "signing_in", Sending = _ => 1, Clock = clock };
         var result = await new HelperRestarts(clock, lines.Enqueue).RunAsync("google-direct:", signing, settle: true, force: false, token: null);
@@ -214,7 +214,7 @@ internal static class HelperRestartChecks
 
     private static async Task OneAtATimeAsync()
     {
-        var clock = new SteppingClock();
+        var clock = new ManualClock { Timers = ClockTimers.AtOnce };
         var restarts = new HelperRestarts(clock, _ => { });
         var release = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var slow = new FakeTarget("messenger") { Clock = clock, Outcome = _ => release.Task };
@@ -244,7 +244,7 @@ internal static class HelperRestartChecks
     {
         // The provider refused to stop because a send began after the wait: nothing is stopped, and the answer is to
         // wait again (which the client's side does: StagesAroundTheStopAsync).
-        var clock = new SteppingClock();
+        var clock = new ManualClock { Timers = ClockTimers.AtOnce };
         var sendAt = (TimeSpan?)null;
         var target = new FakeTarget("instagram") { Clock = clock };
         target.Sending = at => sendAt is { } began && at < began + TimeSpan.FromSeconds(1) ? 1 : 0;
@@ -262,7 +262,7 @@ internal static class HelperRestartChecks
     // again after a pause, never every retry in the same instant ending "failed (busy)".
     private static async Task BusyWithoutSendAsync()
     {
-        var clock = new SteppingClock();
+        var clock = new ManualClock { Timers = ClockTimers.AtOnce };
         var holding = false;
         var target = new FakeTarget("instagram") { Clock = clock, Refuse = () => holding ? "reconnecting" : null };
         target.Outcome = _ => { holding = true; return Task.FromResult<string?>(HelperRestarts.Busy); };
@@ -948,7 +948,7 @@ internal static class HelperRestartChecks
 
     internal sealed class FakeTarget(string name) : IHelperRestartTarget
     {
-        public required SteppingClock Clock { get; init; }
+        public required ManualClock Clock { get; init; }
         public Func<TimeSpan, int> Sending { get; set; } = _ => 0;
         public Func<string?> Refuse { get; set; } = () => null;
         public Func<bool, Task<string?>> Outcome { get; set; } = _ => Task.FromResult<string?>(null);
@@ -995,7 +995,7 @@ internal static class HelperRestartChecks
     }
 
     // A window's side of HelperRestartStages, with its sign-in flag, its held controls and its outbox as plain state.
-    internal sealed class FakeClient(IHelperRestarter host, SteppingClock clock)
+    internal sealed class FakeClient(IHelperRestarter host, ManualClock clock)
     {
         public bool Signing { get; set; }
         public Func<bool> Sending { get; set; } = () => false;
@@ -1008,33 +1008,6 @@ internal static class HelperRestartChecks
             () => { Holds++; HeldNow++; return new Release(() => HeldNow--); }, Sending, retract => Ask(++Asks, retract), _ => { }, clock);
 
         private sealed class Release(Action release) : IDisposable { public void Dispose() => release(); }
-    }
-
-    // Time moves only when something waits on it, by exactly as long as it waits, and every wait ends at once.
-    internal sealed class SteppingClock : TimeProvider
-    {
-        private static readonly long Start = new DateTimeOffset(2026, 9, 28, 12, 0, 0, TimeSpan.Zero).UtcTicks;
-        private long ticks = Start;
-        public TimeSpan Elapsed => TimeSpan.FromTicks(Interlocked.Read(ref ticks) - Start);
-        public override DateTimeOffset GetUtcNow() => new(Interlocked.Read(ref ticks), TimeSpan.Zero);
-        public override long GetTimestamp() => Interlocked.Read(ref ticks);
-        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            if (dueTime != Timeout.InfiniteTimeSpan)
-            {
-                Interlocked.Add(ref ticks, dueTime.Ticks);
-                ThreadPool.QueueUserWorkItem(_ => callback(state));
-            }
-            return new Fired();
-        }
-        private sealed class Fired : ITimer
-        {
-            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
-            public void Dispose() { }
-            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-        }
     }
 
     private static void Check(bool condition, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)

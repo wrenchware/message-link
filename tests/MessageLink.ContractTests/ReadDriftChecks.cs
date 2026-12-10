@@ -137,7 +137,8 @@ internal static class ReadDriftChecks
         Console.WriteLine("PASS A conversation asked again after a read's grace is asked once, even when the clock steps back");
     }
 
-    // Each reading a millisecond earlier than the last.
+    // Each reading a millisecond earlier than the last. Not ManualClock, whose time moves only when a check moves it,
+    // never by being read.
     private sealed class Backward(DateTimeOffset start) : TimeProvider
     {
         private long reads;

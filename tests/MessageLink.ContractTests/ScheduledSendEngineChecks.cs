@@ -53,7 +53,7 @@ internal static class ScheduledSendEngineChecks
     {
         using var rig = new Rig();
         await rig.Engine.StartAsync();
-        rig.Conditions.During = () => rig.Clock.Skip(TimeSpan.FromMinutes(2));
+        rig.Conditions.During = () => rig.Clock.Now += TimeSpan.FromMinutes(2);
         var refused = await Record(rig.Engine.ScheduleAsync(Chat, "asked words", Start.AddMinutes(1)));
         Check(refused is ArgumentException { Message: "Choose a time that hasn't passed yet." } && rig.Engine.All.Count == 0);
         Console.WriteLine("PASS Send later engine: a time that passes while the service is asked about the words is refused");
@@ -156,7 +156,7 @@ internal static class ScheduledSendEngineChecks
         var write = rig.Store.HoldNext();
         rig.Clock.Advance(TimeSpan.FromMinutes(1));
         await Until(() => rig.Store.Held == 1);
-        rig.Clock.Skip(TimeSpan.FromMinutes(11));
+        rig.Clock.Now += TimeSpan.FromMinutes(11);
         rig.Store.FailWhen = changes => changes.Any(change => change.Id == item.Id && change.After?.State == ScheduledSendState.NotSent);
         write.SetResult();
         await rig.Engine.Idle;
@@ -366,52 +366,6 @@ internal static class ScheduledSendEngineChecks
             During?.Invoke();
             if (Gate is { } gate) await gate;
             return new(true, $"");
-        }
-    }
-    // Time moves only when a check advances it; a timer fires when its moment is passed.
-    private sealed class ManualClock(DateTimeOffset start) : TimeProvider
-    {
-        private readonly object gate = new();
-        private DateTimeOffset now = start;
-        private readonly List<Timer> timers = [];
-        public override DateTimeOffset GetUtcNow() { lock (gate) return now; }
-        public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
-        public void Advance(TimeSpan by)
-        {
-            Timer[] due;
-            lock (gate)
-            {
-                now += by;
-                due = [.. timers.Where(t => t.Due <= now)];
-                foreach (var timer in due) timers.Remove(timer);
-            }
-            foreach (var timer in due) timer.Fire();
-        }
-        // Time passing inside a step (a slow check), with no timer firing until the next Advance.
-        public void Skip(TimeSpan by) { lock (gate) now += by; }
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            var timer = new Timer(this, callback, state);
-            timer.Change(dueTime, period);
-            return timer;
-        }
-        private sealed class Timer(ManualClock clock, TimerCallback callback, object? state) : ITimer
-        {
-            public DateTimeOffset Due { get; private set; }
-            public void Fire() => callback(state);
-            public bool Change(TimeSpan dueTime, TimeSpan period)
-            {
-                lock (clock.gate)
-                {
-                    clock.timers.Remove(this);
-                    if (dueTime == Timeout.InfiniteTimeSpan) return true;
-                    Due = clock.now + dueTime;
-                    clock.timers.Add(this);
-                }
-                return true;
-            }
-            public void Dispose() { lock (clock.gate) clock.timers.Remove(this); }
-            public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
         }
     }
 }

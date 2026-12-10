@@ -129,33 +129,33 @@ internal static class ComposerSendingChecks
     {
         var staged = 0;
         var chosen = new FakeComposer(Chat) { ReadyAfter = 2 };
-        Check(await ShareHandOff.StageAsync(chosen, Chat, () => { staged++; return Task.FromResult(true); }, "At the lake", new SteppingClock()) == ShareOutcome.Staged);
+        Check(await ShareHandOff.StageAsync(chosen, Chat, () => { staged++; return Task.FromResult(true); }, "At the lake", new ManualClock { Timers = ClockTimers.AtOnce }) == ShareOutcome.Staged);
         Check(staged == 1 && chosen.Appended.SequenceEqual(["At the lake"]));
         // Photos alone: no text appended.
         var alone = new FakeComposer(Chat);
-        Check(await ShareHandOff.StageAsync(alone, Chat, () => Task.FromResult(true), null, new SteppingClock()) == ShareOutcome.Staged && alone.Appended.Count == 0);
+        Check(await ShareHandOff.StageAsync(alone, Chat, () => Task.FromResult(true), null, new ManualClock { Timers = ClockTimers.AtOnce }) == ShareOutcome.Staged && alone.Appended.Count == 0);
         // Attachments unavailable there (unknown is unavailable), a reply chosen, or the photos turned down: nothing
         // staged, said there.
         staged = 0;
         var refused = new FakeComposer(Chat) { CanAttach = false };
-        Check(await ShareHandOff.StageAsync(refused, Chat, () => { staged++; return Task.FromResult(true); }, "words", new SteppingClock()) == ShareOutcome.NoAttachments);
+        Check(await ShareHandOff.StageAsync(refused, Chat, () => { staged++; return Task.FromResult(true); }, "words", new ManualClock { Timers = ClockTimers.AtOnce }) == ShareOutcome.NoAttachments);
         Check(staged == 0 && refused.Appended.Count == 0 && refused.StatusText == ShareHandOff.NoAttachments);
         var replying = new FakeComposer(Chat) { HasReply = true };
-        Check(await ShareHandOff.StageAsync(replying, Chat, () => { staged++; return Task.FromResult(true); }, "words", new SteppingClock()) == ShareOutcome.Reply);
+        Check(await ShareHandOff.StageAsync(replying, Chat, () => { staged++; return Task.FromResult(true); }, "words", new ManualClock { Timers = ClockTimers.AtOnce }) == ShareOutcome.Reply);
         Check(staged == 0 && replying.Appended.Count == 0 && replying.StatusText == ShareHandOff.ReplyBlocks);
         var turnedDown = new FakeComposer(Chat);
-        Check(await ShareHandOff.StageAsync(turnedDown, Chat, () => Task.FromResult(false), "words", new SteppingClock()) == ShareOutcome.FilesRefused);
+        Check(await ShareHandOff.StageAsync(turnedDown, Chat, () => Task.FromResult(false), "words", new ManualClock { Timers = ClockTimers.AtOnce }) == ShareOutcome.FilesRefused);
         Check(turnedDown.Appended.Count == 0);
         // The composer never became the chosen conversation's: nothing at all.
         var elsewhere = new FakeComposer("messenger:other") { Shown = false };
-        Check(await ShareHandOff.StageAsync(elsewhere, Chat, () => { staged++; return Task.FromResult(true); }, "words", new SteppingClock()) == ShareOutcome.NotReady);
+        Check(await ShareHandOff.StageAsync(elsewhere, Chat, () => { staged++; return Task.FromResult(true); }, "words", new ManualClock { Timers = ClockTimers.AtOnce }) == ShareOutcome.NotReady);
         Check(staged == 0 && elsewhere.Appended.Count == 0);
         Console.WriteLine("PASS Forward: photos are staged with their words in the chosen composer only, refused there as a share is, and never sent");
     }
 
     private static void TypingPingsMeasured()
     {
-        var clock = new SteppingClock();
+        var clock = new ManualClock { Timers = ClockTimers.AtOnce };
         var pings = new TypingPings(clock);
         Check(pings.SinceMilliseconds(Chat) is null && pings.Field(Chat) == "since_typing_ms=none");
         pings.Sent(Chat);
@@ -208,18 +208,4 @@ internal static class ComposerSendingChecks
         public Task<bool> StageFilesAsync(IReadOnlyList<string> paths) => throw new InvalidOperationException("Forward stages no files from disk.");
     }
 
-    // Each wait moves time on by what it asked for and returns at once; Advance moves it by hand.
-    private sealed class SteppingClock : TimeProvider
-    {
-        private long ticks;
-        public void Advance(TimeSpan by) => Interlocked.Add(ref ticks, by.Ticks);
-        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-        public override long GetTimestamp() => Interlocked.Read(ref ticks);
-        public override DateTimeOffset GetUtcNow() => new DateTimeOffset(2026, 10, 4, 12, 0, 0, TimeSpan.Zero) + TimeSpan.FromTicks(Interlocked.Read(ref ticks));
-        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
-        {
-            if (dueTime > TimeSpan.Zero && dueTime != Timeout.InfiniteTimeSpan) Interlocked.Add(ref ticks, dueTime.Ticks);
-            return System.CreateTimer(callback, state, dueTime == Timeout.InfiniteTimeSpan ? dueTime : TimeSpan.Zero, Timeout.InfiniteTimeSpan);
-        }
-    }
 }

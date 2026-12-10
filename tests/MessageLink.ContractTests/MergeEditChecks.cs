@@ -426,11 +426,10 @@ internal static class MergeEditChecks
 
     private sealed class Fixture
     {
-        public FakeTokens Tokens = new("synthetic-profile"); public MemoryState Store = new(); public Backend Backend = new(); public Clock Clock = new();
+        public FakeTokens Tokens = new("synthetic-profile"); public MemoryState Store = new(); public Backend Backend = new(); public ManualClock Clock = new(At.AddMinutes(10));
         public PrivateState State; public MergedConversations Merges; public MergedChatReader Reader;
         public Fixture() { State = new(Store, Tokens); Merges = new(State, GoogleVoiceModels.TextRouteForCall, Clock); Reader = new(Backend, Merges); }
     }
-    private sealed class Clock : TimeProvider { public DateTimeOffset Now = At.AddMinutes(10); public override DateTimeOffset GetUtcNow() => Now; }
     // Reads history 17 rows to a page and records every read.
     private sealed class Backend : IChatReader
     {

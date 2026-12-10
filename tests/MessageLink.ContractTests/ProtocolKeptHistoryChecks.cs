@@ -237,7 +237,9 @@ internal static class ProtocolKeptHistoryChecks
         // and the window searches it through the proxy (the sample's finds nothing).
         var app = Read("src/MessageLink.App/App.xaml.cs");
         var seams = AppSource.Seams(root);
-        Check(app.Contains("AddSingleton<IKeptHistorySearch>(sp => PortSet(sp).KeptHistory)", StringComparison.Ordinal) && app.Contains("sp.GetRequiredService<IKeptHistorySearch>()", StringComparison.Ordinal)
+        // The window's search is the client composition's, over the port set's kept history.
+        Check(app.Contains("AddSingleton<IKeptHistorySearch>(sp => PortSet(sp).KeptHistory)", StringComparison.Ordinal)
+            && Read("src/MessageLink.Client/ComposedClient.cs").Contains("new UniversalSearchBackend(ports.ArchiveSearch, catalog.Value, tokens, merges.Value, ports.KeptHistory)", StringComparison.Ordinal)
             // The servers serve it over every account, the Linux server from its own store (ServerCompositionChecks).
             && seams.Contains("KeptHistory = new KeptHistoryProxy(client),", StringComparison.Ordinal), "the kept history does not go from the server's store through the proxy");
         Check(!Regex.IsMatch(WithoutComments(Read("src/MessageLink.App/App.KeptHistory.cs")), "\\bMessengerKeptHistory\\b"), "App.KeptHistory.cs names the Messenger store");

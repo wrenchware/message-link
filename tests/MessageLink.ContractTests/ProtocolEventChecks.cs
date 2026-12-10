@@ -937,7 +937,10 @@ internal static class ProtocolEventChecks
         var protocol = AppSource.Protocol(root);
         var app = File.ReadAllText(Path.Combine(root, "src/MessageLink.App/App.xaml.cs"));
         var seams = AppSource.Seams(root);
-        Check(Regex.IsMatch(app, "new NotificationRealtimeFeed\\(\\s*PortSet\\(sp\\)\\.Events"), "the decorators no longer wrap the port set's feed");
+        // The window's decorators are what the client composition hands the port set's feed to (ClientHost.WatchFeed).
+        var composed = File.ReadAllText(Path.Combine(root, "src/MessageLink.Client/ComposedClient.cs"));
+        Check(Regex.IsMatch(app, "WindowFeedWatch\\(events => [\\s\\S]{0,200}new NotificationRealtimeFeed\\(events,")
+            && composed.Contains("host.WatchFeed?.Invoke(ports.Events) ?? ports.Events", StringComparison.Ordinal), "the decorators no longer wrap the port set's feed");
         Check(seams.Contains("Events = new RealtimeFeedProxy(client, state),", StringComparison.Ordinal)
             && !protocol.Contains("CompositeRealtimeFeed", StringComparison.Ordinal), "the app composes a providers' feed of its own");
         // The servers' feeds hold every account's and service's feed under its own tag, and their log runs that feed and

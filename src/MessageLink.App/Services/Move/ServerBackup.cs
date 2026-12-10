@@ -60,7 +60,7 @@ internal sealed class ServerBackupSession : IDisposable
         try
         {
             await opened.ConnectAsync(cap.Token).ConfigureAwait(false);
-            if (opened.Version is not { } version || version < ProtocolVersion.ServerBackup) return Done(ServerBackupPage.TooOld);
+            if (opened.Speaks(ProtocolMethods.ServerBackupStatusRead) is not true) return Done(ServerBackupPage.TooOld);
             var status = await new ServerBackupProxy(opened).StatusAsync(cap.Token).ConfigureAwait(false);
             log($"server backup read state={status.State}");
             return new(ServerBackupPage.Ready, status);

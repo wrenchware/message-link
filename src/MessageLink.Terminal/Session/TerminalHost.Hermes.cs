@@ -12,11 +12,11 @@ namespace MessageLink.Terminal.Session;
 // Setting Hermes up is the server page's, not mlink's.
 internal sealed partial class TerminalHost
 {
-    private bool SpeaksHermes => Link.Client.Version is >= ProtocolVersion.Hermes;
+    private bool SpeaksRepeats => Link.Client.Speaks(ProtocolMethods.RepeatsCreate) is true;
 
     public async Task<ConsoleActionResult> NewHermesConversationAsync(string chatId)
     {
-        if (!SpeaksHermes || !HermesIds.Owns(chatId)) return ConsoleActionResult.Unavailable;
+        if (Link.Client.Speaks(ProtocolMethods.AccountsHermesNewConversation) is not true || !HermesIds.Owns(chatId)) return ConsoleActionResult.Unavailable;
         try
         {
             await new HermesAccountProxy(Link.Client, State).NewConversationAsync(chatId);
@@ -34,7 +34,7 @@ internal sealed partial class TerminalHost
     // Protocol 32: a command Hermes holds, answered once and never retried. The server says how the request stands afterwards.
     public async Task<ConsoleApprovalResult> AnswerHermesApprovalAsync(string chatId, string messageId, bool approve)
     {
-        if (Link.Client.Version is not >= ProtocolVersion.HermesApprovals || !HermesIds.Owns(chatId)) return ConsoleApprovalResult.Unavailable;
+        if (Link.Client.Speaks(ProtocolMethods.AccountsHermesAnswerApproval) is not true || !HermesIds.Owns(chatId)) return ConsoleApprovalResult.Unavailable;
         try
         {
             var state = await new HermesAccountProxy(Link.Client, State).AnswerApprovalAsync(chatId, messageId, approve);
@@ -49,15 +49,15 @@ internal sealed partial class TerminalHost
         }
     }
 
-    public bool KeepsRepeats => SpeaksHermes && State.Limits.Repeats;
+    public bool KeepsRepeats => SpeaksRepeats && State.Limits.Repeats;
 
     // The repeats of a conversation, made the first time one is asked for; the console orders them.
     public async Task<IReadOnlyList<RepeatingSend>> RepeatsAsync(string chatId) =>
-        SpeaksHermes && RepeatServerLink.Offers(chatId, State.Limits) ? await parts.Repeats().ReadAsync(chatId) : [];
+        SpeaksRepeats && RepeatServerLink.Offers(chatId, State.Limits) ? await parts.Repeats().ReadAsync(chatId) : [];
 
     public async Task<ConsoleRepeatResult> CreateRepeatAsync(string chatId, string text, int days, int minute)
     {
-        if (!SpeaksHermes || !RepeatServerLink.Offers(chatId, State.Limits)) return ConsoleRepeatResult.Unavailable;
+        if (!SpeaksRepeats || !RepeatServerLink.Offers(chatId, State.Limits)) return ConsoleRepeatResult.Unavailable;
         return Said("create", await parts.Repeats().CreateAsync(chatId, text, days, minute));
     }
 

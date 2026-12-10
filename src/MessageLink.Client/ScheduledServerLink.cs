@@ -143,7 +143,7 @@ internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
         // The files go up first, and the create names them; nothing is kept or sent until it does. Uploads no create
         // claimed are dropped (best effort: the server expires them too), except when its outcome is unknown, as the
         // server may hold them then. A server below 37 would refuse them only after every byte went up.
-        if (files is { Count: > 0 } && client.Version is { } version && version < ProtocolVersion.ScheduledFiles) throw new InvalidOperationException(ScheduledSends.FilesNeedServerSentence);
+        if (files is { Count: > 0 } && client.Speaks(ProtocolMethods.ScheduledCreateFiles) is false) throw new InvalidOperationException(ScheduledSends.FilesNeedServerSentence);
         var uploads = files is { Count: > 0 } ? await UploadAsync(files, cancellationToken).ConfigureAwait(false) : null;
         var request = new ScheduledCreateParams(operationId ?? ProtocolClient.NewOperationId(), chatId, text, due, replyToId, replyPreview, uploads);
         var kept = false;

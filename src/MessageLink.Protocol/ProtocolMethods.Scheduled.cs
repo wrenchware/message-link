@@ -35,6 +35,10 @@ public static partial class ProtocolMethods
     /// </summary>
     public const string RefusedDismiss = "outbox.dismiss";
 
+    /// <summary>Photos and files in a create (<see cref="ScheduledCreateParams.Files"/>): a server below 37 reads past
+    /// them and keeps the words alone, answering done.</summary>
+    public static readonly Feature ScheduledCreateFiles = new(ScheduledCreate, "files", ProtocolVersion.ScheduledFiles);
+
     private static Entry[] ScheduledEntries() =>
     [
         new(ScheduledCreate, "IScheduledCommands.CreateAsync", typeof(ScheduledCreateParams), typeof(ScheduledAnswer), ProtocolVersion.ServerScheduled, true),

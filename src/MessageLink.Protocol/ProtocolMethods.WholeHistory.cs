@@ -16,6 +16,12 @@ public static partial class ProtocolMethods
     /// <summary>Messages older than one the client holds (<see cref="HistoryOlderParams"/>), read from the service and
     /// kept if the server does not hold them yet.</summary>
     public const string HistoryOlder = "history.older";
+    /// <summary>A sync answered from the server's copy alone (<see cref="HistorySyncParams.HeldOnly"/>): a server below
+    /// 34 reads past it and fills the conversation from its service.</summary>
+    public static readonly Feature HistorySyncHeldOnly = new(HistorySync, "heldOnly", ProtocolVersion.HeldSync);
+    /// <summary>An older read answered from the server's copy alone (<see cref="HistoryOlderParams.HeldOnly"/>): a
+    /// server below 33 reads past it and reads the service.</summary>
+    public static readonly Feature HistoryOlderHeldOnly = new(HistoryOlder, "heldOnly", ProtocolVersion.HeldHistory);
     /// <summary>Which conversations changed after a revision (<see cref="HistoryChangesParams"/>): what a phone woken
     /// by a push reads first.</summary>
     public const string HistoryChanges = "history.changes";

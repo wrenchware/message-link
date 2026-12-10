@@ -19,7 +19,7 @@ public sealed class ConversationExportReader(ProtocolClient client)
 
     /// <summary>Whether the server can answer from its copy alone; below 33 the export writes what the window has
     /// loaded.</summary>
-    public bool Available => client.Version >= ProtocolVersion.HeldHistory;
+    public bool Available => client.Speaks(ProtocolMethods.HistoryOlderHeldOnly) is true;
 
     public static bool MayReadOlder(string chatId) => !chatId.StartsWith("instagram:", StringComparison.Ordinal);
 

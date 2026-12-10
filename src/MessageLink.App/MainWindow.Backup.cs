@@ -60,7 +60,7 @@ public sealed partial class MainWindow
     {
         if (App.Ports.Seams is not { Client: { IsConnected: true } client })
             return Services.Move.ServerBackupView.Of(Services.Move.ServerBackupPage.NotReached);
-        if (client.Version is not { } version || version < MessageLink.Protocol.ProtocolVersion.ServerBackup)
+        if (client.Speaks(MessageLink.Protocol.ProtocolMethods.ServerBackupStatusRead) is not true)
             return Services.Move.ServerBackupView.Of(Services.Move.ServerBackupPage.TooOld);
         try { return new(Services.Move.ServerBackupPage.Ready, await new MessageLink.Protocol.ServerBackupProxy(client).StatusAsync()); }
         catch (Exception failure)

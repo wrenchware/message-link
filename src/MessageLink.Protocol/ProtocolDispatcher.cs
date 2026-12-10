@@ -447,7 +447,7 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
                 throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.UnknownMethod, $"The server does not offer that method."));
             // A method newer than this connection's version is not supported to it, before anything of the request is
             // read ("Client compatibility").
-            if (negotiated < ProtocolMethods.SinceOf(request.Method)) throw new NotSupportedException();
+            if (ProtocolMethods.Allows(request.Method, negotiated) is false) throw new NotSupportedException();
             // The result is serialized once, straight into the frame, rather than into a JSON tree and out of it again.
             if (route.Own is { } own) response = Frames.SerializeResult(request.Id, await own(this, request, after, source.Token).ConfigureAwait(false));
             else if (route.Prepare is { } prepare)

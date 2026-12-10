@@ -524,7 +524,7 @@ public sealed class ScheduledProxy(ProtocolClient client) : IScheduledCommands
     // A server below 37 reads no files and would keep the words alone, answering done: files go only to one that keeps
     // them.
     public Task<ScheduledAnswer> CreateAsync(ScheduledCreateParams request, CancellationToken cancellationToken = default) =>
-        request.Files is { Count: > 0 } && client.Version is { } version && version < ProtocolVersion.ScheduledFiles
+        request.Files is { Count: > 0 } && client.Speaks(ProtocolMethods.ScheduledCreateFiles) is false
             ? Task.FromResult(new ScheduledAnswer(ScheduledStatuses.Refused, Message: $"Update the server to schedule photos and files."))
             : client.MutateSettledByCallerAsync<ScheduledCreateParams, ScheduledAnswer>(ProtocolMethods.ScheduledCreate, request, cancellationToken);
     public Task<ScheduledAnswer> EditAsync(ScheduledCommandParams request, CancellationToken cancellationToken = default) =>

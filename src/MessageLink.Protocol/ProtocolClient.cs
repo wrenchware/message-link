@@ -149,6 +149,14 @@ public sealed class ProtocolClient : IDisposable, IOperationOutcomes
     /// <summary>The version the server chose, once the greeting is done.</summary>
     public int? Version { get; private set; }
 
+    /// <summary>Whether this connection may use <paramref name="method"/> (<see cref="ProtocolMethods.Allows(string, int?)"/>):
+    /// null until the first greeting says the version.</summary>
+    public bool? Speaks(string method) => ProtocolMethods.Allows(method, Version);
+
+    /// <summary>Whether this connection may use <paramref name="feature"/>; null until the first greeting says the
+    /// version.</summary>
+    public bool? Speaks(ProtocolMethods.Feature feature) => ProtocolMethods.Allows(feature, Version);
+
     private int linkNumber;
 
     /// <summary>

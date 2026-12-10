@@ -18,6 +18,7 @@ internal static class ProtocolVisibilityChecks
         Data();
         Fixtures();
         await MethodsAsync();
+        await GateAsync();
         await FramesAsync();
     }
 
@@ -221,6 +222,48 @@ internal static class ProtocolVisibilityChecks
         }
         Check(problems.Count == 0, "the host's answers do not follow the versions: " + string.Join("; ", problems.Take(40)));
         Console.WriteLine($"PASS Every one of the {ProtocolMethods.Catalog.Count} methods, asked by a client of each protocol from {ProtocolVersion.Supported} to {ProtocolVersion.Current} of a host with every port ({calls} calls), is refused as not supported before the version that brought it and served from it");
+    }
+
+    // The client's half: a connection says what it may use from the catalogue alone, so no caller compares versions by
+    // hand. Every method and every feature riding on one, on a real client greeted at each version: unknown before the
+    // greeting, refused below its Since, allowed from it.
+    private static async Task GateAsync()
+    {
+        var features = ProtocolMethods.Features;
+        Check(features.Count > 0 && features.Distinct().Count() == features.Count, "the features are not each named once");
+        foreach (var feature in features)
+            Check(ProtocolMethods.SinceOf(feature.Method) is { } since && feature.Since > since && feature.Since <= ProtocolVersion.Current && ProtocolVersion.Names(feature.Since),
+                $"{feature.Method} {feature.Field} rides on no method older than it, or on a version that brought nothing");
+        Check(Throws<ArgumentException>(() => ProtocolMethods.Allows("no.method", ProtocolVersion.Current)), "a method the catalogue does not have is allowed");
+        using var events = new EventLog(new Quiet());
+        using var uploads = new UploadStore();
+        var services = EveryPort(events, uploads);
+        var problems = new List<string>();
+        for (var version = ProtocolVersion.Minimum; version <= ProtocolVersion.Current; version++)
+        {
+            var (channel, server) = LoopbackChannel.CreatePair();
+            var serving = new ProtocolDispatcher(server, services, "9.9.9").Start();
+            using (var client = new ProtocolClient(channel, "0.1.404", protocol: version))
+            {
+                if (ProtocolMethods.Catalog.Any(entry => client.Speaks(entry.Name) is not null) || features.Any(feature => client.Speaks(feature) is not null))
+                    problems.Add($"a client of {version} answered before its greeting");
+                await Within(client.ConnectAsync());
+                Check(client.Version == version, $"a client of {version} was not served at its own version");
+                foreach (var entry in ProtocolMethods.Catalog)
+                    if (client.Speaks(entry.Name) != version >= entry.Since) problems.Add($"{entry.Name} (since {entry.Since}) at {version}");
+                foreach (var feature in features)
+                    if (client.Speaks(feature) != version >= feature.Since) problems.Add($"{feature.Method} {feature.Field} (since {feature.Since}) at {version}");
+            }
+            await Within(serving).ContinueWith(_ => { });
+        }
+        Check(problems.Count == 0, "the gate does not follow the catalogue: " + string.Join("; ", problems.Take(40)));
+        Console.WriteLine($"PASS A client asks the catalogue whether its server can take each of the {ProtocolMethods.Catalog.Count} methods and {features.Count} features, greeted at each protocol from {ProtocolVersion.Minimum} to {ProtocolVersion.Current}: unknown before its greeting, refused below the version that brought it, allowed from it");
+    }
+
+    private static bool Throws<T>(Action action) where T : Exception
+    {
+        try { action(); return false; }
+        catch (T) { return true; }
     }
 
     // ---- The frames and signals ----

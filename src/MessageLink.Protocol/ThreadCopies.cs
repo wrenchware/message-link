@@ -255,7 +255,7 @@ public sealed class ThreadCopies : IThreadCopies
     public async Task<ReadAhead> ReadAheadAsync(string chatId, CancellationToken cancellationToken = default)
     {
         // A server below 34 ignores heldOnly and fills the conversation from its service: it is asked nothing.
-        if (!Enabled || client.Version is not >= ProtocolVersion.HeldSync) return ReadAhead.NotSupported;
+        if (!Enabled || client.Speaks(ProtocolMethods.HistorySyncHeldOnly) is not true) return ReadAhead.NotSupported;
         await RecalledAsync(chatId, cancellationToken).ConfigureAwait(false);
         return await SyncedAsync(chatId, heldOnly: true, cancellationToken).ConfigureAwait(false) is null ? ReadAhead.Refused : ReadAhead.Kept;
     }

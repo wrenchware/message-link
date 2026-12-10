@@ -111,6 +111,30 @@ public static partial class ProtocolMethods
     /// have.</summary>
     public static int? SinceOf(string method) => BySince.TryGetValue(method, out var since) ? since : null;
 
+    /// <summary>
+    /// What a method can carry only from a later version than the method itself: a params field
+    /// (<paramref name="Field"/>) that an older server reads past, so the method's own <see cref="Entry.Since"/> does not
+    /// say whether a connection may use it. Each is named beside the method it rides on.
+    /// </summary>
+    public sealed record Feature(string Method, string Field, int Since);
+
+    /// <summary>Every <see cref="Feature"/>.</summary>
+    public static IReadOnlyList<Feature> Features => [ScheduledCreateFiles, HistorySyncHeldOnly, HistoryOlderHeldOnly];
+
+    /// <summary>
+    /// Whether a connection that negotiated <paramref name="negotiated"/> may use <paramref name="method"/>, from the
+    /// catalogue's <see cref="Entry.Since"/>; null while no version is known (before the first hello). The one answer to
+    /// "is this server new enough": the server refuses a request by it, and a client asks it through
+    /// <see cref="ProtocolClient.Speaks(string)"/> before it offers or sends what an older server would refuse or
+    /// misread.
+    /// </summary>
+    public static bool? Allows(string method, int? negotiated) =>
+        negotiated is { } version ? version >= (SinceOf(method) ?? throw new ArgumentException(method + " is not in the catalogue", nameof(method))) : null;
+
+    /// <summary>Whether a connection that negotiated <paramref name="negotiated"/> may use <paramref name="feature"/>;
+    /// null while no version is known.</summary>
+    public static bool? Allows(Feature feature, int? negotiated) => negotiated is { } version ? version >= feature.Since : null;
+
     public static IReadOnlyList<Entry> Catalog { get; } =
     [
         new(BackendDiscover, "IChatBackend.DiscoverAsync", null, typeof(BackendInfo), ProtocolVersion.Original),

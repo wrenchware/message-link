@@ -185,10 +185,6 @@ public interface IPhoneContacts
 /// <summary>What a PC asks of a server's phone contacts (protocol 29). Nothing is kept here.</summary>
 public sealed class PhoneContactsProxy(ProtocolClient client)
 {
-    /// <summary>Whether the connection speaks protocol 29: below, a server answers every call as not
-    /// supported.</summary>
-    public bool Spoken => client.Version >= ProtocolVersion.PhoneContacts;
-
     public Task<PhoneContactsStatus> StatusAsync(CancellationToken cancellationToken = default) =>
         client.CallAsync<PhoneContactsStatus>(ProtocolMethods.PhoneContactsStatus, cancellationToken);
 

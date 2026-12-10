@@ -2054,6 +2054,9 @@ version they speak in `hello`, and the server picks the highest both speak.
   REQUIRES a new version. The server gates the change on the negotiated version, and keeps the old behavior for older
   connections while it still serves them.
 - A new method is recorded with the version that brought it, and a connection below that version gets `not_supported`.
+  A field a method gained later, which an older server would read past (a scheduled send's `files`, a sync's
+  `heldOnly`), is recorded beside its method with its own version. A client SHOULD NOT send either to a server whose
+  negotiated version is below it.
 - Raising the oldest version served (25 now) drops older clients, which are then refused with `protocol_unsupported`.
 
 | Version | Brought |

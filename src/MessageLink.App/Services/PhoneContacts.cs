@@ -38,7 +38,7 @@ internal sealed class PhoneContacts
     public event EventHandler? Changed;
 
     /// <summary>Whether the server this PC uses is known to be older than protocol 29, so it cannot save contacts at all.</summary>
-    public bool TooOld => Follow() is { Version: { } version } && version < ProtocolVersion.PhoneContacts;
+    public bool TooOld => Follow()?.Speaks(ProtocolMethods.PhoneContactsStatus) is false;
 
     /// <summary>Whether this PC uses a server at all (the Contacts card shows only then).</summary>
     public bool HasServer => seams() is not null;
@@ -49,7 +49,7 @@ internal sealed class PhoneContacts
     /// <summary>The server's status, read again when older than <see cref="StatusAge"/>; null with no server, below 29, or unreadable.</summary>
     public async Task<PhoneContactsStatus?> StatusAsync(CancellationToken cancellationToken = default)
     {
-        if (Follow() is not { } client || client.Version is { } version && version < ProtocolVersion.PhoneContacts) return null;
+        if (Follow() is not { } client || client.Speaks(ProtocolMethods.PhoneContactsStatus) is false) return null;
         lock (gate) if (status is not null && DateTimeOffset.UtcNow - statusAt < StatusAge) return status;
         try
         {

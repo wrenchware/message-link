@@ -149,9 +149,15 @@ refusals, read from each helper's Go source. A backend only words the outcome. E
 
 **Invariant:** what happens when a helper stops by itself belongs to its `HelperSlot` (`HelperRecovery`): taking only
 the current helper's stop, the budget and its return, the pause before each attempt, standing aside for a helper put
-in place since, and when a recovery ends. Each service supplies its resume, why only the user can help, and its log
+in place since, and when a recovery ends. Each service supplies its resume, the facts of its account, and its log
 words; its budget and pacing are a `HelperRecoveryPolicy` value, all four side by side. Those values protect the
 accounts and are never tuned. Enforced by `HelperRecoveryChecks`.
+
+**Invariant:** a helper account's availability (`HelperAvailability`) is decided only by its `HelperSlot`, from the
+facts its backend gives: whether a session is saved, whether a sign-in is under way, and the service's refusal code.
+Health, a send's answer, a read's failure, a Restart's refusal and the Disconnected and Restarted announcements all
+come from it; a backend supplies only its facts and its own sentences. Google Messages' health shows the phone link
+instead. Enforced by `HelperSlotChecks` and `RestartCaseChecks`.
 
 **Invariant:** each service reads its helper's refusal codes in one place, the `HelperRefusals` its slot holds: whether
 another attempt can help, the health reason when only the person can, and the sentence the account shows. Recovery's

@@ -55,10 +55,13 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
     }
 
 
+    // A number this PC does not have answers as not set up, and one it has that is not connected from its slot's availability,
+    // a wait while a renewal or restore will connect it and the person's to act on once it needs a sign-in.
     private GoogleVoiceAccount AccountFor(string key) =>
-        accounts.Accounts.FirstOrDefault(account => account.Key == key && account.IsConnected)
-        ?? throw new BackendException(accounts.Accounts.Any(account => account.Key == key) ? BackendFailure.NotReady : BackendFailure.Unavailable,
-            $"This Google Voice account isn't connected. Check Google Voice in Settings.");
+        accounts.Accounts.FirstOrDefault(account => account.Key == key) is not { } account
+            ? throw HelperAvailability.NotSetUp.NotConnected(ServiceTags.GoogleVoice)
+        : account.IsConnected ? account
+        : throw account.Helper.Availability.NotConnected(ServiceTags.GoogleVoice);
 
     // One account's first page, read once for every caller that missed the cache meanwhile (GoogleVoiceChatReads). The
     // helper finishes a list read even when its caller gives up (ui.chats is not a cancellable read), so the shared
@@ -271,9 +274,10 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
         var account = accounts.Accounts.FirstOrDefault(candidate => candidate.Key == id.Key);
         return Task.FromResult(account switch
         {
-            null => new SendPermission(false, $"Sign in to this Google Voice account in Settings to send messages."),
+            null => HelperAvailability.NotSetUp.Unsendable(ServiceTags.GoogleVoice),
             _ when CallHistoryOnly(chatId) => new SendPermission(false, Sentence.Of(CallHistoryReason)),
-            { IsConnected: false } => new SendPermission(false, $"Connecting to Google Voice…", Pending: true),
+            // Waited for while something will connect it, refused while only the person can.
+            { IsConnected: false } => account.Helper.Availability.Unsendable(ServiceTags.GoogleVoice),
             _ => new SendPermission(true, $"", MaxTextLength),
         });
     }

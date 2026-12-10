@@ -50,11 +50,14 @@ internal sealed partial class GoogleVoiceAccounts
         }
     }
 
-    // Why only this account refuses a restart: it waits on a sign-in. A browser recovery, or the paced restart after a
-    // stop, owns the account's recovery, which the slot asks itself.
-    internal static HelperRestartFacts RestartFacts(GoogleVoiceAccount account) => new(Saved: true)
+    // What the account's slot decides its availability from: saved while it is listed (one signed out or replaced is
+    // gone), and Google's refusal once the browser could not renew it. That refusal is not yet the account's while a
+    // later renewal or recovery is under way, which may still answer it. A browser recovery, or the paced restart after
+    // a stop, owns the account's recovery, which the slot asks itself; the starts it makes take the start lock
+    // themselves, so the lock says nothing of one.
+    internal static HelperAccountFacts Facts(GoogleVoiceAccounts owner, GoogleVoiceAccount account) => new(Saved: owner.Accounts.Contains(account))
     {
         Starting = false,
-        Refused = account.NeedsSignIn ? "needs_sign_in" : null,
+        Refused = account.NeedsSignIn && !account.Helper.Recovery.ReconnectExpected ? RestartSignInRefused : null,
     };
 }

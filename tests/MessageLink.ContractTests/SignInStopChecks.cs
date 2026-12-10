@@ -162,9 +162,10 @@ internal static class SignInStopChecks
                 var held = await messenger.RestoreAsync(() => false);
                 Check(held is { Skipped: false, Refusal: MessengerFailure.SessionUnusable } && logins == 7, $"held logins={logins}");
                 await Until(() => Stops() == 6, "the held session's sign-in stop");
-                // A recovery after a helper stop says why it stopped, and stops for the same sign-in.
-                await RecoverAsync();
-                await Until(() => Stops() == 7, "the held session's recovery stop");
+                // A recovery after a helper stop is declined: only a new sign-in brings the account back, so nothing is
+                // read or tried for it.
+                Check(!messenger.Helper.Recovery.Begin("check") && messenger.Health == AccountHealth.WaitsOnSignIn(AccountHealthReasons.SessionUnreadable),
+                    "a recovery began for an account waiting on a sign-in");
             }
             // The session gone from this disk (a sign-out meanwhile): no login runs, nothing says Facebook refused it, and a
             // restore skips.
@@ -175,7 +176,7 @@ internal static class SignInStopChecks
             catch (InvalidOperationException failure) { Check(failure.Message == MessengerFailure.SessionGone); }
             // Fixed: nothing signals that the code under test decided to do nothing.
             await Task.Delay(50);
-            Check(logins == 7 && Stops() == 7, $"logins={logins} stops={Stops()}");
+            Check(logins == 7 && Stops() == 6, $"logins={logins} stops={Stops()}");
             stop.Cancel();
             try { await feed; } catch (OperationCanceledException) { }
         }

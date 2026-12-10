@@ -114,7 +114,7 @@ internal static class HelperRecoveryChecks
         // Refused after two ready minutes: the refusal gives nothing back.
         await rig.ReadyAsync();
         rig.Clock.Advance(TimeSpan.FromMinutes(2) + TimeSpan.FromSeconds(1));
-        rig.Recorded.Refusal = "checkpoint_required";
+        rig.Recorded.FactsOf = () => new(Saved: true) { Refused = Rig.AccountCheck };
         rig.Kill();
         Check((await rig.NoteAsync<Note.Stopped>(5)).Declined == HelperRecovery.Refused && rig.Slot.Recovery.Used == 1);
         Console.WriteLine("PASS Instagram's recovery: 3, 6 and 9 s apart until connected, gave up with its last code, declined when spent, never-ready or refused, back after 2 ready minutes unless refused");
@@ -394,60 +394,79 @@ internal static class HelperRecoveryChecks
     }
 
     // One slot over stand-in helpers, a clock the check moves, and the service's side recorded.
-    // Why a restart may not run, in the order every service shares: nothing saved, the slot closing, the service's own
-    // sign-in step, a start under way (the start lock, or the service's own word for one), its own recovery, anything
-    // else it refuses for, another replacement owning a one-at-a-time account's recovery, then the budget spent. The
-    // restart asking about itself holds the start lock and the account's recovery, which then refuse nothing, and needs
-    // its helper installed.
+    // Why a restart may not run, in this order: nothing saved, the slot closing, the service's own sign-in, the account
+    // needing the person (the refusal code itself where the service has the account's own sentence for it, otherwise
+    // needs_sign_in), a start under way (the start lock, or the service's own word for one), a recovery on its way,
+    // another replacement owning a one-at-a-time account's recovery, then the budget spent. The restart asking about
+    // itself holds the start lock and the account's recovery, which then refuse nothing, and needs its helper installed.
     private static async Task RefusalOrderAsync()
     {
         await using (var rig = new Rig(HelperRecoveryPolicy.Messenger))
         {
             var recovery = rig.Slot.Recovery;
-            var facts = new HelperRestartFacts(Saved: true);
-            rig.Recorded.Facts = () => facts;
+            var facts = new HelperAccountFacts(Saved: true);
+            rig.Recorded.FactsOf = () => facts;
             Check(rig.Slot.RestartRefusal() is null && recovery.RestartRefusal(self: true) is null, "nothing refuses");
-            facts = facts with { Refused = "own_word" };
-            Check(rig.Slot.RestartRefusal() == "own_word", "the service's own word");
-            facts = facts with { Recovering = true };
-            Check(rig.Slot.RestartRefusal() == HelperSlot.Reconnecting, "its recovery");
+            // A recovery expected while nothing is ready.
+            var expected = recovery.Expect();
+            Check(rig.Slot.RestartRefusal() == HelperSlot.Reconnecting && recovery.RestartRefusal(self: true) == HelperSlot.Reconnecting, "a recovery on its way");
             Check(rig.Slot.TryEnter());
             Check(rig.Slot.RestartRefusal() == HelperSlot.Busy, "the start lock");
-            Check(recovery.RestartRefusal(self: true) == HelperSlot.Reconnecting, "the restart's own lock refused it");
             // A service that says itself whether a start is under way is answered by its word, not the lock's.
             facts = facts with { Starting = false };
             Check(rig.Slot.RestartRefusal() == HelperSlot.Reconnecting, "a start the service says is not under way");
             rig.Slot.Leave();
             facts = facts with { Starting = true };
             Check(rig.Slot.RestartRefusal() == HelperSlot.Busy && recovery.RestartRefusal(self: true) == HelperSlot.Reconnecting, "the service's own start");
-            facts = facts with { SignIn = "signing_in" };
-            Check(rig.Slot.RestartRefusal() == "signing_in", "the sign-in step");
+            facts = facts with { Refused = Rig.SignInRefused };
+            Check(rig.Slot.RestartRefusal() == HelperSlot.NeedsSignIn && recovery.RestartRefusal(self: true) == HelperSlot.NeedsSignIn, "a refused sign-in");
+            facts = facts with { Refused = Rig.AccountCheck };
+            Check(rig.Slot.RestartRefusal() == Rig.AccountCheck, "a refusal with the account's own sentence");
+            // A code the service reads as worth another try refuses nothing.
+            facts = facts with { Refused = "network" };
+            Check(rig.Slot.RestartRefusal() == HelperSlot.Busy, "a refusal another try may pass");
+            facts = facts with { Refused = Rig.SignInRefused, SigningIn = true };
+            Check(rig.Slot.RestartRefusal() == HelperSlot.SigningIn, "the sign-in step");
             rig.Slot.BeginClosing();
             Check(rig.Slot.RestartRefusal() == HelperSlot.Closing, "closing");
             facts = facts with { Saved = false };
             Check(rig.Slot.RestartRefusal() == HelperSlot.NotSignedIn && recovery.RestartRefusal(self: true) == HelperSlot.NotSignedIn, "nothing saved");
             Check(rig.Slot.Reopen());
+            recovery.Unexpect(expected);
             // The restart would close a helper that runs and start none.
             facts = new(Saved: true);
             rig.Helpers.IsInstalled = false;
             Check(rig.Slot.RestartRefusal() is null && recovery.RestartRefusal(self: true) == MessageLink.App.Services.HelperStartFailure.Missing, "the helper not installed");
         }
+        // A refusal heard while its helper is still ready refuses a restart all the same.
+        await using (var rig = new Rig(HelperRecoveryPolicy.Messenger))
+        {
+            await rig.ReadyAsync();
+            rig.Recorded.FactsOf = () => new(Saved: true) { Refused = Rig.SignInRefused };
+            Check(rig.Slot.RestartRefusal() == HelperSlot.NeedsSignIn && rig.Slot.Availability.IsConnected, "refused while ready");
+        }
+        // A service whose next read reconnects it allows a restart while a reconnect is expected.
+        await using (var rig = new Rig(HelperRecoveryPolicy.GoogleMessages))
+        {
+            rig.Slot.Recovery.Expect();
+            Check(rig.Slot.RestartRefusal() is null, "next read");
+        }
         await using (var rig = new Rig(HelperRecoveryPolicy.GoogleVoice))
         {
             Check(rig.Slot.Recovery.TryOwn());
             Check(rig.Slot.RestartRefusal() == HelperSlot.Reconnecting && rig.Slot.Recovery.RestartRefusal(self: true) is null, "another replacement owns the account");
-            rig.Recorded.Facts = () => new(Saved: true) { Refused = "needs_sign_in" };
-            Check(rig.Slot.RestartRefusal() == "needs_sign_in", "the service's word before the owner");
+            rig.Recorded.FactsOf = () => new(Saved: true) { Refused = Rig.SignInRefused };
+            Check(rig.Slot.RestartRefusal() == HelperSlot.NeedsSignIn, "the person before the owner");
             rig.Slot.Recovery.Disown();
         }
         await using (var rig = new Rig(HelperRecoveryPolicy.Instagram))
         {
             for (var used = 0; used < 3; used++) Check(rig.Slot.RestartRefusal() is null && rig.Slot.Recovery.TakeForRestart(out _) is null);
             Check(rig.Slot.RestartRefusal() == HelperRecovery.Spent && rig.Slot.Recovery.RestartRefusal(self: true) == HelperRecovery.Spent, "the budget");
-            rig.Recorded.Facts = () => new(Saved: true) { Refused = "account_check" };
-            Check(rig.Slot.RestartRefusal() == "account_check", "the service's word before the budget");
+            rig.Recorded.FactsOf = () => new(Saved: true) { Refused = Rig.AccountCheck };
+            Check(rig.Slot.RestartRefusal() == Rig.AccountCheck, "the person before the budget");
         }
-        Console.WriteLine("PASS A restart is refused as not signed in, closing, the service's sign-in, busy, reconnecting, the service's own word, owned elsewhere and the budget spent, in that order; the restart's own holds refuse it nothing, and a missing helper does");
+        Console.WriteLine("PASS A restart is refused as not signed in, closing, the service's sign-in, the account needing the person, busy, reconnecting, owned elsewhere and the budget spent, in that order; the restart's own holds refuse it nothing, and a missing helper does");
     }
 
     // A restart in the order the slot runs it, with a scripted service: refused as anyone is asked, then under the start
@@ -461,7 +480,7 @@ internal static class HelperRecoveryChecks
         void Step(string step) { lock (steps) steps.Add(step); }
         string Held() => rig.Slot.Entered ? "held" : "free";
         string Which(HelperConnection? helper) => ReferenceEquals(helper, before) ? "before" : helper is null ? "none" : "other";
-        rig.Recorded.Facts = () => { Step("refusal " + Held()); return new(Saved: true); };
+        rig.Recorded.FactsOf = () => { Step("refusal " + Held()); return new(Saved: true); };
         rig.Recorded.Probe = current =>
         {
             Step($"probe {Held()} for={Which(current)} used={rig.Slot.Recovery.Used} {rig.Slot.State}");
@@ -564,19 +583,19 @@ internal static class HelperRecoveryChecks
         {
             var before = await rig.ReadyAsync();
             var signing = false;
-            rig.Recorded.Facts = () => new(Saved: true) { SignIn = signing ? "signing_in" : null };
+            rig.Recorded.FactsOf = () => new(Saved: true) { SigningIn = signing };
             rig.Recorded.Probe = _ => { signing = true; return Task.FromResult<string?>(null); };
             Check(await rig.Slot.RestartAsync(force: false) == "signing_in" && rig.Slot.IsCurrent(before) && rig.Slot.IsReady && rig.Slot.Recovery.Used == 0, "a sign-in meanwhile");
             // What the probe answers ends it the same way.
-            rig.Recorded.Facts = () => new(Saved: true);
+            rig.Recorded.FactsOf = () => new(Saved: true);
             rig.Recorded.Probe = _ => Task.FromResult<string?>("saved_session_unreadable");
             Check(await rig.Slot.RestartAsync(force: false) == "saved_session_unreadable" && rig.Slot.IsCurrent(before) && rig.Slot.IsReady && rig.Slot.Recovery.Used == 0, "the probe's answer");
             // A refusal of the account (a checkpoint) that lands after the last ask before the seal: asked once more
             // where the attempt is taken, it still spends and seals nothing.
             var asks = 0;
-            rig.Recorded.Facts = () => new(Saved: true) { Refused = ++asks > 3 ? "account_check" : null };
+            rig.Recorded.FactsOf = () => new(Saved: true) { Refused = ++asks > 3 ? Rig.AccountCheck : null };
             rig.Recorded.Probe = _ => Task.FromResult<string?>(null);
-            Check(await rig.Slot.RestartAsync(force: false) == "account_check" && rig.Slot.IsCurrent(before) && rig.Slot.IsReady && rig.Slot.Recovery.Used == 0
+            Check(await rig.Slot.RestartAsync(force: false) == Rig.AccountCheck && rig.Slot.IsCurrent(before) && rig.Slot.IsReady && rig.Slot.Recovery.Used == 0
                 && rig.Recorded.Of<Note.Began>().Length == 0, "a refusal at the seal");
         }
         await using (var rig = new Rig(HelperRecoveryPolicy.Messenger))
@@ -599,9 +618,20 @@ internal static class HelperRecoveryChecks
             Helpers = new((method, _, _) => Task.FromResult<object?>(method == "hello" ? new { protocol = 4 } : new { }));
             Slot = Helpers.Slot("messenger", "messenger-helper", 4, () => new InvalidOperationException("unsupported_protocol"));
             Slot.Recovery.Clock = Clock;
+            Slot.Refusals = new("Test", policy, code => code switch
+            {
+                SignInRefused => HelperVerdict.SignIn(AccountHealthReasons.SignedOut),
+                AccountCheck => HelperVerdict.SignIn(AccountHealthReasons.AccountCheck, "Confirm it's you in the service's own app."),
+                _ => HelperVerdict.Retry,
+            });
             Recorded.Counted = () => Interlocked.Increment(ref resumes);
             Slot.Recovery.Serve(policy, Recorded);
         }
+
+        // Codes this rig's service reads as waiting on the person: a refused sign-in, and an account check with a
+        // sentence of its own.
+        public const string SignInRefused = "sign_in_refused";
+        public const string AccountCheck = "account_held";
 
         public FakeHelper Helpers { get; }
         public HelperSlot Slot { get; }
@@ -609,7 +639,7 @@ internal static class HelperRecoveryChecks
         public Recorded Recorded { get; } = new();
         public int Resumes => Volatile.Read(ref resumes);
         /// <summary>The account's health as a service with a saved session reads it from its slot.</summary>
-        public AccountHealth Health => Slot.Health(Slot.IsReady, () => true, () => null);
+        public AccountHealth Health => Slot.Availability.Health;
 
         // Every helper this rig started, closed when it is put down: an unclosed one stays in HelperConnection's live
         // count for the rest of the process, where a later suite expects none.
@@ -667,16 +697,14 @@ internal static class HelperRecoveryChecks
     {
         private readonly List<Note> notes = [];
         public Func<HelperRecoveryAttempt, Task<HelperResumed>> Resume { get; set; } = _ => Task.FromResult(HelperResumed.Gone);
-        public string? Refusal { get; set; }
-        public Func<HelperRestartFacts> Facts { get; set; } = () => new(Saved: true);
+        public Func<HelperAccountFacts> FactsOf { get; set; } = () => new(Saved: true);
         public Func<HelperConnection?, Task<string?>> Probe { get; set; } = _ => Task.FromResult<string?>(null);
         public Action<Note>? OnNote { get; set; }
         public Action? Counted { get; set; }
         public IReadOnlyList<Note> Notes { get { lock (notes) return [.. notes]; } }
         public T[] Of<T>() => [.. Notes.OfType<T>()];
 
-        public string? NeedsUser() => Refusal;
-        public HelperRestartFacts RestartFacts() => Facts();
+        public HelperAccountFacts Facts() => FactsOf();
         public Task<string?> ProbeSessionAsync(HelperConnection? current) => Probe(current);
 
         public Task<HelperResumed> ResumeAsync(HelperRecoveryAttempt attempt)

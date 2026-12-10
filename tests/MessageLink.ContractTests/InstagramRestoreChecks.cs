@@ -89,8 +89,8 @@ internal static class InstagramRestoreChecks
         Check(refusals.Read(Final("account_suspended")) == HelperVerdict.SignIn(AccountHealthReasons.AccountSuspended, InstagramConnectionFailure.Sentence("account_suspended")));
         foreach (var code in new[] { "session_expired", "invalid_session", "identity_mismatch", "invalid_cookies", "missing_cookies" })
             Check(refusals.Read(Final(code)) == HelperVerdict.SignIn(AccountHealthReasons.SignedOut) && InstagramConnectionFailure.NeedsUser(code));
-        Check(refusals.Read(AccountHealthReasons.AccountCheck) == HelperVerdict.SignIn(AccountHealthReasons.AccountCheck,
-            "Instagram wants an account check. Complete it in Instagram, then sign out and connect again in Settings."));
+        // A health reason is no helper code: a restart is refused by the code itself, which says its own sentence.
+        Check(refusals.Read(AccountHealthReasons.AccountCheck) == HelperVerdict.Retry);
         var unreadable = InstagramConnectionFailure.SavedSession(null);
         Check(refusals.Read(unreadable) == HelperVerdict.SignIn(AccountHealthReasons.SessionUnreadable, InstagramConnectionFailure.Sentence(unreadable)));
         foreach (var code in new[] { "connection_failed", "request_timeout", "resnapshot_required", "login_required", "internal_error" })

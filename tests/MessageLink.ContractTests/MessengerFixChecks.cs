@@ -89,6 +89,7 @@ internal static class MessengerFixChecks
         await RestartFailureClosesSealedAsync();
         await SendOutcomesAsync();
         await RestartRefusesSendsAsync();
+        await UnreadyHelperRefusesSendsAsync();
         await SavedListBesideConnectAsync();
     }
 
@@ -225,6 +226,33 @@ internal static class MessengerFixChecks
             try { Directory.Delete(root, true); } catch (IOException) { }
         }
         Console.WriteLine("PASS A Messenger send the transport cannot call refused is unknown, and one that never reached the helper was not sent");
+    }
+
+    // A helper is current before it has signed in, as during a slow launch restore. Until it is ready, the composer is
+    // not allowed to send, and a text or file sent anyway is refused as not sent and never reaches it.
+    private static async Task UnreadyHelperRefusesSendsAsync()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "messages-messenger-unready-" + Guid.NewGuid().ToString("N"));
+        var fake = new FakeHelperProcess((_, _, _) => Task.FromResult<object?>(Array.Empty<object>()));
+        var connection = HelperConnection.Over(fake, "messenger-helper");
+        var messenger = new MessengerBackend(new XorProtector(), new MessageLink.App.Services.ProviderAccountSlot(null, root));
+        try
+        {
+            messenger.Adopt(connection);
+            var file = new MessageLink.Core.Services.AttachmentFile("a.txt", "text/plain", 3, _ => Task.FromResult<Stream>(new MemoryStream([1, 2, 3])));
+            Check(!(await messenger.GetSendPermissionAsync("messenger:77")).Allowed
+                && !(await messenger.GetFilePermissionAsync("messenger:77", file)).Allowed);
+            foreach (var sending in new Func<Task>[] { () => messenger.SendTextAsync("messenger:77", "synthetic"), () => messenger.SendAsync("messenger:77", file) })
+                Check(await FailureOf(sending()) is MessageLink.Core.Services.SendException { OutcomeUnknown: false });
+            Check(!fake.Asked.Any(method => method.StartsWith("ui.", StringComparison.Ordinal)));
+        }
+        finally
+        {
+            messenger.Dispose();
+            await connection.DisposeAsync();
+            try { Directory.Delete(root, true); } catch (IOException) { }
+        }
+        Console.WriteLine("PASS A Messenger helper that is current but not yet ready takes no send, and the composer may not send");
     }
 
     // While a restart runs, a send is refused as not sent and reaches neither helper: the old one is closed off, where a

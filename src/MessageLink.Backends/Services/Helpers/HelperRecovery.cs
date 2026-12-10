@@ -122,20 +122,6 @@ internal enum HelperRestoredEnd
 /// <summary>A restore's end and the last failure, when one failed.</summary>
 internal readonly record struct HelperRestored(HelperRestoredEnd End, HelperResumed.Failed? Last = null);
 
-/// <summary>
-/// What only the service knows of whether its helper may be restarted now. The slot asks them in the order every service
-/// shares (<see cref="HelperRecovery.RestartRefusal"/>): whether anything is saved to resume from, its sign-in step (a
-/// word), whether a start is under way when it says so itself rather than by the start lock, whether it is bringing the
-/// account back by itself, and anything else only it refuses a restart for (a word).
-/// </summary>
-internal readonly record struct HelperRestartFacts(bool Saved)
-{
-    public string? SignIn { get; init; }
-    public bool? Starting { get; init; }
-    public bool Recovering { get; init; }
-    public string? Refused { get; init; }
-}
-
 /// <summary>What one attempt's resume came to.</summary>
 internal abstract record HelperResumed
 {
@@ -194,16 +180,21 @@ internal abstract record HelperRecoveryNote
     public sealed record Abandoned : HelperRecoveryNote;
 }
 
-/// <summary>What a service gives its slot's resume runs: why only the user can bring the account back now, why it refuses
-/// a restart, its read of the session a restart resumes from, its one resume from the saved session, and what it says and
-/// does at each step (its log words, by the run's kind).</summary>
+/// <summary>What a service gives its slot: the facts of its account the slot's availability is decided from, its read of
+/// the session a restart resumes from, its one resume from the saved session, how it tells its clients the account
+/// went down or came back, and what it says at each step (its log words, by the run's kind).</summary>
 internal interface IHelperRecoverable
 {
-    /// <summary>Why only the user can help now (a refusal, an account gone), or null when recovery may try.</summary>
-    string? NeedsUser() => null;
-    /// <summary>What only the service knows of whether a restart may run now. Asked whenever the restart's refusal is,
-    /// including by the restart itself under its start lock.</summary>
-    HelperRestartFacts RestartFacts();
+    /// <summary>What only the service knows of its account (<see cref="HelperAccountFacts"/>). Asked whenever the
+    /// account's availability is, including by a restart under its start lock and by a recovery deciding whether to
+    /// begin.</summary>
+    HelperAccountFacts Facts();
+    /// <summary>The account went down: its helper stopped by itself, or a restart let go of the helper it sealed. Said
+    /// to the service's clients, once per helper.</summary>
+    void Disconnected() { }
+    /// <summary>A restart reconnected the account, after it let go of the start lock: the service tells its clients
+    /// to read again from the new helper.</summary>
+    void Reconnected() { }
     /// <summary>
     /// A restart's last step before it seals anything, under its start lock: the service reads (and, where its helper
     /// holds the newest copy, saves first) the session the restart resumes from, for <paramref name="current"/>, the
@@ -376,27 +367,34 @@ internal sealed class HelperRecovery
         return true;
     }
 
+    /// <summary>The facts of the account its service gives, or nothing saved for a slot never served.</summary>
+    internal HelperAccountFacts Facts() => service?.Facts() ?? default;
+
+    /// <summary>The service's recovery waits for its next read (<see cref="HelperRecoveryTries.OnNextRead"/>): a
+    /// connect is always coming, and a realtime loop rather than a run brings the account back.</summary>
+    internal bool WaitsForNextRead => policy?.Tries == HelperRecoveryTries.OnNextRead;
+
     /// <summary>
-    /// Why a restart may not run now, in the order every service shares: nothing saved to resume from
-    /// (<see cref="HelperSlot.NotSignedIn"/>), the service being put down (<see cref="HelperSlot.Closing"/>), the
-    /// service's own sign-in step, a start under way (<see cref="HelperSlot.Busy"/>: the start lock held, or the
-    /// service's own word for one), the service bringing the account back by itself
-    /// (<see cref="HelperSlot.Reconnecting"/>), anything else only the service refuses for, another replacement owning
-    /// the account's recovery (a policy of one at a time), then the budget spent, for a restart that spends it. Null when
-    /// it may run. <paramref name="self"/>: asked by the restart itself, holding the start lock and the account's
-    /// recovery, which are then no refusal; a helper that is not installed is, since the restart would close one that
-    /// runs and start none.
+    /// Why a restart may not run now, in this order: nothing saved to resume from (<see cref="HelperSlot.NotSignedIn"/>),
+    /// the service being put down (<see cref="HelperSlot.Closing"/>), a sign-in of the service's own under way
+    /// (<c>signing_in</c>), the account needing the person (<see cref="HelperAvailability.RestartWord"/>), a start under
+    /// way (<see cref="HelperSlot.Busy"/>: the start lock held, or the service's own word for one), a recovery bringing
+    /// the account back by itself (<see cref="HelperSlot.Reconnecting"/>: a run under way, or a reconnect expected while
+    /// no helper runs; never for a service whose next read reconnects it), another replacement owning the account's
+    /// recovery (a policy of one at a time), then the budget spent, for a restart that spends it. Null when it may run.
+    /// <paramref name="self"/>: asked by the restart itself, holding the start lock and the account's recovery, which are
+    /// then no refusal; a helper that is not installed is, since the restart would close one that runs and start none.
     /// </summary>
     public string? RestartRefusal(bool self = false)
     {
-        if (service is not { } heard || policy is not { } rules) return "not_started";
-        var facts = heard.RestartFacts();
+        if (service is null || policy is not { } rules) return "not_started";
+        var facts = Facts();
         return !facts.Saved ? HelperSlot.NotSignedIn
             : slot.IsClosing ? HelperSlot.Closing
-            : facts.SignIn is { } signIn ? signIn
+            : facts.SigningIn ? HelperSlot.SigningIn
+            : HelperAvailability.Stopped(facts, slot.Refusals)?.RestartWord(slot.Refusals) is { } word ? word
             : !self && (facts.Starting ?? slot.Entered) ? HelperSlot.Busy
-            : facts.Recovering ? HelperSlot.Reconnecting
-            : facts.Refused is { } refused ? refused
+            : !WaitsForNextRead && (IsRunning || !slot.Running && ReconnectExpected) ? HelperSlot.Reconnecting
             : !self && rules.OneAtATime && IsOwned ? HelperSlot.Reconnecting
             : rules.RestartSpends && BudgetRefusal() is { } spent ? spent
             : self && !slot.Installed ? HelperStartFailure.Missing
@@ -534,6 +532,7 @@ internal sealed class HelperRecovery
         if (then is { } handOn) await handOn();
         if (holder is { } held) Unexpect(held);
         heard.Heard(new HelperRecoveryNote.Restarted(run, code));
+        if (code is null) heard.Reconnected();
         return code;
     }
 
@@ -578,13 +577,14 @@ internal sealed class HelperRecovery
         {
             if (!slot.Release(sealedHelper)) return;
             heard.Heard(new HelperRecoveryNote.LetGo(run, sealedHelper));
+            heard.Disconnected();
             try { await sealedHelper.DisposeAsync(); } catch (Exception) { }
         },
         refused: () => { if (rules.RestartSpends) Refund(taken); },
         // Taken where no stop of the helper can come between: a stop either finds the attempt not yet taken or the
         // helper already being restarted. The service's own refusal is asked once more right there: one that lands
         // after the last ask (an account check) would otherwise spend an attempt on a sign-in its resume then declines.
-        ready: current => Moved(current) ?? (rules.RestartSpends ? heard.RestartFacts().Refused ?? TakeForRestart(out taken) : null));
+        ready: current => Moved(current) ?? (rules.RestartSpends ? NeedsUser()?.RestartWord(slot.Refusals) ?? TakeForRestart(out taken) : null));
     }
 
     // The slot's: a helper became ready, measured from the first time it did.
@@ -619,6 +619,7 @@ internal sealed class HelperRecovery
         // reconnecting, not stopped, when a recovery follows.
         long? holder = declined is null ? Expect() : null;
         heard.Heard(new HelperRecoveryNote.Stopped(stopped, uptime, reached, declined));
+        heard.Disconnected();
         if (declined is not null)
         {
             heard.Heard(new HelperRecoveryNote.NotBegun(declined, StopReason));
@@ -638,6 +639,10 @@ internal sealed class HelperRecovery
     // Another attempt can't change it: the service's reading of its code, or a failure no code names.
     private bool IsFinal(HelperResumed.Failed failed) => failed.Final || slot.Refusals.Read(failed.Code).Final;
 
+    // Only the person can bring the account back, whether or not a helper is still ready: nothing saved to resume from,
+    // or a refusal the service's reading says only a new sign-in changes. No recovery begins and no restart runs.
+    private HelperAvailability? NeedsUser() => HelperAvailability.Stopped(Facts(), slot.Refusals);
+
     // Why no recovery begins, in this order, or null with its first attempt taken.
     private string? Decide(bool stop, bool reached, TimeSpan uptime, out int attempt)
     {
@@ -646,7 +651,7 @@ internal sealed class HelperRecovery
         if (rules.Tries == HelperRecoveryTries.OnNextRead) return NextRead;
         if (slot.IsClosing) return HelperSlot.Closing;
         if (stop && !reached && !rules.RecoversUnready) return NeverReady;
-        if (service!.NeedsUser() is not null) return Refused;
+        if (NeedsUser() is not null) return Refused;
         // A helper that ran properly for a while and then stopped is an accident, and gives the budget back. One that
         // dies soon after every connection is a loop, and the budget holds across it. A stop while closing, or of a
         // session only the user can bring back, gives nothing back.

@@ -3,6 +3,7 @@ using System.Text.Json;
 using MessageLink.App.Services;
 using MessageLink.App.Services.GoogleVoice;
 using MessageLink.App.Services.Helpers;
+using MessageLink.Core.Backend;
 using MessageLink.Core.Services;
 
 // A service's helper slot (HelperSlot), checked once for every backend: a connect attempt, which starts a helper with its
@@ -24,7 +25,7 @@ internal static class HelperSlotChecks
         await AttemptRulesAsync();
         await EventsWhileCurrentAsync();
         await StatesAsync();
-        await HealthAsync();
+        await AvailabilityAsync();
         await RestartHoldsTheLockAsync();
         await SealsAsync();
         await RollbackAsync();
@@ -263,31 +264,64 @@ internal static class HelperSlotChecks
         Console.WriteLine("PASS A helper slot is down until its current helper is marked ready, down again once it is let go, never ready for another helper, and closing is a latch beside that state");
     }
 
-    // An account's health beside its helper, asked in the order the services share; a later question is not asked once
-    // an earlier one answers. Reconnecting while a helper runs or the recovery expects a reconnect, unless closing.
-    private static async Task HealthAsync()
+    // An account's availability, the one verdict its health, a send and a read are answered from: connected, not set up,
+    // needing the person for a refusal the service reads as waiting on a sign-in (whatever is still running), waiting
+    // while a helper runs or a reconnect is expected (unless closing), or gave up; a service whose next read reconnects it
+    // never gives up. Each answer reads the same way for every service the slot serves, by the service's name.
+    private static async Task AvailabilityAsync()
     {
-        static string Never() => throw new InvalidOperationException("asked after an earlier answer");
         var slot = Messenger(new FakeHelper(Hello(new { protocol = 4 })));
-        slot.Recovery.Serve(HelperRecoveryPolicy.Messenger, new HelperRecoveryChecks.Recorded());
-        AccountHealth Health() => slot.Health(connected: false, saved: () => true, () => null);
-        Check(slot.Health(connected: true, saved: () => Never() is null, Never) == AccountHealth.Connected);
-        Check(slot.Health(connected: false, saved: () => false, Never) == AccountHealth.NotSetUp);
-        Check(slot.Health(connected: false, saved: () => true, () => AccountHealthReasons.SignedOut) == AccountHealth.WaitsOnSignIn(AccountHealthReasons.SignedOut));
-        Check(Health() == AccountHealth.GaveUp, "nothing running or expected");
+        var facts = new HelperAccountFacts(Saved: true);
+        slot.Recovery.Serve(HelperRecoveryPolicy.Messenger, new HelperRecoveryChecks.Recorded { FactsOf = () => facts });
+        slot.Refusals = MessageLink.App.Services.Messenger.MessengerFailure.Refusals;
+        var refused = slot.Refusals.Read("session_expired");
+        Check(refused.WaitsOnSignIn && refused.Sentence is null, "a refused sign-in the check relies on");
+        var service = ServiceTags.Messenger;
+        void Says(string what, AccountHealth health, string? send, bool pending, BackendFailure? read)
+        {
+            var availability = slot.Availability;
+            Check(availability.Health == health, $"{what}: health {availability.Health}");
+            if (send is null) return;
+            var permission = availability.Unsendable(service);
+            var failure = availability.NotConnected(service);
+            Check(!permission.Allowed && permission.Reason.Text == send && permission.Pending == pending, $"{what}: send {permission.Reason.Text}");
+            Check(failure.Failure == read && failure.Message == send, $"{what}: read {failure.Failure} {failure.Message}");
+        }
+        const string waits = "Messenger is reconnecting.", signIn = "Messenger is not connected. Sign in to Messenger in Settings.";
+        Says("nothing running or expected", AccountHealth.GaveUp, signIn, false, BackendFailure.AuthenticationRequired);
         var expected = slot.Recovery.Expect();
-        Check(Health() == AccountHealth.Reconnecting, "expected");
+        Says("expected", AccountHealth.Reconnecting, waits, true, BackendFailure.NotReady);
+        facts = facts with { Refused = "session_expired" };
+        Says("refused while expected", AccountHealth.WaitsOnSignIn(AccountHealthReasons.SignedOut), signIn, false, BackendFailure.AuthenticationRequired);
+        // A code another try may pass is no refusal.
+        facts = facts with { Refused = "login_failed" };
+        Says("a refusal another try may pass", AccountHealth.Reconnecting, waits, true, BackendFailure.NotReady);
+        facts = facts with { Refused = null, Saved = false };
+        Says("nothing saved", AccountHealth.NotSetUp, signIn, false, BackendFailure.AuthenticationRequired);
+        facts = new(Saved: true);
         slot.Recovery.Unexpect(expected);
-        Check(Health() == AccountHealth.GaveUp, "no longer expected");
+        Says("no longer expected", AccountHealth.GaveUp, null, false, null);
         var started = await slot.StandInAsync("messenger:", default, CancellationToken.None);
-        Check(Health() == AccountHealth.Reconnecting, "a helper running");
+        Says("a helper running", AccountHealth.Reconnecting, waits, true, BackendFailure.NotReady);
+        Check(slot.MarkReady(started));
+        Says("connected", AccountHealth.Connected, null, false, null);
+        facts = facts with { Refused = "session_expired" };
+        Says("refused while still ready", AccountHealth.Connected, null, false, null);
+        facts = new(Saved: true);
+        Check(slot.MarkDown(started));
         slot.BeginClosing();
-        Check(Health() == AccountHealth.Reconnecting, "a helper running while closing");
+        Says("a helper running while closing", AccountHealth.Reconnecting, null, false, null);
         Check(slot.Release(started));
         slot.Recovery.Expect();
-        Check(Health() == AccountHealth.GaveUp, "expected while closing");
+        Says("expected while closing", AccountHealth.GaveUp, null, false, null);
         await started.DisposeAsync();
-        Console.WriteLine("PASS An account's health is connected, not set up, waiting on a sign-in, reconnecting while a helper runs or a reconnect is expected, or gave up, asked in that order");
+
+        var google = Messenger(new FakeHelper(Hello(new { protocol = 4 })));
+        google.Recovery.Serve(HelperRecoveryPolicy.GoogleMessages, new HelperRecoveryChecks.Recorded());
+        Check(google.Availability.State == AccountAvailability.Waiting, "a service whose next read reconnects it");
+        Check(HelperAvailability.GaveUp.Unsendable(ServiceTags.GoogleVoice).Reason.Text == "Google Voice is not connected. Sign in to Google Voice in Settings."
+            && HelperAvailability.Waiting.Unsendable(ServiceTags.Instagram).Reason.Text == "Instagram is reconnecting.", "each service by its name");
+        Console.WriteLine("PASS An account is connected, not set up, needing the person for a refusal whatever still runs, waiting while a helper runs or a reconnect is expected, or gave up, and its send and read answers say that in one wording per state");
     }
 
     // A restart holds the start lock from before anything is sealed until it is done, so a start already holding it
@@ -559,6 +593,9 @@ internal static class HelperSlotChecks
             {
                 var clock = new ManualClock();
                 messenger.Helper.Recovery.Clock = clock;
+                // Saved, so its stop has a session to recover from: an account with nothing saved is not recovered.
+                Directory.CreateDirectory(Path.GetDirectoryName(messenger.SessionFile)!);
+                await File.WriteAllBytesAsync(messenger.SessionFile, await protector.ProtectAsync("{\"cookies\":{\"c_user\":\"1\"}}"u8.ToArray()));
                 var live = HelperConnection.LiveCount;
                 var started = await messenger.Helper.LaunchAsync("messenger:", null, None);
                 opened.Add(started);

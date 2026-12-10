@@ -12,6 +12,12 @@ order.
 
 ## Terms
 
+- **Account availability** (`HelperAvailability` in Backends) is whether a helper account can be used now: connected,
+  not set up, waiting (something will connect it without the person), needing the person (with the reason and the
+  service's refusal code), or gave up. The account's `HelperSlot` decides it from the facts its backend gives: whether
+  a session is saved, whether a sign-in is under way, and the refusal code the service gave. The account's health, a
+  send's answer, a read's failure and a Restart's refusal all come from it. Google Messages' health is the exception:
+  it shows the link to the phone (`GoogleLinks`).
 - **Catch-up** is what happens when the server's copy of a shared row arrives and replaces what this device had. Each
   unconfirmed change is applied again to the server's row. A change that no longer applies is either dropped or kept
   for later, as the row's rules say. Labels and merges drop it and tell the user. Read-here marks keep it. The
@@ -103,6 +109,11 @@ order.
   proxies and the sample conversations each fill the whole record, so a build fails if either leaves a port out.
 - **Replica** (`ReplicatedStateStore` in Client) is a client's copy of its server's shared rows. The client reads from
   it at once, and it keeps the client's writes while the client is offline.
+- **Restart** on its own means a helper restart: Connection health's Restart, which replaces one service account's
+  helper with a new one started from the saved session (`HelperRecovery.RestartAsync`). It never signs in, pairs or
+  renews. A Hermes conversation restart is a different thing: a conversation Hermes can't continue moves to a new Hermes
+  session by itself and shows "Conversation restarted" (`HermesBackend.Restart.cs`). It is always called a
+  conversation restart.
 - **Revision** is the server's number for a conversation's history (protocol 24). A copy at a revision holds every
   change up to it.
 - **Server composition** is what every server is built from: its stores and their locations, the backends, the

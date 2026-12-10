@@ -729,11 +729,9 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
     private HelperConnection? helper => Helper.Current;
     public string Key { get; private set; } = "";
     public string? Number { get; private set; }
-    // The slot's: connected, waiting on a sign-in, getting back (its helper still running, retrying realtime itself, or
-    // a recovery or browser renewal on its way), or nothing coming. Listed only once connected, so always saved. A sign-in
-    // Google asked for waits while a renewal or recovery is under way, which may yet answer it.
-    public AccountHealth Health => Helper.Health(IsConnected, () => true,
-        () => NeedsSignIn && !Helper.Recovery.ReconnectExpected ? AccountHealthReasons.SignedOut : null);
+    // The slot's availability: connected, waiting on a sign-in, getting back (its helper still running, retrying
+    // realtime itself, or a recovery or browser renewal on its way), or nothing coming.
+    public AccountHealth Health => Helper.Availability.Health;
     public int? ConversationCount { get; private set; }
     public bool IsConnected => Helper.IsReady;
     public string? ProfileId { get; }
@@ -903,9 +901,8 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
     // started again from its saved session (GoogleVoiceAccounts.ResumeAsync), in the restart log's words.
     private sealed class Recoverable(GoogleVoiceAccounts owner, GoogleVoiceAccount account) : IHelperRecoverable
     {
-        // An account signed out or replaced is gone.
-        public string? NeedsUser() => owner.Accounts.Contains(account) ? null : "gone";
-        public HelperRestartFacts RestartFacts() => GoogleVoiceAccounts.RestartFacts(account);
+        // An account signed out or replaced is gone: nothing is saved for it.
+        public HelperAccountFacts Facts() => GoogleVoiceAccounts.Facts(owner, account);
         public Task<HelperResumed> ResumeAsync(HelperRecoveryAttempt attempt) => owner.ResumeAsync(account, attempt);
 
         public void Heard(HelperRecoveryNote note)

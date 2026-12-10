@@ -34,18 +34,18 @@ internal sealed partial class GoogleMessagesBackend
     // asks for one.
     private sealed class Recoverable(GoogleMessagesBackend backend) : IHelperRecoverable
     {
-        // Google alone says it is shut down before whether anything is saved: shut down, it counts as saved, and the slot
-        // answers closing.
-        public HelperRestartFacts RestartFacts() => new(backend.Files.SessionSaved || backend.stopping)
+        public HelperAccountFacts Facts() => new(backend.Files.SessionSaved)
         {
-            // Pairing, a renewal, or the invisible refresh the window runs after a refusal; then a pairing or sign-in
-            // Google no longer accepts.
-            SignIn = backend.signingIn || backend.signIn.Held(DateTimeOffset.UtcNow) ? "signing_in"
-                : backend.signIn.PairingLost || backend.signIn.SignInExpired || backend.authenticationRequired ? "needs_sign_in" : null,
+            // Pairing, a renewal, or the invisible refresh the window runs after a refusal.
+            SigningIn = backend.signingIn || backend.signIn.Held(DateTimeOffset.UtcNow),
+            // A pairing or sign-in Google no longer accepts, as the code its slot reads as waiting on a sign-in.
+            Refused = backend.signIn.PairingLost || backend.signIn.SignInExpired || backend.authenticationRequired ? RestartSignInRefused : null,
             // A connect already under way, which a restart would only queue behind. The start lock alone is no sign of
             // one: pairing, removal and stopping take it too.
             Starting = backend.attempt is not null,
         };
+
+        public void Disconnected() => backend.Publish(new(RealtimeKind.Disconnected));
 
         public async Task<HelperResumed> ResumeAsync(HelperRecoveryAttempt attempt)
         {
@@ -68,9 +68,7 @@ internal sealed partial class GoogleMessagesBackend
         {
             if (note is HelperRecoveryNote.Began { Run.Kind: HelperResumeKind.Restart } began)
                 GoogleMessagesLog.Write($"helper restart by=user forced={began.Run.Forced}");
-            if (note is not HelperRecoveryNote.Stopped) return;
-            GoogleMessagesLog.Write("helper stopped");
-            backend.Publish(new(RealtimeKind.Disconnected));
+            if (note is HelperRecoveryNote.Stopped) GoogleMessagesLog.Write("helper stopped");
         }
     }
 

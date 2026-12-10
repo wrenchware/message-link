@@ -36,9 +36,6 @@ internal sealed partial class MessengerBackend
         return slot;
     });
 
-    // A restart is refused while a recovery, or another restart, is already bringing the account back.
-    private HelperRestartFacts RestartFacts() => new(SessionSaved) { Recovering = Helper.Recovery.IsRunning || Helper.IsRestarting };
-
     // Read before the running helper is put down, so a session that can't be used leaves it running. The resume reads it
     // again under the same lock.
     private async Task<string?> ProbeSessionAsync()

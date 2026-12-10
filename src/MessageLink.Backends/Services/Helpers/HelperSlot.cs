@@ -38,8 +38,8 @@ internal enum HelperClosing
 /// (<see cref="HelperClosing"/>), one connect attempt (<see cref="ConnectAsync{T}"/> and <see cref="AttemptAsync{T}"/>:
 /// the account gate, standing aside, the helper started with its scope, its events adopted and greeted, the backend's
 /// sign-in, then ready or closed), and a restart's seal-then-replace. It owns the rules the services' restarts share:
-/// the start lock a restart holds (<see cref="RestartHoldingAsync"/>) and the order an account's health is asked in
-/// (<see cref="Health"/>), and every resume of the saved session, the launch's restore, a restart and a recovery, as one
+/// the start lock a restart holds (<see cref="RestartHoldingAsync"/>) and the account's availability
+/// (<see cref="Availability"/>), and every resume of the saved session, the launch's restore, a restart and a recovery, as one
 /// run (<see cref="Recovery"/>), which also owns the order a restart is refused and run in. The backend supplies what
 /// only it knows: its sign-in steps and failure words, the facts its restart is refused by, its read of the session a
 /// restart resumes from, its one resume, and its account's facts.
@@ -60,6 +60,10 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
     public const string Closing = "closing";
     public const string Busy = HelperRestarts.Busy;
     public const string Reconnecting = "reconnecting";
+    /// <summary>A sign-in, pairing or renewal of the service's own is under way.</summary>
+    public const string SigningIn = "signing_in";
+    /// <summary>Only the person can bring the account back by signing in again.</summary>
+    public const string NeedsSignIn = "needs_sign_in";
     /// <summary>A service's own restart of one helper found another, or none, current: nothing changed.</summary>
     public const string Superseded = "superseded";
 
@@ -144,19 +148,13 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
     }
 
     /// <summary>
-    /// An account's health beside its helper, asked in the order the services share: connected; nothing saved to
-    /// connect (not set up); stopped until the person signs in again, and why (<paramref name="waitsOnSignIn"/>, an
-    /// <see cref="AccountHealthReasons"/> word, or null); otherwise reconnecting while a helper is running (starting, or
-    /// down but not stopped) or, unless the service is being put down, its recovery expects a reconnect
-    /// (<see cref="HelperRecovery.ReconnectExpected"/>), and gave up when nothing will connect it again by itself. A later
-    /// question is not asked once an earlier one answers.
+    /// The account's availability (<see cref="HelperAvailability.Of"/>), the one verdict its health, a send, a read and a
+    /// restart's refusal are answered from. The slot owns it because it holds what every answer needs: the helper's
+    /// readiness, the facts its backend gives (<see cref="IHelperRecoverable.Facts"/>), the backend's reading of its
+    /// refusal codes (<see cref="Refusals"/>) and whether anything will reconnect it (<see cref="ReconnectComing"/>). A
+    /// service whose recovery waits for its next read (Google Messages) never gives up.
     /// </summary>
-    public AccountHealth Health(bool connected, Func<bool> saved, Func<string?> waitsOnSignIn) =>
-        connected ? AccountHealth.Connected
-        : !saved() ? AccountHealth.NotSetUp
-        : waitsOnSignIn() is { } reason ? AccountHealth.WaitsOnSignIn(reason)
-        : ReconnectComing ? AccountHealth.Reconnecting
-        : AccountHealth.GaveUp;
+    public HelperAvailability Availability => HelperAvailability.Of(IsReady, Recovery.Facts(), Refusals, ReconnectComing, Recovery.WaitsForNextRead);
 
     /// <summary>Whether the account will connect without the user: a helper is <see cref="Running"/>, or, unless the
     /// service is being put down, its recovery expects a reconnect (<see cref="HelperRecovery.ReconnectExpected"/>).

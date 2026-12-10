@@ -54,9 +54,6 @@ internal static class InstagramConnectionFailure
         InstagramSettled.Suspended => HelperVerdict.SignIn(AccountHealthReasons.AccountSuspended, Sentence(code)),
         InstagramSettled.SignedOut => HelperVerdict.SignIn(AccountHealthReasons.SignedOut),
         _ when code.StartsWith(SavedSessionPrefix, StringComparison.Ordinal) => HelperVerdict.SignIn(AccountHealthReasons.SessionUnreadable, Sentence(code)),
-        // The word a restart is refused with after an account check (InstagramBackend.RefusedWord), not the helper's.
-        _ when code == AccountHealthReasons.AccountCheck => HelperVerdict.SignIn(AccountHealthReasons.AccountCheck,
-            "Instagram wants an account check. Complete it in Instagram, then sign out and connect again in Settings."),
         _ => HelperVerdict.Retry,
     });
 

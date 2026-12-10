@@ -6,7 +6,7 @@ namespace MessageLink.App.Services.Instagram;
 // Connection health's Restart. It is the recovery a helper that stopped by itself gets — the saved session resumed, as
 // launch does — run by the slot (HelperRecovery.RestartAsync) through the same resume, and it spends that recovery's
 // budget: three sign-ins, back only once a helper has stayed connected two minutes. A session Instagram refused, after
-// an account check above all, is never put to it again from here.
+// an account check above all, is never put to it again from here: the slot's availability says it needs the person.
 internal sealed partial class InstagramBackend
 {
     // Why the last start failed, when only the user can change that answer. Cleared by a connection that succeeds.
@@ -15,12 +15,12 @@ internal sealed partial class InstagramBackend
     /// <summary>This backend's helper: the one current now, its state, and Connection health's Restart of it.</summary>
     internal HelperSlot Helper { get; }
 
-    // A start already under way (a sign-in, the launch restore, a Reconnect or a recovery) holds the start lock, which the
-    // slot asks itself. A session Instagram refused stops it whatever the budget.
-    private HelperRestartFacts RestartFacts() => new(store.HasSession)
+    // What the slot decides availability from. A start already under way (a sign-in, the launch restore, a Reconnect or
+    // a recovery) holds the start lock, which the slot asks itself. A saved session that can't be opened here is
+    // replaced only by a new sign-in, so it is given as the refusal it reads as.
+    private HelperAccountFacts Facts() => new(store.HasSession)
     {
-        Recovering = helper is null && Helper.Recovery.ReconnectExpected,
-        Refused = RefusedWord(RefusedWith()),
+        Refused = RefusedWith() ?? (SavedSessionProblem is { } problem ? InstagramConnectionFailure.SavedSession(problem) : null),
     };
 
     // Where the next connection resumes from, as the helper holds it now (the save quitting makes, for the same reason; a
@@ -46,29 +46,15 @@ internal sealed partial class InstagramBackend
     }
 
     // The account's health beside its helper.
-    internal AccountHealth Health => Helper.Health(IsConnected, () => HasSavedSession, SignInStop);
-
-    // Why only a new sign-in brings the account back, or null. A refusal kept across runs (HeldCode) still says why after
-    // a server restart, though nothing is tried again and so nothing is refused again; a saved session that can't be
-    // opened here is replaced only by a new sign-in.
-    private string? SignInStop() => RefusedWith() is { } code ? Helper.Refusals.Read(code).Reason ?? AccountHealthReasons.SignedOut
-        : SavedSessionProblem is { } problem ? Helper.Refusals.Read(InstagramConnectionFailure.SavedSession(problem)).Reason : null;
+    internal AccountHealth Health => Helper.Availability.Health;
 
     // What stopped the last connection, when only the user can change it: the poll's refusal, the realtime
-    // connection's, or a start's.
+    // connection's, a start's, or one kept across runs (HeldCode), which still says why after a server restart though
+    // nothing is tried again and so nothing is refused again.
     private string? RefusedWith()
     {
         string? state;
         lock (realtimeGate) state = realtimeState;
         return refused ?? startRefused ?? HeldCode ?? (InstagramConnectionFailure.NeedsUser(state) ? state : null);
     }
-
-    // Why a restart, or a Reconnect, is refused once Instagram refused the session: whatever the budget, never after an
-    // account check, and a suspension as itself, since signing in again doesn't lift it.
-    private string? RefusedWord(string? refusedWith) => refusedWith is null ? null : Helper.Refusals.Read(refusedWith).Reason switch
-    {
-        AccountHealthReasons.AccountCheck => "account_check",
-        AccountHealthReasons.AccountSuspended => "account_suspended",
-        _ => "needs_sign_in",
-    };
 }

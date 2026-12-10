@@ -156,7 +156,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
                 case MessengerSavedSession.Usable usable: cookies = usable.Cookies; break;
                 case MessengerSavedSession.Unusable unusable:
                     MessengerLog.Write($"saved session unusable reason={unusable.Reason}");
-                    signInStop = Helper.Refusals.Read(MessengerFailure.SessionUnusable).Reason;
+                    refusedWith = MessengerFailure.SessionUnusable;
                     realtime.Writer.TryWrite(new(RealtimeKind.AuthenticationRequired));
                     throw new InvalidOperationException(MessengerFailure.SessionUnusable);
                 default: throw new InvalidOperationException(MessengerFailure.SessionGone);
@@ -166,9 +166,9 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         // Facebook refused the saved session (at launch, in a recovery or a history restart): Messenger stops until the
         // person signs in again, which the feed says as every service says it, so the server's state counts it as
         // waiting on a sign-in. Said once per refusal; nothing is tried again for it.
-        catch (InvalidOperationException failure) when (adoptLegacy && Helper.Refusals.Read(failure.Message) is { WaitsOnSignIn: true } refusal)
+        catch (InvalidOperationException failure) when (adoptLegacy && Helper.Refusals.Read(failure.Message).WaitsOnSignIn)
         {
-            signInStop = refusal.Reason;
+            refusedWith = failure.Message;
             realtime.Writer.TryWrite(new(RealtimeKind.AuthenticationRequired));
             throw;
         }
@@ -224,7 +224,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     private void AnnounceConnected()
     {
         if (Helper.IsClosing || !Helper.IsReady) return;
-        signInStop = null;
+        refusedWith = null;
         realtime.Writer.TryWrite(new(RealtimeKind.Connected));
         ChatsChanged?.Invoke(this, EventArgs.Empty);
         // The saved inbox is available before the helper finishes restoring encrypted history and media. A user can
@@ -440,9 +440,9 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         try { await started.DisposeAsync(); } catch (Exception) { }
     }
 
-    // Why Facebook stopped the account until the person signs in again (an AccountHealthReasons word), from that refusal
-    // until the next connection. A server restart reads the saved session again and comes to the same stop.
-    private volatile string? signInStop;
+    // The refusal code Facebook stopped the account with until the person signs in again, from that refusal until the next
+    // connection, for the slot's availability. A server restart reads the saved session again and comes to the same stop.
+    private volatile string? refusedWith;
 
     // At launch, a saved session reconnects by itself so Messenger conversations are in the list without a visit to
     // Settings, run by the slot (HelperRecovery.RestoreAsync) so that every host reconnects the same way: three tries,
@@ -467,7 +467,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
 
     // The account's health beside its helper: connected, stopped for a sign-in, getting back, or nothing coming to
     // reconnect it (the slot's recovery says which).
-    internal AccountHealth Health => Helper.Health(IsConnected, () => SessionSaved, () => signInStop);
+    internal AccountHealth Health => Helper.Availability.Health;
 
     // What the current helper says that this backend hears, with the helper that said it.
     private HelperEvents Events => new(Received: (from, kind, data) =>
@@ -488,8 +488,13 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     // The same resume serves the launch restore and a restart (HelperResumeKind), each in its own log words.
     private sealed class Recoverable(MessengerBackend backend) : IHelperRecoverable
     {
-        public HelperRestartFacts RestartFacts() => backend.RestartFacts();
+        // A refusal only a new sign-in changes stops a recovery and a restart alike; a recovery or restart already
+        // bringing the account back is the slot's own to see.
+        public HelperAccountFacts Facts() => new(backend.SessionSaved) { Refused = backend.refusedWith };
         public Task<string?> ProbeSessionAsync(HelperConnection? current) => backend.ProbeSessionAsync();
+        public void Disconnected() => backend.realtime.Writer.TryWrite(new(RealtimeKind.Disconnected));
+        // The new helper must be asked for the open page again; announcing only Connected would leave the old rows.
+        public void Reconnected() => backend.AnnounceConnected();
 
         public async Task<HelperResumed> ResumeAsync(HelperRecoveryAttempt attempt)
         {
@@ -536,20 +541,9 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
                 case HelperRecoveryNote.Failed { Run.Kind: HelperResumeKind.Restart } failed:
                     MessengerLog.Write($"helper restart failed: {failed.Code}");
                     break;
-                // One that failed before the connect closed the old helper: that helper is closed rather than left
-                // refusing every call, as a lost connection.
-                case HelperRecoveryNote.LetGo:
-                    backend.realtime.Writer.TryWrite(new(RealtimeKind.Disconnected));
-                    break;
-                // The new helper must be asked for the open page again; announcing only Connected would leave the old
-                // rows.
-                case HelperRecoveryNote.Restarted { Code: null }:
-                    backend.AnnounceConnected();
-                    break;
                 case { Kind: not HelperResumeKind.Recovery }:
                     break;
                 case HelperRecoveryNote.Stopped stopped:
-                    backend.realtime.Writer.TryWrite(new(RealtimeKind.Disconnected));
                     // A helper that stops takes everything it knew with it, pictures included: the ids the app still
                     // holds mean nothing to its replacement. Recorded by how long it ran and what kind of ending it was,
                     // in fixed words only.
@@ -762,7 +756,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
             // send the user to Settings: its readiness event reads the list and the conversation again.
             ?? throw (refused ? new MessageLink.Core.Backend.NoSuchChatException(Sentence.Of(notLoaded))
                 : IsConnected ? new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unavailable, Sentence.Of(notLoaded))
-                : NotConnected(Sentence.Of(notLoaded)));
+                : NotConnected());
         return Models.Map(known);
     }
 
@@ -773,7 +767,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         // Disconnected is not an authoritative empty conversation. Returning an empty page here lets the shared
         // history cache replace a valid saved snapshot with nothing during a startup reconnect failure.
         if (!IsConnected || helper is not { } started)
-            throw NotConnected($"Connect Messenger in Settings to load this conversation.");
+            throw NotConnected();
         var result = await started.CallAsync("ui.messagePage",
             new { chatId = Models.Native(chatId), count = PageSize, before = olderThan ?? "" }, cancellationToken);
         var providerPage = result.Deserialize<MessengerMessagePage>(Json)
@@ -800,7 +794,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     public async Task<HistoryWindow> ReadWindowAsync(string chatId, DateTimeOffset at, int older, int newer, CancellationToken cancellationToken = default)
     {
         if (!IsConnected || helper is not { } started)
-            throw NotConnected($"Connect Messenger in Settings to load this conversation.");
+            throw NotConnected();
         var result = await started.CallAsync("ui.messageWindow", new
         {
             chatId = Models.Native(chatId),
@@ -864,18 +858,15 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
 
     public bool CanSave(MessageAttachment attachment) => MessengerModels.OwnsMedia(attachment) && IsConnected;
 
-    // A helper still starting, or a saved session that is about to reconnect, is worth waiting for: its readiness event
-    // repairs what failed. Signed out, stopped for a sign-in, closing, or given up (its Health, the one rule for it), the
-    // user has to act instead.
-    private MessageLink.Core.Backend.BackendException NotConnected(Sentence message) =>
-        helper is not null || !Helper.IsClosing && Health.State == AccountHealthState.Reconnecting
-            ? new(MessageLink.Core.Backend.BackendFailure.NotReady, $"Messenger is reconnecting.")
-            : new(MessageLink.Core.Backend.BackendFailure.Unavailable, message);
+    // Asked before Messenger has connected, and answered from the slot's availability: a helper still starting, or a
+    // saved session about to reconnect, is worth waiting for, since its readiness event repairs what failed. Signed
+    // out, stopped for a sign-in or given up, the person has to act instead.
+    private MessageLink.Core.Backend.BackendException NotConnected() => Helper.Availability.NotConnected(Tag);
 
     public async Task CopyToAsync(MessageAttachment attachment, Stream destination, CancellationToken cancellationToken = default)
     {
         if (!IsConnected || helper is not { } started)
-            throw NotConnected($"Connect Messenger in Settings to load this media.");
+            throw NotConnected();
         var id = Models.NativeMedia(attachment);
         var avatar = attachment.Id is null;
         await HelperMediaTransfer.ReadAsync(MediaRules, (method, parameters, token) => started.CallAsync(method, parameters, token),
@@ -890,8 +881,9 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     private async Task<SendReceipt> SendTextCoreAsync(string chatId, string text, string? replyTo, CancellationToken cancellationToken)
     {
         MessengerLog.Write($"send chat={MessengerLog.Tag(chatId)} length={text.Length} reply={replyTo is not null} connected={helper is not null} {MessageLink.Presentation.Services.TypingPings.Shared.Field(chatId)}");
-        if (helper is not { } started) throw new SendException(false, $"Connect Messenger in Settings to send messages.");
         ThrowIfRestarting();
+        // A helper is current before it has signed in; a send it took then would fail with no clear outcome.
+        if (!IsConnected || helper is not { } started) throw new SendException(false, Helper.Availability.Unsendable(Tag).Reason);
         JsonElement result;
         try
         {
@@ -1111,13 +1103,9 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
 
     public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default)
     {
-        // A restart in progress (Connection health): the composer waits for the new helper rather than sending to the
-        // old.
-        if (Helper.IsRestarting) return Task.FromResult(new SendPermission(false, $"Messenger is reconnecting…", Pending: true));
-        if (helper is null)
-            return Task.FromResult(NotConnected($"").Failure == MessageLink.Core.Backend.BackendFailure.NotReady
-                ? new SendPermission(false, $"Waiting for Messenger to connect…", Pending: true)
-                : new SendPermission(false, $"Connect Messenger in Settings to send messages."));
+        // Not connected, a restart in progress (Connection health) included: the composer waits for the new helper while
+        // something will connect it, rather than sending to the old, and is refused while only the person can.
+        if (!IsConnected) return Task.FromResult(Helper.Availability.Unsendable(Tag));
         var native = Models.Native(chatId);
         var known = chats.FirstOrDefault(chat => chat.Id == native);
         var permission = known switch
@@ -1138,7 +1126,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
 
     private SendPermission FilePermission(string chatId)
     {
-        if (helper is null) return new(false, $"Connect Messenger in Settings to send files.");
+        if (!IsConnected) return Helper.Availability.Unsendable(Tag);
         var known = chats.FirstOrDefault(chat => chat.Id == Models.Native(chatId));
         // An encrypted conversation this computer is not registered for cannot be replied to at all, in words or files.
         if (known is { Encrypted: true, ReadOnly: true }) return new(false,
@@ -1169,6 +1157,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
 
     public async Task<SendReceipt> SendBatchAsync(string chatId, IReadOnlyList<AttachmentFile> files, CancellationToken cancellationToken = default)
     {
+        ThrowIfRestarting();
         if (!CanSendBatch(chatId, files)) throw new SendException(false, $"Messenger can group two to ten still photos at a time.");
         foreach (var file in files)
         {
@@ -1225,6 +1214,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
 
     public async Task<SendReceipt> SendAsync(string chatId, AttachmentFile file, CancellationToken cancellationToken = default, string? caption = null)
     {
+        ThrowIfRestarting();
         var permission = await GetFilePermissionAsync(chatId, file, cancellationToken);
         if (!permission.Allowed) throw new SendException(false, permission.Reason);
         if (!string.IsNullOrWhiteSpace(caption) && !(await GetCaptionSupportAsync(chatId, file, cancellationToken)).Supported)

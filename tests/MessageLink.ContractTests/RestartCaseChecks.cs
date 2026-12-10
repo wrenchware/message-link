@@ -19,6 +19,7 @@ internal static class RestartCaseChecks
     {
         var live = HelperConnection.LiveCount;
         await RefusalsAndHealthAsync();
+        await InstagramRefusedSendAsync();
         await RestartIsTheLaunchResumeAsync();
         await MessengerHistoryStallAsync();
         await MessengerStallBesideSendAsync();
@@ -56,50 +57,89 @@ internal static class RestartCaseChecks
 
     private static readonly string[] Services = ["google", "messenger", "instagram", "voice"];
 
-    // Restart's refusal ("" when it may run) and the account's health (state, then its reason), as each service answers
-    // today. Where they differ:
-    // - An account with no saved session that is closing is not signed in for Messenger and Instagram, and closing for
-    //   Google.
-    // - A refused sign-in leaves Messenger's Restart open.
+    // Restart's refusal ("" when it may run), the account's health (state, then its reason) and a send's answer, as each
+    // service answers. The send is "sends", "waits" (reconnecting, held until it connects) or "sign_in" (refused until the
+    // person signs in), each in one wording per state; Google Messages keeps its phone and pairing sentences, so its
+    // column is "-". Where the services still differ:
+    // - Google's health has no gave-up state, and says its phone is out of reach whatever stopped it.
     // - A recovery under way refuses a Restart for Messenger, Instagram and Voice. Google has no recovery of its own to
     //   refuse for: its realtime loop reconnects.
     // - During a restart Voice says reconnecting where the others say busy, since its restart owns the account's
-    //   recovery.
-    // Voice asks whether the account is shut down before whether a recovery owns it; no state reaches both, since a shut
-    // down account is no longer listed.
-    private static readonly (State State, string[] Refusal, string[] Health)[] Table =
+    //   recovery and takes no start lock.
+    // - Voice answers not_started for a number no longer listed (shut down or signed out).
+    private static readonly (State State, string[] Refusal, string[] Health, string[] Send)[] Table =
     [
-        (State.Connected, ["", "", "", ""], ["Connected", "Connected", "Connected", "Connected"]),
-        (State.NeverSignedIn, ["not_signed_in", "not_signed_in", "not_signed_in", "not_started"], ["NotSetUp", "NotSetUp", "NotSetUp", "NotSetUp"]),
-        (State.NeverSignedInShutDown, ["closing", "not_signed_in", "not_signed_in", "not_started"], ["NotSetUp", "NotSetUp", "NotSetUp", "NotSetUp"]),
-        (State.ShutDown, ["closing", "closing", "closing", "not_started"], ["Reconnecting:phone_unavailable", "GaveUp", "GaveUp", "GaveUp"]),
-        (State.SignedOut, ["not_signed_in", "not_signed_in", "not_signed_in", "not_started"], ["NotSetUp", "NotSetUp", "NotSetUp", "NotSetUp"]),
-        (State.RestartUnderWay, ["busy", "busy", "busy", "reconnecting"], ["Reconnecting:phone_unavailable", "Reconnecting", "Reconnecting", "Reconnecting"]),
-        (State.ShutDownDuringRestart, ["closing", "closing", "closing", "not_started"], ["Reconnecting:phone_unavailable", "GaveUp", "GaveUp", "GaveUp"]),
-        (State.SignInRefused, ["needs_sign_in", "", "needs_sign_in", "needs_sign_in"],
-            ["WaitsOnSignIn:sign_in_expired", "WaitsOnSignIn:signed_out", "WaitsOnSignIn:signed_out", "WaitsOnSignIn:signed_out"]),
-        (State.Recovering, ["", "reconnecting", "reconnecting", "reconnecting"], ["Reconnecting:phone_unavailable", "Reconnecting", "Reconnecting", "Reconnecting"]),
+        (State.Connected, ["", "", "", ""], ["Connected", "Connected", "Connected", "Connected"], ["-", "sends", "sends", "sends"]),
+        (State.NeverSignedIn, ["not_signed_in", "not_signed_in", "not_signed_in", "not_started"], ["NotSetUp", "NotSetUp", "NotSetUp", "NotSetUp"],
+            ["-", "sign_in", "sign_in", "sign_in"]),
+        (State.NeverSignedInShutDown, ["not_signed_in", "not_signed_in", "not_signed_in", "not_started"], ["NotSetUp", "NotSetUp", "NotSetUp", "NotSetUp"],
+            ["-", "sign_in", "sign_in", "sign_in"]),
+        (State.ShutDown, ["closing", "closing", "closing", "not_started"], ["Reconnecting:phone_unavailable", "GaveUp", "GaveUp", "GaveUp"],
+            ["-", "sign_in", "sign_in", "sign_in"]),
+        (State.SignedOut, ["not_signed_in", "not_signed_in", "not_signed_in", "not_started"], ["NotSetUp", "NotSetUp", "NotSetUp", "NotSetUp"],
+            ["-", "sign_in", "sign_in", "sign_in"]),
+        (State.RestartUnderWay, ["busy", "busy", "busy", "reconnecting"], ["Reconnecting:phone_unavailable", "Reconnecting", "Reconnecting", "Reconnecting"],
+            ["-", "waits", "waits", "waits"]),
+        (State.ShutDownDuringRestart, ["closing", "closing", "closing", "not_started"], ["Reconnecting:phone_unavailable", "GaveUp", "GaveUp", "GaveUp"],
+            ["-", "sign_in", "sign_in", "sign_in"]),
+        (State.SignInRefused, ["needs_sign_in", "needs_sign_in", "needs_sign_in", "needs_sign_in"],
+            ["WaitsOnSignIn:sign_in_expired", "WaitsOnSignIn:signed_out", "WaitsOnSignIn:signed_out", "WaitsOnSignIn:signed_out"], ["-", "sign_in", "sign_in", "sign_in"]),
+        (State.Recovering, ["", "reconnecting", "reconnecting", "reconnecting"], ["Reconnecting:phone_unavailable", "Reconnecting", "Reconnecting", "Reconnecting"],
+            ["-", "waits", "waits", "waits"]),
     ];
 
     private static async Task RefusalsAndHealthAsync()
     {
         Check(Table.Select(row => row.State).SequenceEqual(Enum.GetValues<State>()));
         var wrong = new List<string>();
-        foreach (var (state, refusals, healths) in Table)
+        foreach (var (state, refusals, healths, sends) in Table)
             for (var column = 0; column < Services.Length; column++)
             {
                 await using var rig = await ServiceRig.CreateAsync(Services[column]);
                 await rig.ReachAsync(state);
                 var refusal = rig.Target.Refusal() ?? "";
                 var health = Describe(rig.Health);
+                var send = Describe(await rig.SendPermissionAsync(), rig.Service);
+                // A conversation's read, asked while the account can't take it, answers as its send does.
+                var read = send is "waits" or "sign_in" ? Describe(await ReadFailureAsync(rig.ReadAsync()), rig.Service) : send;
                 // A restart asked through Connection health is refused with exactly that code, and nothing is stopped.
                 var asked = await Within(new HelperRestarts(TimeProvider.System, _ => { }).RunAsync(rig.Scope, rig.Target, settle: true, force: false, token: null));
                 var answered = asked.Outcome == "refused" ? asked.Code ?? "" : "";
-                if (refusal != refusals[column] || health != healths[column] || answered != refusal)
-                    wrong.Add($"{state} {Services[column]}: refusal={refusal} health={health} asked={asked.Outcome}/{asked.Code}");
+                if (refusal != refusals[column] || health != healths[column] || send != sends[column] || read != send || answered != refusal)
+                    wrong.Add($"{state} {Services[column]}: refusal={refusal} health={health} send={send} read={read} asked={asked.Outcome}/{asked.Code}");
             }
         Check(wrong.Count == 0, string.Join("; ", wrong));
-        Console.WriteLine("PASS Each service's restart refusal and account health in each state is the one the case table records");
+        Console.WriteLine("PASS Each service's restart refusal, account health and send answer in each state is the one the case table records");
+    }
+
+    // A send's answer as the table records it, checked against the one wording each state has.
+    private static string Describe(SendPermission? permission, ServiceTag? service)
+    {
+        if (permission is null || service is null) return "-";
+        if (permission.Allowed) return "sends";
+        var text = permission.Reason.Text;
+        return permission.Pending && text == $"{service.Name} is reconnecting." ? "waits"
+            : !permission.Pending && text == $"{service.Name} is not connected. Sign in to {service.Name} in Settings." ? "sign_in"
+            : $"other({permission.Pending}:{text})";
+    }
+
+    // A read's failure as the table records a send's answer: "waits" (NotReady, reconnecting) or "sign_in"
+    // (AuthenticationRequired, sign in), in the same wording.
+    private static string Describe(Exception? failure, ServiceTag? service)
+    {
+        if (service is null) return "-";
+        if (failure is not MessageLink.Core.Backend.BackendException { } said) return $"other({failure?.GetType().Name})";
+        var text = said.Message;
+        return said.Failure == MessageLink.Core.Backend.BackendFailure.NotReady && text == $"{service.Name} is reconnecting." ? "waits"
+            : said.Failure == MessageLink.Core.Backend.BackendFailure.AuthenticationRequired
+                && text == $"{service.Name} is not connected. Sign in to {service.Name} in Settings." ? "sign_in"
+            : $"other({said.Failure}:{text})";
+    }
+
+    private static async Task<Exception?> ReadFailureAsync(Task read)
+    {
+        try { await read.WaitAsync(TimeSpan.FromSeconds(5)); return null; }
+        catch (Exception failure) { return failure; }
     }
 
     // A Restart from a connected account starts exactly one new helper, asks it exactly what launch asked the first
@@ -290,7 +330,8 @@ internal static class RestartCaseChecks
             var server = new ServerHelperRestarter(pool, voice, _ => { });
             var withoutGoogle = new ServerHelperRestarter(pool, voice, _ => { }, firstGoogle: false);
             var voiceScope = GoogleVoiceModels.Qualify(GoogleVoiceAccounts.KeyFor("+15550181"), "");
-            // Two Messenger accounts, the first signed in and an added one not: each scope is answered by its own.
+            // Two Messenger accounts, the first signed in and an added one not: each scope is answered by its own. The first
+            // waits on the launch restore this pool never runs, so it is reconnecting by itself.
             Directory.CreateDirectory(Path.GetDirectoryName(messenger.SessionFile)!);
             await File.WriteAllBytesAsync(messenger.SessionFile, await protector.ProtectAsync("{\"cookies\":{\"c_user\":\"1\"}}"u8.ToArray()));
             var added = (await pool.AddAsync("messenger")).Scope.ToString();
@@ -302,7 +343,7 @@ internal static class RestartCaseChecks
                 (server, $"messenger:account:{elsewhere}:", false, "not_started"), (server, $"instagram:account:{elsewhere}:", false, "not_started"),
                 (server, $"messenger:account:{elsewhere}", false, "unknown_scope"), (server, "messenger:account:short:", false, "unknown_scope"),
                 (server, "google-direct:", true, "not_signed_in"), (server, "google-direct:", false, "not_signed_in"),
-                (server, "messenger:", true, "signing_in"), (server, "messenger:", false, null),
+                (server, "messenger:", true, "signing_in"), (server, "messenger:", false, "reconnecting"),
                 (server, added, true, "signing_in"), (server, added, false, "not_signed_in"),
                 (server, "instagram:", true, "signing_in"), (server, "instagram:", false, "not_signed_in"),
                 (server, voiceScope, true, "signing_in"), (server, voiceScope, false, "not_started"),
@@ -357,6 +398,29 @@ internal static class RestartCaseChecks
         Console.WriteLine("PASS Google's restart is refused while the account keeper renews, though the caller is not signing in, and runs once it ends");
     }
 
+    // A start Instagram refused, while the launch's restore is still expected, and the refusal kept into the next launch:
+    // a message typed there is refused until the person signs in rather than held as reconnecting, and a read says the
+    // same.
+    private static async Task InstagramRefusedSendAsync()
+    {
+        await using var rig = (InstagramRig)await ServiceRig.CreateAsync("instagram");
+        await rig.SaveAsync();
+        await rig.RebuildAsync();
+        Check(rig.Instagram.Helper.Recovery.ReconnectExpected, "the launch's restore expected");
+        rig.Refuse();
+        Check(await Throws(rig.Instagram.ResumeAsync()) is not null && rig.Instagram.Helper.Recovery.ReconnectExpected, "the start refused");
+        foreach (var moment in new[] { "after a start refusal", "after a refusal kept across runs" })
+        {
+            var send = Describe(await rig.SendPermissionAsync(), ServiceTags.Instagram);
+            var read = await Throws(rig.Instagram.GetMessagesAsync(rig.Chat));
+            Check(send == "sign_in" && Describe(rig.Health) == "WaitsOnSignIn:signed_out"
+                && read is BackendException { Failure: BackendFailure.AuthenticationRequired }, $"{moment}: send={send} read={read?.Message}");
+            await rig.RebuildAsync();
+            Check(rig.Instagram.HeldCode == "session_expired", "the refusal kept");
+        }
+        Console.WriteLine("PASS After a start Instagram refused, and after a refusal kept across runs, a send is refused until the person signs in, not held as reconnecting");
+    }
+
     private static async Task<Exception?> Throws(Task task)
     {
         try { await task.WaitAsync(Waits.Patience); return null; }
@@ -397,6 +461,12 @@ internal static class RestartCaseChecks
         protected abstract string RefusedCode { get; }
         protected abstract FakeHelper Helpers { get; }
         public virtual int BrowserRefreshes => 0;
+        // The service a send's answer names, and that answer for a conversation of this account; none for a service
+        // whose answers are its own (Google Messages).
+        public virtual ServiceTag? Service => null;
+        public virtual Task<SendPermission?> SendPermissionAsync() => Task.FromResult<SendPermission?>(null);
+        // A read of the same conversation.
+        public virtual Task ReadAsync() => Task.CompletedTask;
         public abstract Task BuildAsync();
         public abstract Task SaveAsync();
         protected abstract Task ConnectAsync();
@@ -547,6 +617,9 @@ internal static class RestartCaseChecks
         public override IHelperRestartTarget Target => Messenger.Helper;
         public override string Scope => ServiceTags.Messenger.Prefix;
         public override AccountHealth Health => Messenger.Health;
+        public override ServiceTag? Service => ServiceTags.Messenger;
+        public override async Task<SendPermission?> SendPermissionAsync() => await Messenger.GetSendPermissionAsync(Scope + "synthetic");
+        public override Task ReadAsync() => Messenger.GetMessagesAsync(Scope + "synthetic");
         public override string SignInMethod => "login";
         protected override string RefusedCode => "session_expired";
         protected override FakeHelper Helpers => helpers;
@@ -601,6 +674,10 @@ internal static class RestartCaseChecks
         public override IHelperRestartTarget Target => instagram.Helper;
         public override string Scope => ServiceTags.Instagram.Prefix;
         public override AccountHealth Health => instagram.Health;
+        public override ServiceTag? Service => ServiceTags.Instagram;
+        public override async Task<SendPermission?> SendPermissionAsync() => await instagram.GetSendPermissionAsync(Chat);
+        public override Task ReadAsync() => instagram.GetMessagesAsync(Chat);
+        public string Chat => new InstagramIdentity(Account).Chat("synthetic");
         public override string SignInMethod => "login";
         protected override string RefusedCode => "session_expired";
         protected override FakeHelper Helpers => helpers;
@@ -622,6 +699,18 @@ internal static class RestartCaseChecks
         }
 
         public override Task SaveAsync() => store.SaveSessionAsync(System.Text.Encoding.UTF8.GetBytes($"{{\"accountKey\":\"{Account}\",\"seqID\":1}}"));
+        public InstagramBackend Instagram => instagram;
+
+        // The next launch's backend over the same saved session and kept refusals.
+        public async Task RebuildAsync()
+        {
+            await instagram.GuardWrittenAsync();
+            await instagram.CloseAsync();
+            await instagram.DisposeAsync();
+            instagram = new InstagramBackend(protector, new Present(), store);
+            instagram.Helper.Launcher = helpers;
+            instagram.Helper.Recovery.Clock = clock;
+        }
         protected override async Task ConnectAsync() => Check(await Within(instagram.ResumeAsync(automatic: true)) == 0);
         protected override Task ShutDownAsync() => Within(instagram.CloseAsync());
         protected override Task SignOutAsync() => Within(instagram.SignOutAsync());
@@ -646,6 +735,11 @@ internal static class RestartCaseChecks
         public override IHelperRestartTarget Target => Voice.Accounts.RestartTarget(key);
         public override string Scope => GoogleVoiceModels.Qualify(key, "");
         public override AccountHealth Health => new GoogleVoiceBackend(Voice.Accounts, null!).Health(Scope);
+        public override ServiceTag? Service => ServiceTags.GoogleVoice;
+        public override async Task<SendPermission?> SendPermissionAsync() =>
+            await new GoogleVoiceBackend(Voice.Accounts, null!).GetSendPermissionAsync(GoogleVoiceModels.Qualify(key, "t.+15550199"));
+        public override Task ReadAsync() =>
+            new GoogleVoiceBackend(Voice.Accounts, null!).GetMessagesAsync(GoogleVoiceModels.Qualify(key, "t.+15550199"), null, CancellationToken.None);
         public override string SignInMethod => "login";
         protected override string RefusedCode => "auth_required";
         protected override FakeHelper Helpers => Voice.Helpers;

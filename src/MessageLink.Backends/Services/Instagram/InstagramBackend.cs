@@ -759,15 +759,11 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     // saved session, the same path the launch restore takes.
     private sealed class Recoverable(InstagramBackend backend) : IHelperRecoverable
     {
-        // A session Instagram refused, by the poll or on the realtime connection, is the user's to sign in again.
-        public string? NeedsUser()
-        {
-            string? state;
-            lock (backend.realtimeGate) state = backend.realtimeState;
-            return backend.refused ?? (InstagramConnectionFailure.NeedsUser(state) ? state : null);
-        }
-
-        public HelperRestartFacts RestartFacts() => backend.RestartFacts();
+        public HelperAccountFacts Facts() => backend.Facts();
+        // Stamped, so a conversation can tell what arrived before the stop from what came after.
+        public void Disconnected() => backend.realtime.Writer.TryWrite(new(RealtimeKind.Disconnected, ReceivedAt: DateTimeOffset.UtcNow));
+        // Once the start lock is let go, so a handler that reads the list is not held behind it.
+        public void Reconnected() => backend.ShownAfterResume(backend.ShownCount);
         public Task<string?> ProbeSessionAsync(HelperConnection? current) => backend.ProbeSessionAsync(current);
 
         // The one resume of every run: the launch restore, a restart, a recovery. Automatic, so a close somebody asked
@@ -825,20 +821,9 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
                 case HelperRecoveryNote.Failed { Run.Kind: HelperResumeKind.Restart } failed:
                     InstagramLog.Write($"instagram helper restart failed code={failed.Code}");
                     break;
-                // A resume that failed before its start closed anything (the helper file gone, an account check, a held
-                // refusal): the closed-off helper is closed rather than left refusing every call while Settings says
-                // reconnecting.
-                case HelperRecoveryNote.LetGo:
-                    backend.realtime.Writer.TryWrite(new(RealtimeKind.Disconnected));
-                    break;
-                // Once the start lock is let go, so a handler that reads the list is not held behind it.
-                case HelperRecoveryNote.Restarted { Code: null }:
-                    backend.ShownAfterResume(backend.ShownCount);
-                    break;
                 case { Kind: not HelperResumeKind.Recovery }:
                     break;
                 case HelperRecoveryNote.Stopped stopped:
-                    backend.realtime.Writer.TryWrite(new(RealtimeKind.Disconnected, ReceivedAt: DateTimeOffset.UtcNow));
                     // How it ended in fixed words only: the helper's standard error is runtime output that can quote
                     // anything.
                     InstagramLog.Write(InstagramLog.HelperStopped(stopped.Uptime, stopped.Reached, stopped.Helper.LastError, stopped.Declined));
@@ -960,9 +945,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     /// <summary>Whether a message can be sent to this conversation.</summary>
     public async Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default)
     {
-        if (identity is not { } known) return Reconnecting(out var pending) ? pending : new(false, $"Instagram is not connected. Sign in to Instagram in Settings.");
-        // A session Instagram refused is not reconnecting, whatever is still running: only signing in again helps.
-        if (!IsConnected) return refused is null && Reconnecting(out var resuming) ? resuming : new(false, $"Instagram is not connected. Sign in to Instagram in Settings.");
+        // Waited for while something will connect it, and refused while only the person can (the slot's availability).
+        if (identity is not { } known || !IsConnected) return Helper.Availability.Unsendable(Tag);
         var native = known.NativeChat(chatId);
         var chat = chats.FirstOrDefault(item => item.Id == native);
         // A message request or a spam thread is not somewhere to reply from: answering one accepts it, which is a
@@ -978,16 +962,6 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             });
         if (chat?.ReadOnly == true) return new(false, $"Instagram does not allow replies in this conversation.");
         return new(true, $"", MaxTextLength);
-    }
-
-    // A helper still starting, or a saved session about to reconnect, is worth waiting for rather than telling the user
-    // to act: its readiness refreshes the permission. Only while something will actually reconnect, though: a saved
-    // session alone would say "reconnecting" forever after the launch restore gave up or a helper died, and hold a
-    // message typed there until the user happened to press Reconnect.
-    private bool Reconnecting(out SendPermission permission)
-    {
-        permission = new(false, $"Instagram is reconnecting.", null, Pending: true);
-        return Helper.ReconnectComing;
     }
 
     // The helper's maxSendLength (send.go), which it holds a send, a reply, a first message and an edit to in UTF-8
@@ -1200,18 +1174,15 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     /// </summary>
     public static BackendException Refused(Sentence message) => new(BackendFailure.Unsupported, message);
 
-    // Asked before Instagram has connected. While a reconnect is coming (HelperSlot.ReconnectComing: a helper running,
-    // or the launch restore or a recovery on its way, and nobody has asked it to close) that is NotReady, a waiting
-    // failure: a conversation waits it out quietly and reads again on Connected, and a picture shows it is waiting and
-    // tries again. Only a session Instagram refused, whatever is still running, or nothing left to reconnect it, is the
-    // user's to act on. Refusing outright would make a conversation opened at launch say to sign in to Instagram, and
-    // its photos fail with Retry, moments before it connects by itself.
+    // Asked before Instagram has connected, and answered from the slot's availability. While something will connect it
+    // that is NotReady, a waiting failure: a conversation waits it out quietly and reads again on Connected, and a
+    // picture shows it is waiting and tries again. Refusing outright would make a conversation opened at launch say to
+    // sign in to Instagram, and its photos fail with Retry, moments before it connects by itself.
     private BackendException NotConnected(string kind = "other")
     {
-        if (RefusedWith() is not null || !Helper.ReconnectComing)
-            return new(BackendFailure.AuthenticationRequired, $"Instagram is not connected. Sign in to Instagram in Settings.");
-        if (waits.Answered(kind) is { } first) InstagramLog.Write(first);
-        return new(BackendFailure.NotReady, $"Instagram is reconnecting.");
+        var failure = Helper.Availability.NotConnected(Tag);
+        if (failure.Waits && waits.Answered(kind) is { } first) InstagramLog.Write(first);
+        return failure;
     }
     private readonly InstagramWaitTally waits = new();
     private void WaitEnded(string then)

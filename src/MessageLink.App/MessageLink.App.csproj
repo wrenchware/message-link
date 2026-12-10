@@ -49,7 +49,7 @@
     <ProjectReference Include="../MessageLink.Protocol/MessageLink.Protocol.csproj" />
     <ProjectReference Include="../MessageLink.Server/MessageLink.Server.csproj" />
     <ProjectReference Include="../MessageLink.Windows/MessageLink.Windows.csproj" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
 
   </ItemGroup>
   <ItemGroup>

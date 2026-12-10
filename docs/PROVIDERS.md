@@ -66,6 +66,10 @@ library, not a Google API.
   hundreds of contacts. What the three numbers mean is unknown upstream. Whether the phone honors bigger pages, or page
   numbers in the first field, is untested live; the server logs a `contacts returned= tries=` line when it tries. Google
   Voice's own contact read answered hundreds of people for the same Google account.
+- A contact the phone saves reaches the web slowly. On 0.1.527 the phone answered `saved`, a list read 29 s later
+  still gave the bare number, and the conversation's `event=chat state=changed` with the new name came 4 min 18 s after
+  the save. Reading again sooner shows nothing new, so the server shows the saved name itself for up to an hour
+  (`SavedContactNames`).
 - A typed number loses its display punctuation and nothing else. The app never guesses a country code or reinterprets
   an extension.
 - `UploadMedia` fills no `Dimensions`. A preview's media id changes at full size. Google shows each photo of a set as

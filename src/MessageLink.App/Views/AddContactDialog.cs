@@ -44,7 +44,7 @@ internal static class AddContactDialog
         return offers;
 
         // One number however it is written: its international form, or its digits when it has none.
-        static string Key(string number) => PhoneContacts.Canonical(number) ?? new string(number.Where(char.IsAsciiDigit).ToArray());
+        static string Key(string number) => PhoneNumbers.Canonical(number) ?? new string(number.Where(char.IsAsciiDigit).ToArray());
     }
 
     /// <summary>

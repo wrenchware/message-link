@@ -283,6 +283,7 @@ internal sealed partial class NetworkServer : IAsyncDisposable
         {
             Hermes = options.Hermes ?? host.HermesSetup,
             Reports = options.Reports ?? host.HermesSetup as MessageLink.Core.Services.IAgentReports,
+            ContactSaved = options.ContactSaved ?? host.SavedContactNames.Note,
         }, cancellationToken);
 
     /// <summary>The same, over services and a journal given directly (the harness serves fakes this way).</summary>
@@ -306,6 +307,7 @@ internal sealed partial class NetworkServer : IAsyncDisposable
             id => devices.List(null).FirstOrDefault(device => device.Id == id)?.Name, presence.Connected, presence.InFront,
             (id, urgent) => WakeForContactsAsync(pushSwitch, pushes, health, id, urgent, options.Log),
             () => services.Events?.AppendSignal(new AccountSignal(AccountSignals.PhoneContacts)), options.Time, options.Log).ConfigureAwait(false);
+        contacts.Saved = options.ContactSaved;
         var host = await StartAsync(admitted =>
         {
             var dispatcher = new ProtocolDispatcher(admitted.Channel, services with

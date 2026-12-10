@@ -92,11 +92,11 @@ internal sealed class ProtocolServer : IDisposable
 
     private ProtocolServer(ProtocolServices services, string version, EventLog eventLog, StatePublisher statePublisher, OperationJournal journal, UploadStore uploads,
         TypingHub typingHub, IServerIdentity identity, ServerScheduledSends scheduled, ServerUnsettledSends unsettled, ServerRepeats? repeats, ServerSavedPhotos savedPhotos, ConversationHistory history,
-        MessageLink.App.Services.Hermes.HermesBackend? hermes, BackendCaughtUp? caughtUp, TailnetOutbound? tailnet)
+        MessageLink.App.Services.Hermes.HermesBackend? hermes, BackendCaughtUp? caughtUp, TailnetOutbound? tailnet, SavedContactNames savedContactNames)
     {
         Services = services; Version = version; EventLog = eventLog; StatePublisher = statePublisher; Journal = journal; this.uploads = uploads; this.typingHub = typingHub;
         Identity = identity; Scheduled = scheduled; Unsettled = unsettled; Repeats = repeats; this.savedPhotos = savedPhotos; this.history = history; HermesSetup = hermes;
-        this.caughtUp = caughtUp; Tailnet = tailnet;
+        this.caughtUp = caughtUp; Tailnet = tailnet; SavedContactNames = savedContactNames;
     }
 
     public ProtocolServices Services { get; private set; }
@@ -118,6 +118,9 @@ internal sealed class ProtocolServer : IDisposable
     internal ServerUnsettledSends Unsettled { get; }
     /// <summary>Hermes's repeats; null where Hermes does not run.</summary>
     internal ServerRepeats? Repeats { get; }
+    /// <summary>Names the person's phone just saved, shown until the service shows its own: the network door's contacts
+    /// queue tells it each one.</summary>
+    internal SavedContactNames SavedContactNames { get; }
 
     /// <summary>
     /// Assembles a server from its parts: the journal, the whole history over the providers' feed, the incoming
@@ -131,7 +134,10 @@ internal sealed class ProtocolServer : IDisposable
     internal static ProtocolServer Compose(ServerCoreOptions core)
     {
         var log = core.Log;
-        var conversations = core.Conversations;
+        // A name just saved through the phone goes on the rows as they leave the providers, so every part of the server
+        // and every client reads the same row.
+        var savedNames = new SavedContactNames(core.Conversations.Chats, core.Clock ?? TimeProvider.System, log);
+        var conversations = core.Conversations with { Chats = savedNames };
         var shared = core.SharedState;
         // The server's state, appended to the log whenever it changes, and put in the log ahead of the connection event
         // that announced it. The publisher and the log refer to each other, so the hook is set through a local.
@@ -142,7 +148,7 @@ internal sealed class ProtocolServer : IDisposable
         // anything else reads them.
         var history = new ConversationHistory(core.WholeHistory, conversations.Chats, conversations.Sender, conversations.Peek, conversations.Windows,
             conversations.Actions, conversations.Mutations, log, conversations.Facts) { WalkDelay = core.HistoryWalkDelay ?? HistoryTimings.DefaultWalkDelay };
-        var source = history.Over(core.ProviderFeed);
+        var source = history.Over(savedNames.Over(core.ProviderFeed));
         // The incoming unarchive runs in the log's source, so it sees every provider event once however many clients
         // read the log. The merges are a row of the shared state, read under the profile the store files the rows under
         // once the identity below is attached to it; before that nothing can be told of the merges, and the unarchive
@@ -206,7 +212,7 @@ internal sealed class ProtocolServer : IDisposable
             Imports = new ServerStateImport(shared, uploads, () => Task.Run(() => statePublisher.Refresh()), log),
         };
         server = new ProtocolServer(services, core.Version, eventLog, statePublisher, journal, uploads, typingHub, identity, scheduled, unsettled, repeats, savedPhotos, history, core.Hermes,
-            core.CaughtUp, core.Tailnet);
+            core.CaughtUp, core.Tailnet, savedNames);
         step.Took("host.rest");
         // Loaded and started off this thread: a message found sending is carried as interrupted, one whose window
         // passed while the server was down is held, and the rest wait for their time. A start that fails is tried again

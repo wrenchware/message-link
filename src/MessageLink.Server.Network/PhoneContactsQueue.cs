@@ -71,6 +71,10 @@ internal sealed class PhoneContactsQueue
     /// it.</summary>
     internal TimeSpan SearchWait { get; set; } = TimeSpan.FromSeconds(20);
 
+    /// <summary>Told the number and name of each contact a phone saved, new or a number added to one
+    /// (<see cref="SavedContactNames"/>).</summary>
+    internal Action<string, string>? Saved { get; set; }
+
     /// <summary>The most requests one take hands a phone; it takes again until none is left.</summary>
     internal const int TakeBatch = 20;
 
@@ -322,6 +326,7 @@ internal sealed class PhoneContactsQueue
     public async Task DoneAsync(string deviceId, PhoneContactDoneParams done)
     {
         string kind;
+        (string Phone, string Name)? saved = null;
         lock (gate)
         {
             if (!phones.TryGetValue(deviceId, out var phone)) return;
@@ -337,11 +342,21 @@ internal sealed class PhoneContactsQueue
             kept.Name = done.Name is { } name ? name[..Math.Min(name.Length, PhoneContactLimits.Name)] : null;
             kept.Done = time.GetUtcNow();
             kind = kept.Request.Kind;
+            // The name the phone saved it under (the contact a number went into), or the one asked for when it gives none.
+            if (done.Outcome == PhoneContactStates.Saved && kind is PhoneContactKinds.New or PhoneContactKinds.AddNumber && kept.Request.Phone is { } number
+                && (kept.Name ?? Asked(kept.Request)) is { Length: > 0 } named)
+                saved = (number, named);
         }
         log($"phone contacts done kind={kind} outcome={done.Outcome}");
+        if (saved is { } contact) Saved?.Invoke(contact.Phone, contact.Name);
         await SaveAsync().ConfigureAwait(false);
         announce();
     }
+
+    // The name a new contact was asked to be saved under: given and family name, or the company alone.
+    private static string? Asked(PhoneContactRequest request) =>
+        string.Join(' ', new[] { request.GivenName, request.FamilyName }.Where(part => !string.IsNullOrWhiteSpace(part)).Select(part => part!.Trim())) is { Length: > 0 } person
+            ? person : request.Company?.Trim();
 
     /// <summary>A device removed: it stops saving contacts, what it took and left unanswered is unknown, and the rest
     /// goes to the next phone with the setting on.</summary>

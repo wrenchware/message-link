@@ -284,6 +284,7 @@ internal static class SuiteCatalogue
         Of(PushCryptoChecks.Run, 0.1),
         Of(PushChecks.RunAsync, 3.8),
         Of(PhoneContactsChecks.RunAsync, 0.9),
+        Of(SavedContactNamesChecks.RunAsync, 0.5),
         Of(ServerLimitsChecks.RunAsync, 0.3),
         Of(CommunityApplicationsChecks.RunAsync, 0.1),
         Of(InstagramGuardChecks.RunAsync, 3.2),

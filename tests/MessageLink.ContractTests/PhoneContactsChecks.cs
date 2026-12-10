@@ -66,8 +66,8 @@ internal static class PhoneContactsChecks
             "a photo past the limit");
         Check(PhoneContactRules.Submittable(new PhoneContactRequest("a6", PhoneContactKinds.Photo, Phone: Number, Photo: Convert.ToBase64String(new byte[PhoneContactLimits.PhotoBytes])), out _),
             "a photo at the limit");
-        Check(MessageLink.App.Services.PhoneContacts.Canonical("(312) 555-0199") == "+13125550199" && MessageLink.App.Services.PhoneContacts.Canonical("+44 20 7946 0000") == "+442079460000"
-            && MessageLink.App.Services.PhoneContacts.Canonical("5550199") is null, "a number in its international form");
+        Check(MessageLink.Core.Messaging.PhoneNumbers.Canonical("(312) 555-0199") == "+13125550199" && MessageLink.Core.Messaging.PhoneNumbers.Canonical("+44 20 7946 0000") == "+442079460000"
+            && MessageLink.Core.Messaging.PhoneNumbers.Canonical("5550199") is null, "a number in its international form");
         Console.WriteLine("PASS Add to contacts through the phone: a request needs an id, a kind a PC may submit, a name (or a company), a number of a known type and a photo only on a photo request, each within its limit");
     }
 
@@ -76,8 +76,10 @@ internal static class PhoneContactsChecks
         var google = new ServerPageChecks.GoogleStandIn();
         var world = new SampleWorld();
         using var events = new EventLog(new SampleProvider(world));
+        var saved = new List<(string Phone, string Name)>();
         await using var server = new NetworkRig.Server(extend: services => services with { Events = events, Admin = new ServerPageChecks.Admin() },
-            configure: options => options with { PushFolder = Path.Combine(Path.GetTempPath(), "messages-contacts-push-" + Guid.NewGuid().ToString("N")), PushHandler = google });
+            configure: options => options with { PushFolder = Path.Combine(Path.GetTempPath(), "messages-contacts-push-" + Guid.NewGuid().ToString("N")), PushHandler = google,
+                ContactSaved = (phone, name) => { lock (saved) saved.Add((phone, name)); } });
         await server.StartAsync();
         var lines = new StateImportChecks.Lines();
         var roots = new List<string>();
@@ -158,6 +160,7 @@ internal static class PhoneContactsChecks
             Check((await Within(phone.CallAsync<PhoneContactTake>(ProtocolMethods.PhoneContactsTake))).Requests is [{ Id: "r1" }], "a take with no answer was not offered again");
             Check(await Throws<Exception>(() => Within(phone.CallAsync<PhoneContactDoneParams, Done>(ProtocolMethods.PhoneContactsDone, new("r1", PhoneContactStates.Waiting)))), "waiting as an answer");
             await Within(phone.CallAsync<PhoneContactDoneParams, Done>(ProtocolMethods.PhoneContactsDone, new("r1", PhoneContactStates.Saved, "Ann Lee")));
+            lock (saved) Check(saved.SequenceEqual([(Number, "Ann Lee")]), "the server was not told the saved contact");
             // An answer again (the phone's ack lost, its ledger answering a second offer) changes nothing.
             await Within(phone.CallAsync<PhoneContactDoneParams, Done>(ProtocolMethods.PhoneContactsDone, new("r1", PhoneContactStates.Already, "Someone")));
             var results = await Within(pc.CallAsync<PhoneContactResultsParams, PhoneContactResults>(ProtocolMethods.PhoneContactsResults, new(["r1", "never"])));

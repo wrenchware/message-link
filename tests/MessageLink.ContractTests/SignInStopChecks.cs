@@ -114,9 +114,11 @@ internal static class SignInStopChecks
             var feed = messenger.RunAsync((change, _) => { heard.Enqueue(change); return Task.CompletedTask; }, stop.Token);
             int Stops() => heard.Count(change => change.Kind == RealtimeKind.AuthenticationRequired);
             await RecoverAsync();
-            // No network is no stop: the account is getting back, as its health says.
-            Check(messenger.Health == AccountHealth.Reconnecting, "a failed login read as a stop: " + messenger.Health);
-            // Until a launch's restore runs out of tries with no network all along: nothing tries again, and it says it gave up.
+            // No network is no sign-in stop. The one recovery a stop gets has failed and nothing else is coming, so the
+            // account says it gave up, with no sign-in reason.
+            Check(messenger.Health == AccountHealth.GaveUp, "a failed login read as a stop: " + messenger.Health);
+            Check(Stops() == 0, "a failed login raised a sign-in stop");
+            // A launch's restore that runs out of tries with no network all along ends the same way.
             var restoring = messenger.RestoreAsync(() => false);
             // Its pauses, 3 s and then 6 s, on the check's clock.
             while (!restoring.IsCompleted) { if (clock.Pending > 0) clock.Advance(TimeSpan.FromSeconds(6)); await Task.Delay(1); }

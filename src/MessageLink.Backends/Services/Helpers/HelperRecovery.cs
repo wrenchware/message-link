@@ -266,6 +266,8 @@ internal sealed class HelperRecovery
     private readonly object expectation = new();
     private long expectedBy;
     private bool expected;
+    // The launch's own holder (ExpectLaunch), until EndLaunch: the restore's run takes over from it as a newer holder.
+    private long? launch;
 
     private sealed record ReadyAt(HelperConnection Helper, DateTimeOffset At);
 
@@ -296,9 +298,7 @@ internal sealed class HelperRecovery
     public bool ReconnectExpected { get { lock (expectation) return expected; } }
 
     /// <summary>A reconnect on its way that only its holder ends (<see cref="Unexpect"/>), or a newer one takes over:
-    /// a run's, a saved session the launch's restore will reconnect (expected from the start, so an account read before
-    /// the restore begins says reconnecting), or a service's own recovery beside its runs (Google Voice's browser
-    /// renewal).</summary>
+    /// a run's, or a service's own recovery beside its runs (Google Voice's browser renewal).</summary>
     public long Expect()
     {
         lock (expectation)
@@ -306,6 +306,29 @@ internal sealed class HelperRecovery
             expected = true;
             return ++expectedBy;
         }
+    }
+
+    /// <summary>A saved session the launch's restore will reconnect: expected from the start, so an account read before
+    /// the restore begins says reconnecting. The restore's run takes it over (<see cref="RestoreAsync"/>); a restore that
+    /// has ended or will not run ends it (<see cref="EndLaunch"/>).</summary>
+    public void ExpectLaunch()
+    {
+        lock (expectation) launch = Expect();
+    }
+
+    /// <summary>The launch's restore has ended or will not run (the server's ledger skipped it): the reconnect
+    /// <see cref="ExpectLaunch"/> promised is over, and an account nothing else reconnects says it stopped
+    /// (<see cref="HelperRecoveryNote.Abandoned"/>). Nothing changes once a newer holder has taken over, or a second
+    /// time.</summary>
+    public void EndLaunch()
+    {
+        long? held;
+        lock (expectation)
+        {
+            held = launch;
+            launch = null;
+        }
+        if (held is { } holder) Unexpect(holder);
     }
 
     /// <summary>The reconnect <paramref name="holder"/> expected is over, connected or not. Nothing changes once a newer

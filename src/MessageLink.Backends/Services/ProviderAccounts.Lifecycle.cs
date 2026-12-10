@@ -52,6 +52,35 @@ internal sealed partial class ProviderAccounts
         return LoadAsync(stop);
     }
 
+    // Whether the start's restore has ended or will not run (EndLaunch). Under its own lock, so an account made as it ends
+    // is either in the set EndLaunch reads or ends its own launch where it is made (LaunchSettled).
+    private readonly object launchSync = new();
+    private bool launchOver;
+
+    /// <summary>
+    /// The start's restore has ended or will not run (the server's AccountRestores): no saved Messenger or Instagram
+    /// session waits on it to reconnect, so each account's launch expectation ends (HelperRecovery.EndLaunch), and one
+    /// nothing else reconnects says it stopped. An account loaded or added afterwards ends its own as it is made.
+    /// </summary>
+    internal void EndLaunch()
+    {
+        lock (launchSync) launchOver = true;
+        foreach (var account in Live) EndLaunch(account);
+    }
+
+    // Accounts just made, once they are in the set: their launch is over already when the restore's is.
+    private void LaunchSettled(IEnumerable<Account> made)
+    {
+        lock (launchSync) if (!launchOver) return;
+        foreach (var account in made) EndLaunch(account);
+    }
+
+    private static void EndLaunch(Account account)
+    {
+        account.Messenger?.Helper.Recovery.EndLaunch();
+        account.Instagram?.Helper.Recovery.EndLaunch();
+    }
+
     /// <summary>
     /// Every live account's events, the first account of each service and each added one alike, beside
     /// <paramref name="original"/> (Google Voice's and Hermes'). Each account's feed runs as

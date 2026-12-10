@@ -76,8 +76,9 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         // but a new sign-in.
         LoadGuard();
         // The launch restore will reconnect a saved session: expected from the start, so a conversation opened at launch
-        // says "reconnecting" from the first moment rather than "not connected" and then "reconnecting".
-        if (store.HasSession && refused is null) Helper.Recovery.Expect();
+        // says "reconnecting" from the first moment rather than "not connected" and then "reconnecting". The server ends
+        // it once its restore has ended or will not run (ProviderAccounts.EndLaunch).
+        if (store.HasSession && refused is null) Helper.Recovery.ExpectLaunch();
     }
 
     /// <summary>Whether Instagram is signed in, for the startup decisions made before a backend is built.</summary>

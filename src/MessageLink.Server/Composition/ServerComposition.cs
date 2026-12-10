@@ -337,7 +337,7 @@ internal sealed class ComposedServer(ServerLayout layout, ServiceProvider servic
         if (decision.Wait > TimeSpan.Zero)
         {
             log($"server restore held reason=paced wait_s={(long)Math.Ceiling(decision.Wait.TotalSeconds)} unclean={decision.Unclean} recent={decision.Recent}");
-            Pass();
+            Pass(held: true);
             try { await Task.Delay(decision.Wait, stop).ConfigureAwait(false); }
             catch (OperationCanceledException)
             {
@@ -358,10 +358,11 @@ internal sealed class ComposedServer(ServerLayout layout, ServiceProvider servic
     }
 
     // No restore now (skipped, or held for the ledger's wait): a client waiting on it is answered skipped, and every feed
-    // but Google's own goes. The restore lets Google's go after a wait.
-    private void Pass()
+    // but Google's own goes. The restore lets Google's go after a wait. Skipped, nothing will reconnect a saved account,
+    // which then says it stopped; held, it still says reconnecting, since the restore follows.
+    private void Pass(bool held = false)
     {
-        EndRestores();
+        EndRestores(held);
         feed.OpenPassive();
     }
 
@@ -376,11 +377,15 @@ internal sealed class ComposedServer(ServerLayout layout, ServiceProvider servic
         [RestoreOnce.Messenger, RestoreOnce.Instagram, .. platform.Feeds.Google ? new[] { RestoreOnce.Google } : [], .. platform.Feeds.Voice ? new[] { VoiceProvider } : []];
 
     /// <summary>The server's restore will not run, or has ended: a client waiting on it is answered skipped rather than
-    /// left waiting, and no account's feed waits on a step of it.</summary>
-    public void EndRestores()
+    /// left waiting, no account's feed waits on a step of it, and a saved account it would have reconnected says it
+    /// stopped.</summary>
+    public void EndRestores() => EndRestores(held: false);
+
+    // Held for the ledger's wait, the restore still runs, so the accounts it reconnects still expect it.
+    private void EndRestores(bool held)
     {
         platform.Restores.End();
-        accounts.End();
+        accounts.End(held);
     }
 
     /// <summary>

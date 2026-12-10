@@ -98,9 +98,14 @@ internal sealed class AccountRestores(ProviderAccounts accounts, RestoreOnce res
         lock (ended) return ended.Contains(Slot(account));
     }
 
-    /// <summary>The start's restore is over, however it ended, or will not run (held or skipped): no account waits on a
-    /// step of it any longer.</summary>
-    public void End() => over = true;
+    /// <summary>The start's restore is over, however it ended, or will not run now (held or skipped): no account waits on
+    /// a step of it any longer. Unless it is only <paramref name="held"/> for the ledger's wait, after which it runs, no
+    /// saved Messenger or Instagram session waits on it to reconnect either (ProviderAccounts.EndLaunch).</summary>
+    public void End(bool held = false)
+    {
+        over = true;
+        if (!held) accounts.EndLaunch();
+    }
 
     /// <summary>One step of the restore, logged by <paramref name="provider"/>: nothing is started once the stop has
     /// begun, and a failure is logged by its type alone.</summary>

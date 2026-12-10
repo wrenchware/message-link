@@ -32,6 +32,7 @@ internal static class ServerCompositionChecks
         await StopWhileLockedAsync();
         await SavedAccountAsync();
         await PacedAsync();
+        await SkippedRestoreAsync();
         await SignInPortsAsync();
     }
 
@@ -132,13 +133,77 @@ internal static class ServerCompositionChecks
         Console.WriteLine("PASS On both servers the start's restore is paced by its ledger: refused, unsaved, unwritten or held, it starts no step, answers a client skipped and lets every feed but Google's go; a stop ends the wait; only a restore that logs a Meta account in is counted");
     }
 
+    // #156: a saved Messenger or Instagram account says Reconnecting from the start, since the start's restore will log
+    // it in. When the ledger says the restore will not run (it can't be read, its decision or its count can't be
+    // written), nothing will, so each says it stopped, with Restart offered, as when its tries run out. A restore held
+    // for the ledger's wait still says Reconnecting until it runs.
+    private static async Task SkippedRestoreAsync()
+    {
+        var now = new RestoreLedger.Decision(TimeSpan.Zero, 0, 0);
+        var sessions = new[] { MessengerBackend.SessionPath, ProviderAccountSlot.Legacy.PathFor("Instagram", "active.protected") };
+        var before = sessions.Select(path => File.Exists(path) ? File.ReadAllBytes(path) : null).ToArray();
+        // Only that each is saved matters here: the restore never runs, so nothing reads them.
+        void Save()
+        {
+            foreach (var path in sessions)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllBytes(path, [1]);
+            }
+        }
+        (MessengerBackend, InstagramBackend) Meta(ComposedServer composed) =>
+            (composed.Services.GetRequiredService<MessengerBackend>(), composed.Services.GetRequiredService<InstagramBackend>());
+        try
+        {
+            foreach (var (ledger, way) in new (Func<PacedLedger> Ledger, string Way)[]
+            {
+                (() => new PacedLedger(now) { Fails = true }, "unreadable"),
+                (() => new PacedLedger(now with { Saved = false }), "decision not saved"),
+                (() => new PacedLedger(now) { Records = false }, "count not written"),
+            })
+                await EachComposedAsync(async (name, composed, lines) =>
+                {
+                    var (messenger, instagram) = Meta(composed);
+                    Check(messenger.Health == AccountHealth.Reconnecting && instagram.Health == AccountHealth.Reconnecting,
+                        $"{name}, {way}: before the restore Messenger {messenger.Health}, Instagram {instagram.Health}");
+                    await Within(composed.PacedRestoreAsync(ledger(), "clean", CancellationToken.None));
+                    lock (lines) Check(lines.Any(line => line.StartsWith("server restore skipped ", StringComparison.Ordinal)), name + ": " + string.Join("|", lines));
+                    Check(messenger.Health == AccountHealth.GaveUp && instagram.Health == AccountHealth.GaveUp,
+                        $"{name}, {way}: a skipped restore left Messenger {messenger.Health}, Instagram {instagram.Health}");
+                    Check(messenger.Helper.RestartRefusal() is null && instagram.Helper.RestartRefusal() is null,
+                        $"{name}, {way}: Restart refused: Messenger {messenger.Helper.RestartRefusal()}, Instagram {instagram.Helper.RestartRefusal()}");
+                }, Save);
+
+            await EachComposedAsync(async (name, composed, lines) =>
+            {
+                var (messenger, instagram) = Meta(composed);
+                using var stop = new CancellationTokenSource();
+                var restoring = composed.PacedRestoreAsync(new PacedLedger(new(TimeSpan.FromHours(1), 2, 1)), "unclean", stop.Token);
+                await Until(() => Passive(composed), name + "'s feed going while the restore is held");
+                Check(!restoring.IsCompleted && messenger.Health == AccountHealth.Reconnecting && instagram.Health == AccountHealth.Reconnecting,
+                    $"{name}: while held Messenger {messenger.Health}, Instagram {instagram.Health}");
+                stop.Cancel();
+                await Within(restoring);
+            }, Save);
+        }
+        finally
+        {
+            for (var index = 0; index < sessions.Length; index++)
+                if (before[index] is { } kept) File.WriteAllBytes(sessions[index], kept);
+                else if (File.Exists(sessions[index])) File.Delete(sessions[index]);
+        }
+        Console.WriteLine("PASS On both servers a start whose restore will not run leaves a saved Messenger and Instagram account stopped with Restart offered, and one held for the ledger's wait says Reconnecting");
+    }
+
     private static bool Stepped(string line) => line.StartsWith("server restore provider=", StringComparison.Ordinal);
 
     // A fresh pair of composed servers for each case: a restore ends its slots and opens its feed for good.
-    private static async Task EachComposedAsync(Func<string, ComposedServer, List<string>, Task> each)
+    // <paramref name="before"/> runs before they are composed.
+    private static async Task EachComposedAsync(Func<string, ComposedServer, List<string>, Task> each, Action? before = null)
     {
         using var scratch = new Scratch();
         var lines = new List<string>();
+        before?.Invoke();
         var (windows, linux) = scratch.Compose(lines);
         try
         {

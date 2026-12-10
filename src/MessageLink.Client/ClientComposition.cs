@@ -50,8 +50,8 @@ internal abstract record ClientRows
 /// itself.</param>
 /// <param name="CarryFrom">A <c>state.db</c> whose sends of unknown outcome a new replica copies once, read-only; none
 /// for mlink.</param>
-/// <param name="ChatPreferences">The folder of the chat-preference files the rows fall back on (or, with no replica,
-/// are).</param>
+/// <param name="ChatPreferences">The folder of the chat-preference files: with a replica, moved into its rows once and
+/// removed (<see cref="PreferenceFiles"/>); with none, the preferences themselves.</param>
 /// <param name="ContactNames">The folder of the contact-name files, likewise.</param>
 /// <param name="Identity">The last identity the host heard, which it remembers for its next start: where the host's
 /// identity keeps it.</param>

@@ -196,7 +196,7 @@ internal static class CompositionFixtureChecks
             // Read: the remembered identity before any state, and the carried send in the replica.
             Check((await provider.GetRequiredService<IServerIdentity>().ReadAsync()).LocalKey == LocalKey, "the remembered identity was not read");
             Check(await provider.GetRequiredService<IPrivateStateStore>().ReadAsync(carried) is not null, "the root's unsettled send was not carried into the replica");
-            // Written: with no server heard yet the preferences and names are this PC's files, and the identity the
+            // Written: the preferences and names are rows in the replica, never files, and the identity the
             // server states is remembered.
             await provider.GetRequiredService<ILocalChatPreferences>().SetAsync(Profile, "messenger:paths", ChatSetting.Pinned, true);
             await provider.GetRequiredService<ILocalContactNames>().SetAsync(Profile, "messenger:paths", "Paths");
@@ -221,7 +221,7 @@ internal static class CompositionFixtureChecks
         lines.Add("window carried from state.db");
         lines.Add("window read LastKnownHost-v1/identity.protected");
         FixtureFiles.Same("paths-window.txt", lines);
-        Console.WriteLine("PASS The window's client of a server opens the recorded files: its replica in Replica/local or under a pinned server's id, carried from the root's state.db, the preference and name files, and the identity it remembers");
+        Console.WriteLine("PASS The window's client of a server opens the recorded files: its replica in Replica/local or under a pinned server's id, carried from the root's state.db, and the identity it remembers; the preferences and names are rows, never files");
     }
 
     // ---- Each part disposed once ----

@@ -133,12 +133,10 @@ order.
 - **Server standing** (`ServerStanding` in the Windows app) is this PC's relationship with its Message Link Server:
   which server it uses or runs, whether it can reach it and by which route, the state of Tailscale, and what the
   Server screen offers as a result. The window only displays it.
-- **Server view** (`ServerView` in Client) is what the replica knows about its server: the protocol version, whether
-  the current connection has finished its first sync, and whether the server keeps shared state at all. It comes from
-  memory, or from the replica's file once the last version heard has been read there. Whether the server keeps a
-  particular row is read from the server view. Each store applies its own rule to it. The preference rows use the
-  last version heard until the connection's first sync finishes, and the shared private-reading choice waits for that
-  sync.
+- **Server view** (`ServerView` in Client) is what the replica knows about its server: the protocol version and
+  whether the current connection has finished its first sync. It comes from memory, or from the replica's file once
+  the last version heard has been read there. Whether the server keeps a particular row is read from the server view,
+  and the shared private-reading choice waits for the first sync.
 - **Setup progress** (`SetupProgress` in Server.Network) is how far setting up a server has come. The server page's
   walkthrough, the checklist on its front page and its Server card all read it. It says which steps apply, which are
   done, what is left, and where Continue setup returns to. Tailscale's walkthrough step is done once the server is

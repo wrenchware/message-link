@@ -14,16 +14,11 @@ namespace MessageLink.Client;
 /// <para><b>Where the choice is read from</b>, decided at each moment from what the replica knows of its server
 /// (<see cref="ReplicatedStateStore.ServerKnownAsync"/>: settling or no version is unknown):</para>
 /// <list type="bullet">
-/// <item><b>Rows</b> (the server keeps shared state, <see cref="ServerView.KeepsState"/>, and a connection has settled
-/// during this run): a service is private unless its row (<see cref="SharedCategories.PrivateReadingKey"/>) says it is
-/// not. <b>No row means private</b>, the same as an unreadable one. A change made in Settings writes that service's
-/// row, and another device's change arrives as a row. Every choice made this way is also kept in this app's saved
-/// choice (<c>app-preferences.json</c>), so a rollback or a server that keeps no shared state finds the last shared
-/// answer there and not a stale one.</item>
-/// <item><b>Files</b> (the server keeps no shared state): this device's own saved choice, and a change made here is
-/// saved there. A service is private if the saved choice or its last shared row says so; a change made here is also
-/// written to the row (held for a server that keeps it), so the person's own "not private" is not undone by a row from
-/// before.</item>
+/// <item><b>Rows</b> (a connection has settled during this run): a service is private unless its row
+/// (<see cref="SharedCategories.PrivateReadingKey"/>) says it is not. <b>No row means private</b>, the same as an
+/// unreadable one. A change made in Settings writes that service's row, and another device's change arrives as a row.
+/// Every choice made this way is also kept in this app's saved choice (<c>app-preferences.json</c>), so a rollback
+/// finds the last shared answer there and not a stale one.</item>
 /// <item><b>Unknown</b>: every service private. That is the state until a connection has settled <i>during this run</i>
 /// (whatever the replica holds is last run's, and another device may have turned private reading on since), while a
 /// connection is up and not settled, and with no profile to file the rows under. A read receipt cannot be taken
@@ -44,12 +39,12 @@ namespace MessageLink.Client;
 /// <para>Whether the server has moved on is checked under one lock with the application of the choice
 /// (<c>knowledge</c>), so a connection that begins while a refresh is under way cannot be overwritten with the last
 /// connection's rows.</para>
-/// <para>Logs carry fixed words and counts: <c>private-reading source=rows|files|unknown</c>, and
+/// <para>Logs carry fixed words and counts: <c>private-reading source=rows|unknown</c>, and
 /// <c>private-reading service= on|off source=</c> for each change.</para>
 /// </remarks>
 internal sealed class SharedPrivateReading : IDisposable
 {
-    private enum Source { Unknown, Rows, Files }
+    private enum Source { Unknown, Rows }
 
     // What the person chose for a service and has not been given to the replica yet: the value, and for "not private"
     // the rev of the server's row it was chosen against. The rev and the epoch of the space it was read in are one
@@ -62,7 +57,6 @@ internal sealed class SharedPrivateReading : IDisposable
     private readonly ReplicatedStateStore replica;
     private readonly PrivateReading reading;
     private readonly IAccessTokenStore tokens;
-    private readonly Func<IReadOnlyList<ReadService>> local;
     private readonly Action<IReadOnlyList<ReadService>> saveLocal;
     private readonly Action<string>? log;
     // Refreshes and this device's writes, one at a time.
@@ -93,15 +87,13 @@ internal sealed class SharedPrivateReading : IDisposable
     private Dictionary<string, ReadService>? ownMap;
     private string? mirrored;
 
-    /// <param name="local">The saved choice of this app (<c>app-preferences.json</c>), read when the server keeps no
-    /// such rows.</param>
-    /// <param name="saveLocal">Where a change made while the server keeps no such rows is saved, and where every shared
-    /// answer is kept as well.</param>
-    public SharedPrivateReading(ReplicatedStateStore replica, PrivateReading reading, IAccessTokenStore tokens, Func<IReadOnlyList<ReadService>> local,
-        Action<IReadOnlyList<ReadService>> saveLocal, Action<string>? log = null)
+    /// <param name="saveLocal">This app's saved choice (<c>app-preferences.json</c>), where every shared answer is kept
+    /// as well.</param>
+    public SharedPrivateReading(ReplicatedStateStore replica, PrivateReading reading, IAccessTokenStore tokens, Action<IReadOnlyList<ReadService>> saveLocal,
+        Action<string>? log = null)
     {
         Writer = (key, bytes, ifRev, ifEpoch) => ifRev is { } rev ? replica.WriteIfAsync(key, bytes, rev, ifEpoch) : replica.WriteAsync(key, bytes);
-        this.replica = replica; this.reading = reading; this.tokens = tokens; this.local = local; this.saveLocal = saveLocal; this.log = log;
+        this.replica = replica; this.reading = reading; this.tokens = tokens; this.saveLocal = saveLocal; this.log = log;
         // Private before anything else is decided; the gate and the settings read this object from now on.
         reading.Apply(PrivateReading.All, "unknown");
         reading.Follow(Save);
@@ -124,9 +116,11 @@ internal sealed class SharedPrivateReading : IDisposable
     /// cause one).</summary>
     internal int Refreshes => Volatile.Read(ref refreshes);
 
-    /// <summary>Where the choice is read from now:<c>rows</c>, <c>files</c> or <c>unknown</c> (every service private).
-    /// For the offline checks.</summary>
-    public string SourceWord => source switch { Source.Rows => "rows", Source.Files => "files", _ => "unknown" };
+    /// <summary>Where the choice is read from now: <c>rows</c> or <c>unknown</c> (every service private). For the
+    /// offline checks.</summary>
+    public string SourceWord => Word(source);
+
+    private static string Word(Source source) => source == Source.Rows ? "rows" : "unknown";
 
     // A connection began (not settled: private at once, here, before anything is read) or settled (read again).
     private void OnKnowledge(object? sender, EventArgs e)
@@ -161,7 +155,6 @@ internal sealed class SharedPrivateReading : IDisposable
     private void Taken(string key, bool? value, long rev, string? epoch)
     {
         if (value == false || disposed) return;
-        string word;
         lock (sync)
         {
             if (ownMap is not { } map || !map.TryGetValue(key, out var service)) return;
@@ -186,16 +179,8 @@ internal sealed class SharedPrivateReading : IDisposable
             rows[service] = new(value, rev, epoch);
             var on = EffectiveLocked();
             shown = [.. on];
-            word = source == Source.Rows ? "rows" : "files";
-            reading.Apply(on, word);
+            reading.Apply(on, "rows");
         }
-    }
-
-    /// <summary>The saved choice of this app changed (a backup restore): it is what runs while the server keeps no such
-    /// rows.</summary>
-    public void LocalChanged()
-    {
-        if (source == Source.Files) _ = RefreshAsync();
     }
 
     // Under the lock. Every service private, now.
@@ -241,58 +226,25 @@ internal sealed class SharedPrivateReading : IDisposable
         lock (sync) seen = knowledge;
         var view = await replica.ServerKnownAsync().ConfigureAwait(false);
         var profile = await NotificationIdentity.ProfileAsync(tokens).ConfigureAwait(false);
-        var keeps = ServerView.KeepsState(view.Version);
-        if (view.Settling || view.Version <= 0 || keeps && profile is null)
+        if (view.Settling || view.Version <= 0 || profile is null)
         {
             lock (sync) { if (seen == knowledge) UnknownLocked(); }
             Log(Source.Unknown);
             return;
         }
         var states = new Dictionary<ReadService, RowState>();
-        if (profile is not null)
-        {
-            foreach (var service in PrivateReading.All) states[service] = await ReadRowAsync(profile, service).ConfigureAwait(false);
-            var keys = PrivateReading.All.ToDictionary(service => SharedCategories.PrivateReadingKey(profile, PrivateReading.Word(service)));
-            lock (sync) { ownKeys = [.. keys.Keys]; ownMap = keys; }
-            // What the server said of a row this device has a write pending for, kept by the replica: this device's own
-            // words stand in the row it reads, at an older rev, and a connection that ended (or a restart) since the
-            // server's newer private row arrived has forgotten it otherwise.
-            var passed = await replica.PrivateReading.PassedOverPrivateAsync([.. keys.Keys]).ConfigureAwait(false);
-            lock (sync)
-                foreach (var (key, service) in keys)
-                    if (passed.TryGetValue(key, out var newest) && newest > states[service].Rev) newer[service] = Math.Max(newer.GetValueOrDefault(service), newest);
-            replica.PrivateReading.Follow(keys.Keys, Taken);
-        }
+        foreach (var service in PrivateReading.All) states[service] = await ReadRowAsync(profile, service).ConfigureAwait(false);
+        var keys = PrivateReading.All.ToDictionary(service => SharedCategories.PrivateReadingKey(profile, PrivateReading.Word(service)));
+        lock (sync) { ownKeys = [.. keys.Keys]; ownMap = keys; }
+        // What the server said of a row this device has a write pending for, kept by the replica: this device's own
+        // words stand in the row it reads, at an older rev, and a connection that ended (or a restart) since the
+        // server's newer private row arrived has forgotten it otherwise.
+        var passed = await replica.PrivateReading.PassedOverPrivateAsync([.. keys.Keys]).ConfigureAwait(false);
+        lock (sync)
+            foreach (var (key, service) in keys)
+                if (passed.TryGetValue(key, out var newest) && newest > states[service].Rev) newer[service] = Math.Max(newer.GetValueOrDefault(service), newest);
+        replica.PrivateReading.Follow(keys.Keys, Taken);
         if (AfterRead is { } between) await between().ConfigureAwait(false);
-        if (!keeps)
-        {
-            // A device that has shared the choice with a server cannot know it here: another device may have turned
-            // private on while it was away, and what it saved or last read is no longer that. Every service private,
-            // saved so, until it is on a server that keeps shared state again; the person turns a service off again in
-            // Settings, which is saved here (and written to its row, held for such a server) and kept. A device that
-            // never shared keeps its own saved choice.
-            if (ServerView.KeepsState(await replica.PeakProtocolAsync().ConfigureAwait(false)))
-            {
-                saveLocal([.. PrivateReading.All]);
-                lock (sync) mirrored = null;
-                await replica.ForgetPeakAsync().ConfigureAwait(false);
-                log?.Invoke("private-reading shared before reset=all_private");
-            }
-            // A server that keeps no such rows: this device's own saved choice. A service a shared row said was private
-            // (the last answer of a server that did keep them) stays private here too, until the person says otherwise
-            // in Settings (which writes the row as well).
-            lock (sync)
-            {
-                if (seen != knowledge) return;
-                RememberLocked(states);
-                source = Source.Files;
-                var priv = EffectiveLocked();
-                shown = [.. priv];
-                reading.Apply(priv, "files");
-            }
-            Log(Source.Files);
-            return;
-        }
         bool applied;
         List<ReadService> on = [];
         lock (sync)
@@ -327,19 +279,12 @@ internal sealed class SharedPrivateReading : IDisposable
     }
 
     // Under the lock: the choice as it stands, this device's changes the replica has not been given over the rows'
-    // answer. From the rows: no row is private. From the files (a server that keeps no shared state): this PC's saved
-    // choice, and private also for a service whose last row says so.
-    private List<ReadService> EffectiveLocked()
-    {
-        var saved = source == Source.Files ? new HashSet<ReadService>(local()) : null;
-        return [.. PrivateReading.All.Where(service => overrides.TryGetValue(service, out var mine) ? mine.Private
-            : saved is not null ? saved.Contains(service) || rows.TryGetValue(service, out var row) && row.Explicit == true
-            : !rows.TryGetValue(service, out var state) || state.Explicit != false)];
-    }
+    // answer. No row is private.
+    private List<ReadService> EffectiveLocked() =>
+        [.. PrivateReading.All.Where(service => overrides.TryGetValue(service, out var mine) ? mine.Private : !rows.TryGetValue(service, out var state) || state.Explicit != false)];
 
-    // The shared answer, kept in this app's saved choice as well: a server that keeps no shared state and a rollback
-    // read it from there, and a stale "not private" kept there would be a receipt they sent on the strength of an
-    // answer the other devices no longer hold.
+    // The shared answer, kept in this app's saved choice as well: a rollback reads it from there, and a stale "not
+    // private" kept there would be a receipt it sent on the strength of an answer the other devices no longer hold.
     private void Mirror(IReadOnlyCollection<ReadService> on)
     {
         var word = string.Join("|", PrivateReading.All.Where(on.Contains).Select(PrivateReading.Word));
@@ -365,13 +310,12 @@ internal sealed class SharedPrivateReading : IDisposable
     }
 
     /// <summary>
-    /// A person's change in Settings (<see cref="PrivateReading.Set"/> has already made it): written to the rows, or
-    /// saved to the files while the server keeps none. Not taken while the choice is unknown.
+    /// A person's change in Settings (<see cref="PrivateReading.Set"/> has already made it): written to the rows. Not
+    /// taken while the choice is unknown.
     /// </summary>
     public void Save(IReadOnlyCollection<ReadService> now)
     {
-        var current = source;
-        if (current == Source.Unknown)
+        if (source == Source.Unknown)
         {
             // Private again at once, here, and the dialog (which follows the choice) with it; then looked at again, in
             // case the server is known by now.
@@ -380,7 +324,6 @@ internal sealed class SharedPrivateReading : IDisposable
             _ = RefreshAsync();
             return;
         }
-        if (current == Source.Files) saveLocal([.. now]);
         // Held from this moment, before anything is awaited, so a refresh that runs first cannot put the old value
         // back. Only the services the person changed (against what was shown): the others stay the rows', so another
         // device's change to them is never written over by a stale one. A "not private" answer carries the rev of the
@@ -404,7 +347,7 @@ internal sealed class SharedPrivateReading : IDisposable
                 }
             var on = EffectiveLocked();
             shown = [.. on];
-            reading.Apply(on, current == Source.Rows ? "rows" : "files");
+            reading.Apply(on, "rows");
         }
         _ = WriteAsync();
     }
@@ -458,7 +401,7 @@ internal sealed class SharedPrivateReading : IDisposable
                     if (source != Source.Unknown)
                     {
                         shown = [.. on];
-                        reading.Apply(on, source == Source.Rows ? "rows" : "files");
+                        reading.Apply(on, "rows");
                     }
                 }
                 if (source == Source.Rows) Mirror(on);
@@ -482,7 +425,7 @@ internal sealed class SharedPrivateReading : IDisposable
             if (logged == now) return;
             logged = now;
         }
-        log?.Invoke($"private-reading source={(now switch { Source.Rows => "rows", Source.Files => "files", _ => "unknown" })} on={PrivateReading.All.Count(reading.IsOn)}");
+        log?.Invoke($"private-reading source={Word(now)} on={PrivateReading.All.Count(reading.IsOn)}");
     }
 
     public void Dispose()

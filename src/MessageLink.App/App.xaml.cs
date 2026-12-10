@@ -113,7 +113,7 @@ public partial class App : Application
             // A backup restore can fill the choice in; what is running follows the saved choice.
             MessageLink.App.Services.AppPreferences.Changed += () =>
             {
-                // Held elsewhere: the saved choice is what runs only while the server keeps no shared one (SharedPrivateReading.LocalChanged).
+                // Held elsewhere: a client of a server follows the shared choice (SharedPrivateReading).
                 if (reading.Followed) return;
                 var saved = MessageLink.App.Services.AppPreferences.PrivateReading;
                 foreach (var service in PrivateReading.All) reading.Set(service, saved.Contains(service));

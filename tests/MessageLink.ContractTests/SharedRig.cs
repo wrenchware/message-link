@@ -94,18 +94,6 @@ internal static class SharedRig
         /// <summary>What a connection's dispatcher serves state.* with; the store unless a test stands
         /// between.</summary>
         public ISharedState? Serving { get; set; }
-        /// <summary>A connection made from now on is served by a server without the store, which answers state.* not
-        /// supported and has no shared change to send: turned on, the server starts again.</summary>
-        public bool KeepsNone
-        {
-            get => keepsNone;
-            set
-            {
-                if (value && !keepsNone) RestartLog();
-                keepsNone = value;
-            }
-        }
-        private volatile bool keepsNone;
         /// <summary>What a connection's dispatcher serves media.read with (the saved photos); none unless a check gives
         /// one.</summary>
         public IMediaReader? Media { get; set; }
@@ -123,7 +111,7 @@ internal static class SharedRig
             host.Committed += _ => Interlocked.Exchange(ref committed, new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
             host.Serve = services => services with
             {
-                SharedState = KeepsNone ? null : Serving ?? services.SharedState, Snoozes = Snoozes, Media = Media, VoiceAccounts = VoiceAccounts,
+                SharedState = Serving ?? services.SharedState, Snoozes = Snoozes, Media = Media, VoiceAccounts = VoiceAccounts,
                 AccountEnded = AccountEnded ?? services.AccountEnded,
             };
         }
@@ -245,7 +233,7 @@ internal static class SharedRig
         public IAccessTokenStore Tokens { get; }
         /// <summary>The conversations the port set's reader gives: none until the check puts its own there.</summary>
         public Provided Conversations { get; } = new();
-        /// <summary>The folder beside the replica that its fallback files are in.</summary>
+        /// <summary>The folder beside the replica that its preference files are moved in from.</summary>
         public string FilesFolder { get; }
         /// <summary>What the stores read the replica through, when the client was composed with a wrapper of it (the
         /// checks' own, at the shared-rows seam).</summary>
@@ -331,7 +319,6 @@ internal static class SharedRig
 
         public ReplicatedStateStore Replica => Composed.Replica!;
         public PrivateState State => Composed.PrivateState;
-        public ReplicaPreferenceSource Source => Composed.PreferenceSource!;
         public ReplicaChatPreferences Preferences => Composed.ReplicaChatPreferences!;
         public ReplicaContactNames Names => Composed.ReplicaContactNames!;
         public ReplicaChatSnoozes Snoozes => Composed.ReplicaChatSnoozes!;

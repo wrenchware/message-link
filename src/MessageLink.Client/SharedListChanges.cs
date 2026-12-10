@@ -11,8 +11,7 @@ namespace MessageLink.Client;
 /// only: a pin, mute, marked unread, archive here, snooze or name (the rows of <see cref="ReplicaChatPreferences"/>,
 /// <see cref="ReplicaContactNames"/> and <see cref="ReplicaChatSnoozes"/>, once they hold the change), the pinned
 /// order, the merges and the labels (rows of the replica itself; protocol 5 for the last two, which also tells the
-/// list's notice when one of this device's changes was left out), and the move between this PC's files and the rows
-/// (<see cref="ReplicatedStateStore.ServerVersionChanged"/>), which can change every row at once. The list and the open
+/// list's notice when one of this device's changes was left out). The list and the open
 /// conversations' headers follow with no reload; Windows' snooze reminders already follow through ObservedChatSnoozes.
 /// </summary>
 /// <remarks>
@@ -23,7 +22,7 @@ namespace MessageLink.Client;
 /// which asks no service), and the list takes them on the interface thread with one redraw. A row read again in between
 /// (its copy's version moved) is left to the newer read and the burst gathered again, and a burst that met a load or an
 /// event batch under way is gathered again once the list is idle. Measured from the earliest arrival to the list
-/// applied, in fixed words and counts: <c>shared list applied rows= chats= [all=true] [stale=] ms=</c>.
+/// applied, in fixed words and counts: <c>shared list applied rows= chats= [stale=] ms=</c>.
 /// (<c>shared applied</c> is the replica's own line, the event to the replica.)</para>
 /// <para>Made by the client composition over a replica alone (<see cref="ComposedClient.Followers"/>), for the window
 /// and mlink: the sample, over its state.db, and the loopback never make one, so nothing here subscribes or runs for
@@ -39,7 +38,7 @@ internal sealed class SharedListChanges : IDisposable
     /// list's own line is the list's summary again at its next redraw, which the same change brings.
     /// </summary>
     public const string ChangedElsewhereNotice = "Changed on another device.";
-    private sealed record Burst(IReadOnlyList<string> Keys, bool All, long Arrived);
+    private sealed record Burst(IReadOnlyList<string> Keys, long Arrived);
 
     private readonly ReplicatedStateStore replica;
     private readonly ReplicaRows[] categories;
@@ -48,7 +47,7 @@ internal sealed class SharedListChanges : IDisposable
     private readonly CancellationTokenSource stop = new();
     private readonly object gate = new();
     private readonly HashSet<string> keys = new(StringComparer.Ordinal);
-    private bool all, draining;
+    private bool draining;
     // The earliest arrival among what is gathered (for the measure), and when the first and the last of it were heard
     // here (for the wait).
     private long arrived, firstHeard, lastHeard;
@@ -71,7 +70,6 @@ internal sealed class SharedListChanges : IDisposable
         categories = [preferences.Rows, names.Rows, snoozes.Rows];
         foreach (var rows in categories) rows.Changed += OnRows;
         replica.RemoteChanged += OnReplica;
-        replica.ServerVersionChanged += OnSource;
         replica.Told += OnTold;
     }
 
@@ -95,7 +93,7 @@ internal sealed class SharedListChanges : IDisposable
 
     // ---- Gathering ----
 
-    private void OnRows(object? sender, SharedRowsChange change) => Gather(change.Keys, change.Arrived, everything: false);
+    private void OnRows(object? sender, SharedRowsChange change) => Gather(change.Keys, change.Arrived);
 
     // The pinned order, the merges and the labels are rows of the replica itself (PrivateState reads them there), so
     // they are told as soon as the replica holds them: the merges and the labels once MergedConversations and
@@ -106,7 +104,7 @@ internal sealed class SharedListChanges : IDisposable
     {
         var own = change.Keys.Where(key => key.StartsWith(SharedCategories.Preferences + ":", StringComparison.Ordinal) || SharedCategories.Merges.Holds(key)
             || SharedCategories.Labels.Holds(key)).ToArray();
-        if (own.Length > 0) Gather(own, change.Arrived, everything: false);
+        if (own.Length > 0) Gather(own, change.Arrived);
     }
 
     /// <summary>
@@ -161,20 +159,16 @@ internal sealed class SharedListChanges : IDisposable
         });
     }
 
-    // The stores went from this PC's files to the rows, or back: any row the list holds may now read otherwise.
-    private void OnSource(object? sender, EventArgs e) => Gather([], Stopwatch.GetTimestamp(), everything: true);
-
-    private void Gather(IReadOnlyList<string> changed, long at, bool everything)
+    private void Gather(IReadOnlyList<string> changed, long at)
     {
         if (target is null || stop.IsCancellationRequested) return;
         lock (gate)
         {
             var now = Stopwatch.GetTimestamp();
-            if (keys.Count == 0 && !all) { arrived = at; firstHeard = now; }
+            if (keys.Count == 0) { arrived = at; firstHeard = now; }
             else if (at < arrived) arrived = at;
             lastHeard = now;
             keys.UnionWith(changed);
-            all |= everything;
             if (draining) return;
             draining = true;
         }
@@ -202,9 +196,9 @@ internal sealed class SharedListChanges : IDisposable
                 Burst burst;
                 lock (gate)
                 {
-                    if (keys.Count == 0 && !all) { draining = false; return; }
-                    burst = new([.. keys], all, arrived);
-                    keys.Clear(); all = false;
+                    if (keys.Count == 0) { draining = false; return; }
+                    burst = new([.. keys], arrived);
+                    keys.Clear();
                 }
                 try { await ApplyAsync(burst).ConfigureAwait(false); }
                 catch (OperationCanceledException) when (stop.IsCancellationRequested) { return; }
@@ -243,7 +237,7 @@ internal sealed class SharedListChanges : IDisposable
         var readHere = burst.Keys.Contains(SharedCategories.ReadHere.KeyOf(profile), StringComparer.Ordinal);
         regroup |= readHere;
         // Quick replies, another profile's rows: nothing the list shows.
-        if (chats.Count == 0 && names.Count == 0 && !pinnedOrder && !regroup && !burst.All) return;
+        if (chats.Count == 0 && names.Count == 0 && !pinnedOrder && !regroup) return;
         // Merges or labels the replica could not bring to the server's (abandoned) read the row again here, before the
         // redraw that shows it.
         if (regroup)
@@ -257,7 +251,7 @@ internal sealed class SharedListChanges : IDisposable
 
         IReadOnlyList<ChatSummary> loaded = [];
         long read = 0;
-        if (chats.Count > 0 || names.Count > 0 || burst.All)
+        if (chats.Count > 0 || names.Count > 0)
             await shown.Ui.InvokeAsync(() =>
             {
                 loaded = shown.List.AllLoadedChats;
@@ -287,7 +281,7 @@ internal sealed class SharedListChanges : IDisposable
         var rows = new List<ReappliedChat>();
         foreach (var chat in loaded)
         {
-            if (!burst.All && !Touched(chat)) continue;
+            if (!Touched(chat)) continue;
             matched++;
             if (await copies.ReapplyAsync(chat, token).ConfigureAwait(false) is { } row) rows.Add(row);
         }
@@ -320,14 +314,14 @@ internal sealed class SharedListChanges : IDisposable
                 stale = rows.Count - taken.Count;
                 shown.Shown?.Invoke(mergedRows.Count > 0 ? [.. taken, .. mergedRows] : taken);
             }
-            if (stale > 0) Gather(burst.Keys, burst.Arrived, burst.All);
+            if (stale > 0) Gather(burst.Keys, burst.Arrived);
             // A load or an event batch under way read its rows before these changes reached the replica, and puts them
             // back as it ends (or holds rows the list has not been given yet: the saved list at a start): applied again
             // once it has.
             if (shown.List.IsBusy) AgainWhenIdle(shown.List, burst);
         }).ConfigureAwait(false);
         if (matched == 0 && !pinnedOrder && !regroup) return;
-        log?.Invoke($"shared list applied rows={burst.Keys.Count} chats={changed}{(burst.All ? " all=true" : "")}{(stale > 0 ? $" stale={stale}" : "")} ms={(long)Stopwatch.GetElapsedTime(burst.Arrived).TotalMilliseconds}");
+        log?.Invoke($"shared list applied rows={burst.Keys.Count} chats={changed}{(stale > 0 ? $" stale={stale}" : "")} ms={(long)Stopwatch.GetElapsedTime(burst.Arrived).TotalMilliseconds}");
     }
 
     // On the interface thread. Once per burst: the next change of IsBusy to false gathers its keys again.
@@ -338,7 +332,7 @@ internal sealed class SharedListChanges : IDisposable
         {
             if (e.PropertyName != nameof(InboxState.IsBusy) || list.IsBusy) return;
             list.PropertyChanged -= idle;
-            Gather(burst.Keys, burst.Arrived, burst.All);
+            Gather(burst.Keys, burst.Arrived);
         };
         list.PropertyChanged += idle;
     }
@@ -369,7 +363,6 @@ internal sealed class SharedListChanges : IDisposable
         target = null;
         foreach (var rows in categories) rows.Changed -= OnRows;
         replica.RemoteChanged -= OnReplica;
-        replica.ServerVersionChanged -= OnSource;
         replica.Told -= OnTold;
     }
 }

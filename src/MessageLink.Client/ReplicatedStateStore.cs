@@ -37,12 +37,14 @@ namespace MessageLink.Client;
 /// <para><b>A root an older version's app used without a server.</b> When the replica is made, the one row of
 /// <c>state.db</c> a client must not lose is copied in, read-only: the sends whose outcome is unknown (<c>refused:</c>,
 /// InterruptedSends), so their warning stays and they are still asked about with <c>ops.status</c>. Scheduled sends are
-/// not copied: a copy would make two places that fire them.</para>
+/// not copied: a copy would make two places that fire them. The chat preference and name files a client kept on this
+/// PC before its rows held them are moved in once, before anything else the worker does
+/// (<see cref="PreferenceFiles"/>).</para>
 /// <para><b>Versions.</b> The categories grow with the protocol version (version 3 added the chat preferences, names,
 /// snoozes and pinned order). A write of a category newer than the connection's version waits in the queue, unsent, for
 /// a server that keeps it (one sent now would be refused and give way to the server's row, or to none), and a snapshot
 /// drops only the rows of the categories its connection knows. The version the server last spoke is kept here
-/// (<see cref="ServerView"/>): the stores that were files draw from these rows only when it is 3 or more.</para>
+/// (<see cref="ServerView"/>).</para>
 /// <para><b>Compare-and-set rows</b> (<see cref="SharedConflictPolicy.CompareAndSet"/>: the merges and the labels, each
 /// one row). A write is queued with the rev the replica holds for the row (<c>if_rev</c>, 0 for none: create only), and
 /// with the tag of the newest change of its follower's it holds (<see cref="ISharedRows"/>). What holds the row in
@@ -106,6 +108,8 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
 
     private readonly string path;
     private readonly string? carryFrom;
+    private readonly PreferenceFolders? files;
+    private readonly TaskCompletionSource filesMoved = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly IStateProtector protector;
     private readonly IConnectionView connection;
     private readonly ISharedState remote;
@@ -119,9 +123,6 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
     private int connected, syncWanted, flushWanted;
     // The newest commit an event has shown, so a sync that ends short of it goes on.
     private long seen;
-    // This connection's server keeps no shared state (a server without the store); false again on the next
-    // connection.
-    private volatile bool hostLacks;
     // The last server version heard (ServerView.LastHeard), as the replica keeps it; -1 until read.
     private int hostProtocol = -1;
     // Connections made (OnConnected), and the last of them whose version is settled (SettleAsync).
@@ -155,11 +156,13 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
     /// <param name="connection">The connection as the replica follows it, which can ask the server nothing.</param>
     /// <param name="remote">The server's shared state: every write the replica makes goes through it, and nothing
     /// else.</param>
+    /// <param name="files">The folders of this client's chat preference and name files, moved into the rows once
+    /// (<see cref="PreferenceFiles"/>); null moves nothing.</param>
     public ReplicatedStateStore(string path, IStateProtector protector, IConnectionView connection, ISharedState remote, IAccessTokenStore tokens,
-        Action<string>? log = null, string? carryFrom = null)
+        Action<string>? log = null, string? carryFrom = null, PreferenceFolders? files = null)
     {
         this.path = path; this.protector = protector; this.connection = connection; this.remote = remote; this.tokens = tokens; this.log = log;
-        this.carryFrom = carryFrom;
+        this.carryFrom = carryFrom; this.files = files;
         PrivateReading = new(this);
         connection.Connected += OnConnected;
         connection.SharedChanged += OnShared;
@@ -240,7 +243,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
 
     /// <summary>
     /// Whether the server keeps the row's category now (<see cref="ServerView.Version"/>, read from memory: 0 before
-    /// the last version heard is read, 1 for a server that keeps no shared state). Read without waiting, for a follower
+    /// the last version heard is read). Read without waiting, for a follower
     /// deciding whether to keep a change to make again.
     /// </summary>
     public bool Shares(string key, string profile) =>
@@ -262,7 +265,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
             var connected = connection.IsConnected ? connection.Version : null;
             var told = connection.ConnectionNumber == Volatile.Read(ref connectionSeen);
             var settledAll = Volatile.Read(ref settled) == Volatile.Read(ref connections);
-            return new(Connected: connected, KeepsNone: hostLacks, Told: told, Settled: settledAll, EverSettled: Volatile.Read(ref everSettled) != 0,
+            return new(Connected: connected, Told: told, Settled: settledAll, EverSettled: Volatile.Read(ref everSettled) != 0,
                 LastHeard: Math.Max(0, Volatile.Read(ref hostProtocol)));
         }
     }
@@ -278,20 +281,14 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
     }
 
     /// <summary>
-    /// <see cref="ServerView.RowsVersion"/>, which the preference rows and the scheduled-send link go by: from the view
-    /// now when it is the connection's, and from the last version heard otherwise. Decided on the view now, before the
-    /// last version heard is read, so a connection the replica is told of during that read cannot turn the connection's
-    /// version into the last one heard. Otherwise it is the value of that one read, so a connection settling just after
-    /// it cannot change the version a discard or a preference write was decided on.
-    /// </summary>
-    internal async ValueTask<int> RowsVersionAsync(CancellationToken cancellationToken = default) =>
-        ServerNow is { RowsByConnection: true } now ? now.RowsVersion : await KnownServerProtocolAsync(cancellationToken).ConfigureAwait(false);
-
-    /// <summary>
     /// The knowledge event: raised, off the caller's thread, when the server view may have changed: a connection began
     /// (settling again) or settled. A listener reads the view again; it carries nothing.
     /// </summary>
     internal event EventHandler? ServerKnowledgeChanged;
+
+    /// <summary>Done once this client's preference files have been moved into the rows, or failed to (what is left goes
+    /// at the next start): the chat preferences and names load after it (<see cref="ReplicaRows"/>).</summary>
+    internal Task FilesMoved => filesMoved.Task;
 
     /// <summary>The private reading choice's rows as this replica keeps them: who is told the moment one is taken, and
     /// what the server said of one passed over.</summary>
@@ -534,8 +531,8 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
     }
 
     /// <summary>
-    /// Every live row whose key starts with <paramref name="prefix"/>, with its value, in one read: what the stores
-    /// that were files load into memory once (<see cref="ReplicaRows"/>), rather than a read per key for every
+    /// Every live row whose key starts with <paramref name="prefix"/>, with its value, in one read: what the chat
+    /// preferences, names and snoozes load into memory once (<see cref="ReplicaRows"/>), rather than a read per key for every
     /// conversation the list draws.
     /// </summary>
     internal async Task<IReadOnlyList<(string Key, byte[] Value)>> ReadPrefixAsync(string prefix, CancellationToken cancellationToken = default)
@@ -602,8 +599,8 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
 
     /// <summary>
     /// The version event: a connection settled on another version than the last one heard, so the server view's
-    /// versions moved. Raised off the caller's thread, so what reads by it (the preference rows, the snooze reminders,
-    /// the scheduled sends, the list) reads again. They follow this alone: the knowledge event would wake the local due
+    /// versions moved. Raised off the caller's thread, so what reads by it (the scheduled sends, the list) reads
+    /// again. They follow this alone: the knowledge event would wake the local due
     /// engine at every connection.
     /// </summary>
     public event EventHandler? ServerVersionChanged;
@@ -631,58 +628,41 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
             {
                 var connection = Held();
                 using var transaction = connection.BeginTransaction();
-                // The highest version this replica has been on (a replica made before this was kept started it from
-                // the last version heard, MoveOldVersions).
-                Execute(connection, transaction, "UPDATE meta SET peak_protocol = MAX(COALESCE(peak_protocol, 0), $version)", ("$version", version));
                 Execute(connection, transaction, "UPDATE meta SET host_protocol = $version WHERE host_protocol IS NULL OR host_protocol <> $version", ("$version", version));
-                // (All under the replica's gate, like ForgetPeakAsync and the first read.)
-                if (Volatile.Read(ref peakProtocol) is >= 0 and var peak && peak < version) Volatile.Write(ref peakProtocol, version);
                 transaction.Commit();
             }, CancellationToken.None).ConfigureAwait(false);
         }
         finally { ReleaseGate(); }
     }
-
-    private int peakProtocol = -1;
 
     /// <summary>
-    /// The highest version this replica has been on (0 when none, or since <see cref="ForgetPeakAsync"/>): whether this
-    /// device has ever shared the private reading choice with a server (<see cref="ServerView.KeepsState"/>), which it
-    /// cannot know from one that keeps no shared state.
+    /// Whether a move of the preference files (<see cref="PreferenceFiles"/>) is under way: set before the first file is
+    /// carried and cleared once none is left, so a move stopped half way carries the rest at the next start, whatever
+    /// version was heard since. A write passed here is kept to the disk with every row written before it, so a file
+    /// removed after it cannot outlast its row in a power loss (the replica's commits otherwise reach the disk at its
+    /// next checkpoint).
     /// </summary>
-    internal async ValueTask<int> PeakProtocolAsync(CancellationToken cancellationToken = default)
+    internal async Task<bool> FilesOwedAsync(bool? owed, CancellationToken token)
     {
-        var known = Volatile.Read(ref peakProtocol);
-        if (known >= 0) return known;
-        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        await gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            known = await Task.Run(() =>
+            return await Task.Run(() =>
             {
                 var connection = Held();
-                return Convert.ToInt32(Scalar(connection, null, "SELECT COALESCE(peak_protocol, 0) FROM meta WHERE id = 1"));
+                if (owed is not { } now) return Scalar(connection, null, "SELECT files_owed FROM meta WHERE id = 1") is long and not 0;
+                using (var transaction = connection.BeginTransaction())
+                {
+                    Execute(connection, transaction, "UPDATE meta SET files_owed = $owed", ("$owed", now ? 1 : 0));
+                    transaction.Commit();
+                }
+                // NORMAL syncs the log before a checkpoint: every commit so far is on the disk even when a reader keeps
+                // the checkpoint from finishing.
+                using var command = connection.CreateCommand();
+                command.CommandText = "PRAGMA wal_checkpoint(FULL);";
+                command.ExecuteNonQuery();
+                return now;
             }, CancellationToken.None).ConfigureAwait(false);
-        }
-        finally { ReleaseGate(); }
-        Interlocked.CompareExchange(ref peakProtocol, known, -1);
-        return Volatile.Read(ref peakProtocol);
-    }
-
-    /// <summary>The peak is spent: a device that has been made private for every service on a server that keeps no
-    /// shared state starts from there, until a connection to one that keeps it.</summary>
-    internal async Task ForgetPeakAsync(CancellationToken cancellationToken = default)
-    {
-        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
-        {
-            await Task.Run(() =>
-            {
-                var connection = Held();
-                using var transaction = connection.BeginTransaction();
-                Execute(connection, transaction, "UPDATE meta SET peak_protocol = 0");
-                transaction.Commit();
-            }, CancellationToken.None).ConfigureAwait(false);
-            Volatile.Write(ref peakProtocol, 0);
         }
         finally { ReleaseGate(); }
     }
@@ -827,13 +807,25 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         try { wake.Release(); } catch (ObjectDisposedException) { }
     }
 
-    private bool Available => !hostLacks && connection.IsConnected;
+    private bool Available => connection.IsConnected;
 
     // One worker, so the replica's changes from the server are applied in the order they came and no two syncs or
     // flushes overlap.
     private async Task RunAsync()
     {
         var token = stop.Token;
+        // First, before any connection can settle and change the last version heard, which decides what is carried.
+        try
+        {
+            if (files is { } folders)
+                await PreferenceFiles.MoveAsync(this, folders, protector,
+                    await FilesOwedAsync(null, token).ConfigureAwait(false) || await KnownServerProtocolAsync(token).ConfigureAwait(false) < ProtocolVersion.SharedPreferences,
+                    log, token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        // What is left is carried at the next start (FilesOwedAsync); the rows are read meanwhile.
+        catch (Exception failure) { log?.Invoke($"shared files move failed error={failure.GetType().Name}"); }
+        finally { filesMoved.TrySetResult(); }
         while (!token.IsCancellationRequested)
         {
             try { await wake.WaitAsync(token).ConfigureAwait(false); }
@@ -856,7 +848,6 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
     private async Task ConnectedAsync(CancellationToken token)
     {
         var number = Volatile.Read(ref connections);
-        hostLacks = false;
         if (!connection.IsConnected) return;
         log?.Invoke($"shared pending n={await PendingCountAsync(token).ConfigureAwait(false)}");
         Interlocked.Exchange(ref syncWanted, 1);
@@ -941,22 +932,14 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
             await ResolveAsync(token).ConfigureAwait(false);
             await OfferLocalAsync(profile, version, token).ConfigureAwait(false);
         }
-        catch (NotSupportedException)
-        {
-            hostLacks = true;
-            log?.Invoke($"shared state unavailable host_protocol={connection.Version} reason=not_supported");
-            await SettleAsync(number, ServerView.NoneKept, token).ConfigureAwait(false);
-            return;
-        }
         catch (Exception ex) when (ex is not OperationCanceledException || !token.IsCancellationRequested)
         {
             // What was applied stays; the rest comes with the next connection's sync, or the next resync's. The
-            // connection is not settled: the stores that were files keep drawing from where the last settled one left
-            // them.
+            // connection is not settled: the server view stays where the last settled one left it.
             log?.Invoke("shared sync failed reason=" + (ex is BackendException { Failure: BackendFailure.Unavailable } ? "unavailable" : "other"));
             return;
         }
-        // Its rows are in the replica now: from here the stores that were files go by this connection's version.
+        // Its rows are in the replica now: from here the server view goes by this connection's version.
         if (Volatile.Read(ref settled) != number) await SettleAsync(number, version, token).ConfigureAwait(false);
         log?.Invoke($"shared sync reset={(reset ? "true" : "false")} rows={rows} ms={clock.ElapsedMilliseconds}");
     }
@@ -1326,13 +1309,6 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
             // The epoch the write's condition was read in, not the replica's now (a snapshot of a new space moves that
             // on while the write waits): the server judges a rev of another space as lost.
             try { result = await remote.PutAsync(new StatePutParams(next.ClientOpId, [new SharedWrite(next.Key, value, next.IfRev)], next.Epoch), cancellationToken: token).ConfigureAwait(false); }
-            catch (NotSupportedException)
-            {
-                hostLacks = true;
-                log?.Invoke($"shared state unavailable host_protocol={connection.Version} reason=not_supported");
-                await SettleAsync(Volatile.Read(ref connections), ServerView.NoneKept, token).ConfigureAwait(false);
-                return;
-            }
             catch (Exception ex) when (ex is not OperationCanceledException || !token.IsCancellationRequested)
             {
                 // The connection went, or the server could not answer or would not read the request: this and
@@ -1912,9 +1888,10 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                 // of them is of a compare-and-set row). overtaken.priv: for a watched row (the private reading choice)
                 // passed over while a write was pending, whether the newest rev passed over said private (1) or not
                 // (0); see PrivateReadingRows. pending.epoch: the space a queued write's condition was read in
-                // (Pending); text, which an INTEGER column would turn into a number when it looks like one.
-                foreach (var (table, column, type) in new[] { ("meta", "host_protocol", "INTEGER"), ("pending", "if_rev", "INTEGER"), ("pending", "tag", "INTEGER"), ("meta", "peak_protocol", "INTEGER"),
-                    ("overtaken", "priv", "INTEGER"), ("pending", "epoch", "TEXT") })
+                // (Pending); text, which an INTEGER column would turn into a number when it looks like one. meta.files_owed:
+                // 1 while a move of the preference files is under way (FilesOwedAsync).
+                foreach (var (table, column, type) in new[] { ("meta", "host_protocol", "INTEGER"), ("pending", "if_rev", "INTEGER"), ("pending", "tag", "INTEGER"),
+                    ("overtaken", "priv", "INTEGER"), ("pending", "epoch", "TEXT"), ("meta", "files_owed", "INTEGER") })
                 {
                     if (ColumnPresent(command, table, column)) continue;
                     command.CommandText = $"ALTER TABLE {table} ADD COLUMN {column} {type}";
@@ -1935,7 +1912,6 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                     catch (SqliteException) when (ColumnPresent(command, table, column)) { }
                 }
                 RenameRefused(connection);
-                MoveOldVersions(connection);
                 Volatile.Write(ref metaReady, true);
             }
             return connection;
@@ -1947,24 +1923,6 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
             command.CommandText = $"SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = '{column}'";
             return Convert.ToInt32(command.ExecuteScalar()) > 0;
         }
-    }
-
-    // A replica last settled on a server older than every server a client meets now (ProtocolVersion.OldestServer)
-    // can keep a version ServerView reads another way now, moved once a run onto one it reads the same way. The last
-    // version heard: 2 kept none of the preference rows, so a launch drew the files, as for a server that keeps no
-    // shared state. From 3 that server kept them, as every server does now, and the version stays as it is: whether a
-    // row is kept (Shares) still goes by the categories it kept. The highest version it has been on says only whether
-    // this device shared the private reading choice, which came at 7: the oldest server's if so, none if not. That one
-    // goes first, from the last version heard where a replica made before it was kept has none. Running again finds
-    // nothing.
-    private static void MoveOldVersions(SqliteConnection connection)
-    {
-        using var transaction = connection.BeginTransaction(deferred: false);
-        (string, object) oldest = ("$oldest", ProtocolVersion.OldestServer), none = ("$none", ServerView.NoneKept);
-        Execute(connection, transaction, "UPDATE meta SET peak_protocol = COALESCE(host_protocol, 0) WHERE peak_protocol IS NULL");
-        Execute(connection, transaction, "UPDATE meta SET peak_protocol = CASE WHEN peak_protocol >= 7 THEN $oldest ELSE 0 END WHERE peak_protocol > $none AND peak_protocol < $oldest", oldest, none);
-        Execute(connection, transaction, "UPDATE meta SET host_protocol = $none WHERE host_protocol = 2", none);
-        transaction.Commit();
     }
 
     // The refused sends were filed as outbox: until protocol 35 (SharedCategories.RefusedBefore): the record of this

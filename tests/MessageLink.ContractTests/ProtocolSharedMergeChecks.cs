@@ -342,7 +342,7 @@ internal static class ProtocolSharedMergeChecks
         // machine not running the whole harness.
         using var window = new ListWindow(b, chats, TimeSpan.FromMilliseconds(100));
         await window.OpenAsync();
-        const string Applied = "^shared list applied rows=\\d+ chats=\\d+( all=true)?( stale=\\d+)? ms=\\d+$";
+        const string Applied = "^shared list applied rows=\\d+ chats=\\d+( stale=\\d+)? ms=\\d+$";
         var reads = Volatile.Read(ref window.Source.Reads);
 
         // A merges two of B's rows (one commit, one event): B's list draws the merged row in their place, once.

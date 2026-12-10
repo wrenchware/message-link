@@ -90,7 +90,6 @@ RepeatServerLink = RepeatServerLink
 ReplicaChatPreferences = ReplicaChatPreferences
 ReplicaChatSnoozes = ReplicaChatSnoozes
 ReplicaContactNames = ReplicaContactNames
-ReplicaPreferenceSource = ReplicaPreferenceSource
 ReplicatedStateStore = ReplicatedStateStore
 SavedMessages = SavedMessages
 SavedPhotos = SavedPhotos

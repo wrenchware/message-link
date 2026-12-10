@@ -30,9 +30,8 @@ internal static class ProtocolSharedReadChecks
         await ChoiceAsync();
         await ConcurrentChoiceAsync();
         await UnknownAsync();
-        await OlderHostAsync();
         await LaunchAsync();
-        await DowngradeAsync();
+        await SavedChoiceAsync();
         await WritesAsync();
         await RaceAsync();
         await DialogAsync();
@@ -44,10 +43,10 @@ internal static class ProtocolSharedReadChecks
         await WriteNowAsync();
         await FailedWriteHeldAsync();
         await HeldForgetAsync();
-        await UpgradeAcrossRestartAsync();
-        await UpgradeOntoEmptyAsync();
-        await UpgradeBeforeLoadAsync(failFirstFold: false);
-        await UpgradeBeforeLoadAsync(failFirstFold: true);
+        await OfflineAcrossRestartAsync();
+        await OfflineOntoEmptyAsync();
+        await OfflineBeforeLoadAsync(failFirstFold: false);
+        await OfflineBeforeLoadAsync(failFirstFold: true);
         await LostAnswerReadBackAsync();
         await ReadBackStoppedAsync();
         await WaitingFoldRestartAsync();
@@ -63,7 +62,6 @@ internal static class ProtocolSharedReadChecks
         await PendingOffDoesNotHideNewerPrivateAsync();
         await PendingOffSurvivesAReconnectAndARestartAsync();
         await NewerPrivateFirstSeenAfterARestartAsync();
-        await SharedBeforeAsync();
         await StaleLookAsync();
         await InProcessAsync();
     }
@@ -148,17 +146,18 @@ internal static class ProtocolSharedReadChecks
         // What the replica told of the compare-and-set rows (held, replaced).
         public List<SharedRowTold> Told { get; } = [];
 
-        // `adapter`: the stores read the replica through the shared-rows adapter.
+        // `adapter`: the stores read the replica through the shared-rows adapter. `startCut`: offline until its device
+        // mends its door, so what it writes waits for the server.
         public Peer(TestServer host, string folder, IReadOnlyList<ChatSummary>? chats = null, IReadOnlyList<ReadService>? local = null, bool adapter = false,
-            IStateProtector? protector = null)
+            IStateProtector? protector = null, bool startCut = false)
         {
             LocalChoice = local ?? [];
             // As App.xaml.cs makes it for a client of a server: every service private, whatever this PC saved.
             Reading = new PrivateReading(PrivateReading.All, line => Device?.Lines.Add(line), services => { LocalChoice = [.. services]; Interlocked.Increment(ref LocalSaves); });
             // Its list draws the read-here marks, which it writes at most once in 10 ms.
-            Device = new TestClient(host, folder, chats: new ListedChats(chats ?? []), reading: Reading, drawsReadHere: true, readHereDelay: TimeSpan.FromMilliseconds(10),
-                adapter: adapter, protector: protector);
-            Shared = new SharedPrivateReading(Device.Replica, Reading, Device.Tokens, () => LocalChoice, services => { LocalChoice = [.. services]; Interlocked.Increment(ref LocalSaves); }, Device.Lines.Add);
+            Device = new TestClient(host, folder, startCut: startCut, chats: new ListedChats(chats ?? []), reading: Reading, drawsReadHere: true,
+                readHereDelay: TimeSpan.FromMilliseconds(10), adapter: adapter, protector: protector);
+            Shared = new SharedPrivateReading(Device.Replica, Reading, Device.Tokens, services => { LocalChoice = [.. services]; Interlocked.Increment(ref LocalSaves); }, Device.Lines.Add);
             Device.Replica.Told += (_, what) => { lock (Told) Told.Add(what); };
             Marks = Device.Marks;
             Gate = new PrivateReadingGate(Service, Service, Reading);
@@ -548,47 +547,6 @@ internal static class ProtocolSharedReadChecks
         Console.WriteLine("PASS A device that does not know the shared choice is private for every service: while its connection is not settled, with no host ever heard, and with no row; its gate withholds, a change in Settings is refused, and it takes the host's values once it knows them");
     }
 
-    // ---- A server without the store ----
-
-    private static async Task OlderHostAsync()
-    {
-        using var root = new Folder();
-        using var host = new TestServer { KeepsNone = true };
-        using var a = new Peer(host, root.Sub("a"), local: [ReadService.Instagram]);
-        using var b = new Peer(host, root.Sub("b"), local: []);
-        await a.Device.ConnectedAsync(0);
-        await b.Device.ConnectedAsync(0);
-        await Until(() => a.Shared.SourceWord == "files" && b.Shared.SourceWord == "files" && a.Reading.IsOn(ReadService.Instagram) && !a.Reading.IsOn(ReadService.Messenger) && !b.AllPrivate, "both devices on their own saved choice");
-        // Each device's own saved choice, as before: no row, no sharing, no private-for-all.
-        Check(a.Reading.IsOn(ReadService.Instagram) && !a.Reading.IsOn(ReadService.Messenger) && !b.AllPrivate && !b.Reading.IsOn(ReadService.Instagram));
-        a.Reading.Set(ReadService.Messenger, true);
-        Check(a.LocalSaves == 1 && a.LocalChoice.Contains(ReadService.Messenger) && a.LocalChoice.Contains(ReadService.Instagram), "a change was not saved on this PC");
-        // Fixed: without the store nothing is sent, so nothing signals that no row was shared.
-        await Task.Delay(50);
-        Check(!b.Reading.IsOn(ReadService.Messenger) && (await host.RowsAsync()).All(row => !row.Key.StartsWith("preferences:", StringComparison.Ordinal)), "a row was shared without the store");
-        // The marks stay on this device too: the server never gets them, and the replica holds the write for a server
-        // that keeps it.
-        await a.Marks.EnsureLoadedAsync();
-        await b.Marks.EnsureLoadedAsync();
-        a.Marks.Mark("messenger:x", At(10));
-        // Fixed: without the store nothing is sent, so nothing signals that the mark stayed here.
-        await Task.Delay(100);
-        Check(a.Marks.Through("messenger:x") == At(10) && b.Marks.Through("messenger:x") is null && await HostMarksAsync(host) is null && a.Marks.Unconfirmed == 0);
-        // Two writes wait for a server that keeps them: the mark, and the row of the choice the person made (so a stale
-        // shared answer is not kept over it later).
-        Check(await a.Device.Replica.PendingCountAsync() == 2, "the mark and the choice were not held for a host that keeps them");
-
-        // The server keeps it now: the mark made before is offered (create only) and kept, and the choice is the
-        // server's, private for every service until chosen.
-        host.KeepsNone = false;
-        host.Sever();
-        await Until(() => a.Shared.SourceWord == "rows" && b.Shared.SourceWord == "rows", "both devices on the rows");
-        Check(a.AllPrivate && b.AllPrivate, "the saved choice of this PC was read from the rows");
-        await Until(() => b.Marks.Through("messenger:x") == At(10), "A's earlier mark on B");
-        Check((await HostMarksAsync(host))!["messenger:x"] == At(10));
-        Console.WriteLine("PASS A host without the store keeps everything local: each device's own saved choice decides and is saved, no row is shared, and a mark stays on its device; once the host keeps it the earlier mark is shared and the choice becomes the server's (private for every service until chosen)");
-    }
-
     // ---- A launch: last run's rows are not this run's ----
 
     private static async Task LaunchAsync()
@@ -636,9 +594,9 @@ internal static class ProtocolSharedReadChecks
         Console.WriteLine("PASS A launch stays private for every service until a connection has settled during this run, with the last run's rows and host version in the replica, offline or with the first sync held, and then takes the host's answer (another device's, not last run's)");
     }
 
-    // ---- The saved choice follows the shared one, and is read when the server is older ----
+    // ---- The saved choice follows the shared one ----
 
-    private static async Task DowngradeAsync()
+    private static async Task SavedChoiceAsync()
     {
         using var root = new Folder();
         using var host = new TestServer();
@@ -650,22 +608,7 @@ internal static class ProtocolSharedReadChecks
         await a.SettledAsync("the choices sent");
         // Every shared answer is in the saved choice too: what a rollback or the in-process app reads.
         await Until(() => a.LocalChoice.Order().SequenceEqual(new[] { ReadService.GoogleMessages, ReadService.Messenger, ReadService.GoogleVoice }.Order()), "the saved choice following");
-        // A saved choice that is stale (says nothing is private) and a server without the store: this device has
-        // shared the choice, so it cannot know it and every service is private (SharedBeforeAsync); a service a row
-        // says is private is among them.
-        a.LocalChoice = [];
-        host.KeepsNone = true;
-        host.Sever();
-        await Until(() => a.Shared.SourceWord == "files", "the host without the store");
-        Check(a.AllPrivate, "the last rows were not honoured");
-        // And the person can still turn it off there: the saved choice and the row both say so, so it is not private
-        // again at the next look.
-        a.Reading.Set(ReadService.Messenger, false);
-        // Fixed: without the store nothing is sent, so nothing signals that the change stayed here.
-        await Task.Delay(100);
-        await a.Shared.RefreshAsync();
-        Check(!a.Reading.IsOn(ReadService.Messenger) && !a.LocalChoice.Contains(ReadService.Messenger), "a service could not be turned off without the store");
-        Console.WriteLine("PASS Every shared answer is kept in the saved choice; without the store a service is private if the saved choice or the last shared row says so, and turning it off there sticks");
+        Console.WriteLine("PASS Every shared answer is kept in the saved choice, which a rollback reads");
     }
 
     // ---- Every toggle is written ----
@@ -1066,16 +1009,14 @@ internal static class ProtocolSharedReadChecks
         Console.WriteLine($"PASS A mark whose local write failed stays shown and held, its save reports the failure, and the next load writes it, at once even while an earlier mark waits for the host ({clock.ElapsedMilliseconds} ms)");
     }
 
-    // Against a server without the store nothing is confirmed. A forget whose write fails, then a newer read of the
-    // same conversation whose write lands: that write carried the forget, so the next load does not make the forget
-    // again over the newer mark.
+    // Offline nothing is confirmed. A forget whose write fails, then a newer read of the same conversation whose write
+    // lands: that write carried the forget, so the next load does not make the forget again over the newer mark.
     private static async Task HeldForgetAsync()
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         using var root = new Folder();
-        using var host = new TestServer { KeepsNone = true };
-        using var a = new Peer(host, root.Sub("a"), adapter: true);
-        await a.Device.ConnectedAsync(0);
+        using var host = new TestServer();
+        using var a = new Peer(host, root.Sub("a"), adapter: true, startCut: true);
         var adapter = a.Device.Adapter;
         var marks = a.Marks;
         await marks.EnsureLoadedAsync();
@@ -1094,31 +1035,29 @@ internal static class ProtocolSharedReadChecks
         Console.WriteLine($"PASS A forget held after its write failed is carried by the newer read's write that follows, and a load does not make it again over the newer mark ({clock.ElapsedMilliseconds} ms)");
     }
 
-    // ---- An upgrade across a restart ----
+    // ---- Marks made offline, across a restart ----
 
-    // A's marks are made against a server without the store and kept on A. A closes; the server keeps it and B writes
+    // A's marks are made offline and kept on A, never sent. A closes; B writes
     // the row. A starts again before its connection settles, so the marks it reads are its own from the run before,
     // whose changes went with that run: they are folded into B's row by the later moment per conversation when it
     // comes, with the changes A made since over them.
-    private static async Task UpgradeAcrossRestartAsync()
+    private static async Task OfflineAcrossRestartAsync()
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         using var root = new Folder();
-        using var host = new TestServer { KeepsNone = true };
+        using var host = new TestServer();
         var held = new Held(host.Store);
         host.Serving = held;
-        using (var first = new Peer(host, root.Sub("a")))
+        using (var first = new Peer(host, root.Sub("a"), startCut: true))
         {
-            await first.Device.ConnectedAsync(0);
             await first.Marks.EnsureLoadedAsync();
             first.Marks.Mark("messenger:x", At(10));
             first.Marks.Mark("messenger:w", At(2));
             first.Marks.Mark("messenger:v", At(1));
             first.Marks.Forget(id => id == "messenger:v");
             await Within(first.Marks.Settled);
-            Check(await HostMarksAsync(host) is null, "a mark was shared without the store");
+            Check(await HostMarksAsync(host) is null, "a mark was shared offline");
         }
-        host.KeepsNone = false;
         using var b = new Peer(host, root.Sub("b"));
         await b.ReadyAsync();
         b.Marks.Mark("messenger:x", At(3));
@@ -1144,28 +1083,26 @@ internal static class ProtocolSharedReadChecks
         var kept = await HostMarksAsync(host);
         Check(kept is not null && kept.Count == expected.Length && expected.All(pair => kept[pair.Item1] == pair.Item2), "the host's row is not the fold");
         Check(a.Marks.Unconfirmed == 0 && clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.ElapsedMilliseconds} ms");
-        Console.WriteLine($"PASS Marks made against a host without the store are folded, after a restart, into another device's row by the later moment per conversation once the host keeps it, with the changes made since over them ({clock.ElapsedMilliseconds} ms)");
+        Console.WriteLine($"PASS Marks made offline are folded, after a restart, into another device's row by the later moment per conversation once the host is reached, with the changes made since over them ({clock.ElapsedMilliseconds} ms)");
     }
 
     // As above, onto a server with no row yet: A's write from the run before is taken as it is, which holds the marks A
     // read at load, so they are not folded in again later over another device's row that has let one go (B forgets a
     // service).
-    private static async Task UpgradeOntoEmptyAsync()
+    private static async Task OfflineOntoEmptyAsync()
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         using var root = new Folder();
-        using var host = new TestServer { KeepsNone = true };
+        using var host = new TestServer();
         var held = new Held(host.Store);
         host.Serving = held;
-        using (var first = new Peer(host, root.Sub("a")))
+        using (var first = new Peer(host, root.Sub("a"), startCut: true))
         {
-            await first.Device.ConnectedAsync(0);
             await first.Marks.EnsureLoadedAsync();
             first.Marks.Mark("messenger:x", At(10));
             first.Marks.Mark("google-direct:y", At(4));
             await Within(first.Marks.Settled);
         }
-        host.KeepsNone = false;
         held.Hold();
         using var a = new Peer(host, root.Sub("a"));
         await Until(() => a.Device.Client.IsConnected && a.Device.Replica.ServerNow.Settling, "a connection that is not settled");
@@ -1182,27 +1119,25 @@ internal static class ProtocolSharedReadChecks
         var kept = await HostMarksAsync(host);
         Check(kept is { Count: 1 } && kept["messenger:x"] == At(10) && a.Marks.Through("google-direct:y") is null && b.Marks.Through("google-direct:y") is null, "the marks A read at load were folded in again over B's row");
         Check(clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.ElapsedMilliseconds} ms");
-        Console.WriteLine($"PASS Marks made against a host without the store reach the host keeping it with no row as they are, and once taken are not folded in again over another device's row that let one go ({clock.ElapsedMilliseconds} ms)");
+        Console.WriteLine($"PASS Marks made offline reach a host with no row as they are, and once taken are not folded in again over another device's row that let one go ({clock.ElapsedMilliseconds} ms)");
     }
 
-    // As the restart above, but A's first sync with the upgraded server is done (its saved marks offered, and lost to
+    // As the restart above, but A's first sync with the server is done (its saved marks offered, and lost to
     // B's row) before anything reads the marks : the replica keeps them, and the load folds them into B's row by the
     // later moment, with nothing said. `failFirstFold`: the fold's first local write fails, so the copy stays until a
     // later load's write of it is confirmed by the server.
-    private static async Task UpgradeBeforeLoadAsync(bool failFirstFold)
+    private static async Task OfflineBeforeLoadAsync(bool failFirstFold)
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         using var root = new Folder();
-        using var host = new TestServer { KeepsNone = true };
-        using (var first = new Peer(host, root.Sub("a")))
+        using var host = new TestServer();
+        using (var first = new Peer(host, root.Sub("a"), startCut: true))
         {
-            await first.Device.ConnectedAsync(0);
             await first.Marks.EnsureLoadedAsync();
             first.Marks.Mark("messenger:x", At(10));
             first.Marks.Mark("messenger:w", At(2));
             await Within(first.Marks.Settled);
         }
-        host.KeepsNone = false;
         using var b = new Peer(host, root.Sub("b"));
         await b.ReadyAsync();
         b.Marks.Mark("messenger:x", At(3));
@@ -1233,7 +1168,7 @@ internal static class ProtocolSharedReadChecks
         // Folded in and written, the copy goes, so a later load does not fold it in again over another device's row.
         await Until(async () => await a.Device.Replica.ReadAsync(ISharedRows.ReplacedPrefix + ReadHereKey) is null, "the copy let go once folded in");
         Check(clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.ElapsedMilliseconds} ms");
-        Console.WriteLine($"PASS Marks made against a host without the store and replaced by another device's row in the first sync after the upgrade, before anything read them, are kept and folded in at the load{(failFirstFold ? ", the copy kept through a failed write of the fold until the server holds it" : "")} ({clock.ElapsedMilliseconds} ms)");
+        Console.WriteLine($"PASS Marks made offline and replaced by another device's row in the first sync that reaches the host, before anything read them, are kept and folded in at the load{(failFirstFold ? ", the copy kept through a failed write of the fold until the server holds it" : "")} ({clock.ElapsedMilliseconds} ms)");
     }
 
     // A's write of a mark is committed and its answer lost; another device's row without the mark is committed after
@@ -1309,7 +1244,7 @@ internal static class ProtocolSharedReadChecks
         Console.WriteLine($"PASS A read-back that stops before the row is taken leaves it to be read back again, never offered as this device's own, so nothing let go comes back ({clock.ElapsedMilliseconds} ms)");
     }
 
-    // The fold of A's kept marks (UpgradeBeforeLoadAsync) has landed on A but the host has not taken it when A quits.
+    // The fold of A's kept marks (OfflineBeforeLoadAsync) has landed on A but the host has not taken it when A quits.
     // In the next run the load reads that waiting write, which holds the kept marks already, and B has written the row
     // meanwhile, so the write loses: the copy must still be there for the catch-up to fold in, since the load's row was
     // A's own and not the server's.
@@ -1317,18 +1252,16 @@ internal static class ProtocolSharedReadChecks
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         using var root = new Folder();
-        using var host = new TestServer { KeepsNone = true };
+        using var host = new TestServer();
         var puts = new SteeredPuts(host.Store);
         host.Serving = puts;
-        using (var first = new Peer(host, root.Sub("a")))
+        using (var first = new Peer(host, root.Sub("a"), startCut: true))
         {
-            await first.Device.ConnectedAsync(0);
             await first.Marks.EnsureLoadedAsync();
             first.Marks.Mark("messenger:x", At(10));
             first.Marks.Mark("messenger:w", At(2));
             await Within(first.Marks.Settled);
         }
-        host.KeepsNone = false;
         using var b = new Peer(host, root.Sub("b"));
         await b.ReadyAsync();
         b.Marks.Mark("messenger:x", At(3));
@@ -1369,25 +1302,23 @@ internal static class ProtocolSharedReadChecks
         Console.WriteLine($"PASS A fold of kept marks that waits for the host across a restart keeps its copy until the host holds it, so the write losing to another device's newer row loses none of them ({clock.ElapsedMilliseconds} ms)");
     }
 
-    // A's offer of its saved marks to the upgraded host is sent and not answered, A makes a mark that waits behind it,
+    // A's offer of its saved marks to the host is sent and not answered, A makes a mark that waits behind it,
     // and A quits. In the next run the offer loses to B's row: what A keeps to fold in must hold the newer mark too,
     // which nothing else holds after the restart.
     private static async Task QueuedBehindOfferRestartAsync()
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         using var root = new Folder();
-        using var host = new TestServer { KeepsNone = true };
+        using var host = new TestServer();
         var puts = new SteeredPuts(host.Store);
         host.Serving = puts;
-        using (var first = new Peer(host, root.Sub("a")))
+        using (var first = new Peer(host, root.Sub("a"), startCut: true))
         {
-            await first.Device.ConnectedAsync(0);
             await first.Marks.EnsureLoadedAsync();
             first.Marks.Mark("messenger:x", At(10));
             first.Marks.Mark("messenger:w", At(2));
             await Within(first.Marks.Settled);
         }
-        host.KeepsNone = false;
         using var b = new Peer(host, root.Sub("b"));
         await b.ReadyAsync();
         b.Marks.Mark("messenger:x", At(3));
@@ -1432,18 +1363,16 @@ internal static class ProtocolSharedReadChecks
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         using var root = new Folder();
-        using var host = new TestServer { KeepsNone = true };
+        using var host = new TestServer();
         var puts = new SteeredPuts(host.Store);
         host.Serving = puts;
-        using (var first = new Peer(host, root.Sub("a")))
+        using (var first = new Peer(host, root.Sub("a"), startCut: true))
         {
-            await first.Device.ConnectedAsync(0);
             await first.Marks.EnsureLoadedAsync();
             first.Marks.Mark("messenger:x", At(10));
             first.Marks.Mark("messenger:w", At(2));
             await Within(first.Marks.Settled);
         }
-        host.KeepsNone = false;
         using var b = new Peer(host, root.Sub("b"));
         await b.ReadyAsync();
         b.Marks.Mark("messenger:x", At(3));
@@ -1653,23 +1582,22 @@ internal static class ProtocolSharedReadChecks
         Console.WriteLine($"PASS Marks abandoned and read again at once write the mark they held over the row read, and the replica's cleanup after the abandon leaves that recovery write to reach the host ({clock.ElapsedMilliseconds} ms)");
     }
 
-    // The upgrade of a server, seen by two devices that both made marks before: merged, and nothing replaced or said.
+    // Two devices that both made marks before they ever reached the server: merged once they do, and nothing replaced
+    // or said.
     private static async Task QuietAsync()
     {
         using var root = new Folder();
-        using var host = new TestServer { KeepsNone = true };
-        using var a = new Peer(host, root.Sub("a"));
-        using var b = new Peer(host, root.Sub("b"));
-        await a.Device.ConnectedAsync(0);
-        await b.Device.ConnectedAsync(0);
+        using var host = new TestServer();
+        using var a = new Peer(host, root.Sub("a"), startCut: true);
+        using var b = new Peer(host, root.Sub("b"), startCut: true);
         await a.Marks.EnsureLoadedAsync();
         await b.Marks.EnsureLoadedAsync();
         a.Marks.Mark("messenger:x", At(10));
         b.Marks.Mark("messenger:y", At(20));
         b.Marks.Mark("messenger:x", At(5));
         await Within(Task.WhenAll(a.Marks.Settled, b.Marks.Settled));
-        host.KeepsNone = false;
-        host.Sever();
+        a.Device.Mend();
+        b.Device.Mend();
         var expected = new[] { ("messenger:x", At(10)), ("messenger:y", At(20)) };
         await Until(() => Holds(a.Marks, expected) && Holds(b.Marks, expected), "both devices holding both marks");
         await a.SettledAsync("A's marks sent");
@@ -1686,7 +1614,7 @@ internal static class ProtocolSharedReadChecks
         Check(b.Shared.Refreshes == looks, "a mark made the choice look again");
         a.Reading.Set(ReadService.Messenger, false);
         await Until(() => b.Shared.Refreshes > looks && !b.Reading.IsOn(ReadService.Messenger), "the choice's own row");
-        Console.WriteLine("PASS Marks made on two devices before the host kept the row merge by the later moment when it does, with nothing replaced or said, and a mark does not make the private reading choice look again");
+        Console.WriteLine("PASS Marks made on two devices before either reached the host merge by the later moment once they do, with nothing replaced or said, and a mark does not make the private reading choice look again");
     }
 
     // ---- Three ways a receipt could still go out ----
@@ -1941,49 +1869,6 @@ internal static class ProtocolSharedReadChecks
         release.SetResult();
         await Until(() => b.Reading.IsOn(ReadService.Messenger), "settled");
         Console.WriteLine("PASS A move toward private is applied the moment the replica takes the row, before the look at the choice gets its turn: a read after that sends no receipt");
-    }
-
-    // A device that has shared the choice cannot know it from a server without the store: private for every
-    // service, whatever it saved or last read.
-    private static async Task SharedBeforeAsync()
-    {
-        using var root = new Folder();
-        using var host = new TestServer();
-        using var a = new Peer(host, root.Sub("a"));
-        using var b = new Peer(host, root.Sub("b"));
-        await a.ReadyAsync();
-        await b.ReadyAsync();
-        b.Reading.Set(ReadService.Messenger, false);
-        await b.SettledAsync("B's off sent");
-        await Until(() => !a.Reading.IsOn(ReadService.Messenger), "B's off on A");
-        Check(!b.LocalChoice.Contains(ReadService.Messenger), "B's saved choice has Messenger off");
-        // B is offline; A turns Messenger private; the server loses its store and B reconnects to it.
-        b.Cut();
-        a.Reading.Set(ReadService.Messenger, true);
-        await a.SettledAsync("A's private choice sent");
-        host.KeepsNone = true;
-        host.Sever();
-        b.Mend();
-        await Until(() => b.Shared.SourceWord == "files", "B on the host without the store");
-        Check(b.AllPrivate, "B resumed its old off without the store");
-        await b.Gate.MarkReadAsync("messenger:x", "m1");
-        Check(b.Service.Reads == 0, "a receipt went out from a device that cannot know the shared choice");
-        // The person can still read normally: turn it off again, which is saved here and sticks.
-        b.Reading.Set(ReadService.Messenger, false);
-        // Fixed: nothing signals that an explicit off was not undone.
-        await Task.Delay(100);
-        await b.Shared.RefreshAsync();
-        Check(!b.Reading.IsOn(ReadService.Messenger) && !b.LocalChoice.Contains(ReadService.Messenger) && b.Reading.IsOn(ReadService.Instagram), "an explicit off was not kept");
-        await b.Gate.MarkReadAsync("messenger:x", "m2");
-        Check(b.Service.Reads == 1);
-        // The store again: the shared choice is the rows' (A's private choice, over B's off chosen against an older
-        // row).
-        host.KeepsNone = false;
-        host.Sever();
-        await Until(() => b.Shared.SourceWord == "rows" && b.Reading.IsOn(ReadService.Messenger), "the shared choice back");
-        Check(await HostChoiceAsync(host, ReadService.Messenger) == true);
-        // A device that never shared keeps its own saved choice there (OlderHostAsync).
-        Console.WriteLine("PASS A device that has shared the choice is private for every service on a server without the store (its saved choice and last rows are not the shared choice); turning a service off there is kept, and the rows rule again once it keeps them");
     }
 
     // ---- In process, nothing changes ----

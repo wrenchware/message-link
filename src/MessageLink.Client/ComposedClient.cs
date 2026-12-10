@@ -34,7 +34,6 @@ internal sealed class ComposedClient : IDisposable
     private readonly Part<ReplicatedStateStore>? replicaPart;
     private readonly Part<IPrivateStateStore> store;
     private readonly Part<PrivateState> privateState;
-    private readonly Part<ReplicaPreferenceSource>? preferenceSource;
     private readonly Part<ReplicaChatPreferences>? replicaPreferences;
     private readonly Part<ReplicaContactNames>? replicaNames;
     private readonly Part<ReplicaChatSnoozes>? replicaSnoozes;
@@ -69,16 +68,15 @@ internal sealed class ComposedClient : IDisposable
         if (over is { } from)
         {
             // A root an older version's app used without a server keeps its sends of unknown outcome: they are copied,
-            // read-only, when the replica is made.
-            replicaPart = new(this, () => new ReplicatedStateStore(layout.State, host.Protector, from.Client.View, new MessageLink.Protocol.SharedStateProxy(from.Client), tokens, host.Log, layout.CarryFrom));
+            // read-only, when the replica is made. The chat preference and name files this client kept before its rows
+            // held them are moved into the rows once.
+            replicaPart = new(this, () => new ReplicatedStateStore(layout.State, host.Protector, from.Client.View, new MessageLink.Protocol.SharedStateProxy(from.Client), tokens, host.Log,
+                layout.CarryFrom, new PreferenceFolders(layout.ChatPreferences, layout.ContactNames)));
             store = new(this, () => wrapReplica?.Invoke(Replica!) ?? Replica!);
-            // The chat preferences, names and snoozes: rows of the replica, shared with the server's other clients,
-            // once the server keeps them (protocol version 3); before that, and with an older server, this PC's own
-            // files and the server's snoozes.*.
-            preferenceSource = new(this, () => new ReplicaPreferenceSource(Replica!, host.Log));
-            replicaPreferences = new(this, () => new ReplicaChatPreferences(preferenceSource.Value, new LocalChatPreferenceStore(layout.ChatPreferences), host.Log));
-            replicaNames = new(this, () => new ReplicaContactNames(preferenceSource.Value, new LocalContactNameStore(layout.ContactNames, host.Protector)));
-            replicaSnoozes = new(this, () => new ReplicaChatSnoozes(preferenceSource.Value, ports.Snoozes));
+            // The chat preferences, names and snoozes: rows of the replica, shared with the server's other clients.
+            replicaPreferences = new(this, () => new ReplicaChatPreferences(Replica!, host.Log));
+            replicaNames = new(this, () => new ReplicaContactNames(Replica!));
+            replicaSnoozes = new(this, () => new ReplicaChatSnoozes(Replica!));
             chatPreferences = new(this, () => replicaPreferences.Value);
             contactNames = new(this, () => replicaNames.Value);
             snoozes = new(this, () => new ObservedChatSnoozes(replicaSnoozes.Value));
@@ -221,11 +219,10 @@ internal sealed class ComposedClient : IDisposable
     /// <c>state.db</c>.</summary>
     public IPrivateStateStore Store => store.Value;
     public PrivateState PrivateState => privateState.Value;
-    public ReplicaPreferenceSource? PreferenceSource => preferenceSource?.Value;
     public ReplicaChatPreferences? ReplicaChatPreferences => replicaPreferences?.Value;
     public ReplicaContactNames? ReplicaContactNames => replicaNames?.Value;
     public ReplicaChatSnoozes? ReplicaChatSnoozes => replicaSnoozes?.Value;
-    /// <summary>The chat preferences: the replica's rows over their fallback files, or the files themselves.</summary>
+    /// <summary>The chat preferences: the replica's rows, or with no replica the files.</summary>
     public ILocalChatPreferences ChatPreferences => chatPreferences.Value;
     /// <summary>The names for people, likewise.</summary>
     public ILocalContactNames ContactNames => contactNames.Value;

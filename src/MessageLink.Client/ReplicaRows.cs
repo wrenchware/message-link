@@ -9,36 +9,9 @@ using MessageLink.Protocol;
 namespace MessageLink.Client;
 
 /// <summary>
-/// Where the stores that were files draw from in a client of a server (<c>local</c> and <c>remote</c>): the rows of the
-/// replica once its server keeps shared state (<see cref="ServerView.KeepsState"/>), and otherwise the files (a server
-/// without the store keeps no such rows, and nothing kept there is lost). The sample never makes one: it keeps its
-/// files.
-/// </summary>
-/// <remarks>
-/// Decided per call from the server view (<see cref="ServerView.RowsVersion"/>), which is the connection's version once
-/// settled (or not yet told of) and the last version heard otherwise, so a launch draws from where the last connection
-/// did. The rows of a client that has never met such a server start empty: what this PC kept in its files moves with
-/// the migration, not here. A change of source is logged once:
-/// <c>shared preferences source=rows|files host_protocol=</c>.
-/// </remarks>
-internal sealed class ReplicaPreferenceSource(ReplicatedStateStore replica, Action<string>? log = null)
-{
-    private int last = -1;
-
-    public ReplicatedStateStore Replica => replica;
-
-    public async ValueTask<bool> RowsAsync(CancellationToken cancellationToken = default)
-    {
-        var version = await replica.RowsVersionAsync(cancellationToken).ConfigureAwait(false);
-        var rows = ServerView.KeepsState(version);
-        if (Interlocked.Exchange(ref last, rows ? 1 : 0) != (rows ? 1 : 0)) log?.Invoke($"shared preferences source={(rows ? "rows" : "files")} host_protocol={version}");
-        return rows;
-    }
-}
-
-/// <summary>
 /// One category of the replica (<c>chatpref:</c>, <c>name:</c> or <c>snooze:</c>), held in memory: read whole once,
-/// then kept by this PC's own writes and by the replica's <see cref="ReplicatedStateStore.RemoteChanged"/>. The list
+/// after this client's preference files are moved into the rows (<see cref="ReplicatedStateStore.FilesMoved"/>), then
+/// kept by this PC's own writes and by the replica's <see cref="ReplicatedStateStore.RemoteChanged"/>. The list
 /// asks for every conversation's pin, mute, snooze and names on every draw (thousands of reads an evening), which the
 /// files answered with a look at the folder; a query each would open the replica's file each time.
 /// </summary>
@@ -106,6 +79,7 @@ internal sealed class ReplicaRows : IDisposable
     private async Task<Dictionary<string, byte[]>> LoadCoreAsync(CancellationToken cancellationToken)
     {
         if (rows is { } held) return held;
+        await replica.FilesMoved.WaitAsync(cancellationToken).ConfigureAwait(false);
         var loaded = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         foreach (var (key, value) in await replica.ReadPrefixAsync(prefix, cancellationToken).ConfigureAwait(false)) loaded[key] = value;
         rows = loaded;
@@ -153,13 +127,13 @@ internal sealed class ReplicaRows : IDisposable
 /// <summary>
 /// Pin, mute (timed or not), marked unread, archive on this PC and a service mute set aside, as rows
 /// <c>chatpref:&lt;H(profile, chat)&gt;.&lt;setting&gt;</c> holding the files' own JSON
-/// (<see cref="LocalChatPreferenceStore"/>), or the files themselves while the server keeps no such rows.
+/// (<see cref="LocalChatPreferenceStore"/>).
 /// </summary>
-internal sealed class ReplicaChatPreferences(ReplicaPreferenceSource source, LocalChatPreferenceStore files, Action<string>? log = null) : ILocalChatPreferences, IDisposable
+internal sealed class ReplicaChatPreferences(ReplicatedStateStore replica, Action<string>? log = null) : ILocalChatPreferences, IDisposable
 {
     private static readonly LocalChatPreferences Empty = new();
     private static readonly Task<LocalChatPreferences> EmptyTask = Task.FromResult(Empty);
-    private readonly ReplicaRows rows = new(source.Replica, SharedCategories.ChatPreference);
+    private readonly ReplicaRows rows = new(replica, SharedCategories.ChatPreference);
     // Decoded values keyed by the immutable raw byte[] from ReplicaRows: automatically invalidated on write/refresh/reset.
     private readonly ConditionalWeakTable<byte[], StrongBox<LocalChatPreferenceStore.Read>> decoded = new();
     private int unreadable;
@@ -170,23 +144,11 @@ internal sealed class ReplicaChatPreferences(ReplicaPreferenceSource source, Loc
 
     private static string Key(string profile, string chatId, ChatSetting setting) => SharedCategories.ChatPreferenceKey(profile, chatId, setting.ToString());
 
-    public Task<LocalChatPreferences> GetAsync(string profile, string chatId, CancellationToken cancellationToken = default)
-    {
-        var useRows = source.RowsAsync(cancellationToken);
-        if (useRows.IsCompletedSuccessfully)
-        {
-            if (!useRows.Result) return files.GetAsync(profile, chatId, cancellationToken);
-            if (rows.TryGetLoaded(out var loaded)) return GetLoaded(loaded, profile, chatId);
-        }
-        return GetSlowAsync(useRows, profile, chatId, cancellationToken);
-    }
+    public Task<LocalChatPreferences> GetAsync(string profile, string chatId, CancellationToken cancellationToken = default) =>
+        rows.TryGetLoaded(out var loaded) ? GetLoaded(loaded, profile, chatId) : GetSlowAsync(profile, chatId, cancellationToken);
 
-    private async Task<LocalChatPreferences> GetSlowAsync(ValueTask<bool> useRows, string profile, string chatId, CancellationToken cancellationToken)
-    {
-        if (!await useRows.ConfigureAwait(false)) return await files.GetAsync(profile, chatId, cancellationToken).ConfigureAwait(false);
-        var loaded = await rows.LoadedAsync(cancellationToken).ConfigureAwait(false);
-        return GetLoadedValue(loaded, profile, chatId);
-    }
+    private async Task<LocalChatPreferences> GetSlowAsync(string profile, string chatId, CancellationToken cancellationToken) =>
+        GetLoadedValue(await rows.LoadedAsync(cancellationToken).ConfigureAwait(false), profile, chatId);
 
     private Task<LocalChatPreferences> GetLoaded(Dictionary<string, byte[]> loaded, string profile, string chatId)
     {
@@ -242,11 +204,6 @@ internal sealed class ReplicaChatPreferences(ReplicaPreferenceSource source, Loc
     public async Task SetAsync(string profile, string chatId, ChatSetting setting, bool value, CancellationToken cancellationToken = default)
     {
         if (!LocalChatPreferenceStore.Local.Contains(setting)) throw new ArgumentException("Only pin, mute, marked unread and archive on this PC are local settings.");
-        if (!await source.RowsAsync(cancellationToken).ConfigureAwait(false))
-        {
-            await files.SetAsync(profile, chatId, setting, value, cancellationToken).ConfigureAwait(false);
-            return;
-        }
         // As the files: an unmute or an archive lifted removes the row, and the rest are written whole.
         await (setting switch
         {
@@ -259,33 +216,20 @@ internal sealed class ReplicaChatPreferences(ReplicaPreferenceSource source, Loc
 
     public async Task SetMutedAsync(string profile, string chatId, bool muted, DateTimeOffset? until, CancellationToken cancellationToken = default)
     {
-        if (!await source.RowsAsync(cancellationToken).ConfigureAwait(false))
-        {
-            await files.SetMutedAsync(profile, chatId, muted, until, cancellationToken).ConfigureAwait(false);
-            return;
-        }
         if (muted) await WriteAsync(profile, chatId, ChatSetting.Muted, new(1, true, Until: until?.ToUnixTimeMilliseconds()), cancellationToken).ConfigureAwait(false);
         else await rows.WriteAsync(Key(profile, chatId, ChatSetting.Muted), null, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task SetAsideServiceMuteAsync(string profile, string chatId, ServiceMute serviceMute, CancellationToken cancellationToken = default)
-    {
-        if (!await source.RowsAsync(cancellationToken).ConfigureAwait(false))
-        {
-            await files.SetAsideServiceMuteAsync(profile, chatId, serviceMute, cancellationToken).ConfigureAwait(false);
-            return;
-        }
-        await WriteAsync(profile, chatId, ChatSetting.Muted, new(1, false, Until: serviceMute.Key), cancellationToken).ConfigureAwait(false);
-    }
+    public Task SetAsideServiceMuteAsync(string profile, string chatId, ServiceMute serviceMute, CancellationToken cancellationToken = default) =>
+        WriteAsync(profile, chatId, ChatSetting.Muted, new(1, false, Until: serviceMute.Key), cancellationToken);
 
     private Task WriteAsync(string profile, string chatId, ChatSetting setting, LocalChatPreferenceStore.Entry entry, CancellationToken cancellationToken) =>
         rows.WriteAsync(Key(profile, chatId, setting), JsonSerializer.SerializeToUtf8Bytes(entry, LocalChatPreferenceStore.Writing), cancellationToken);
 
     /// <summary>The Google reset's sweep (<see cref="LocalChatPreferenceStore.Forget"/>): these conversations' settings
-    /// removed, from wherever they are kept now.</summary>
+    /// removed.</summary>
     public async Task<int> ForgetAsync(string profile, IEnumerable<string> chatIds, CancellationToken cancellationToken = default)
     {
-        if (!await source.RowsAsync(cancellationToken).ConfigureAwait(false)) return await Task.Run(() => files.Forget(profile, chatIds), cancellationToken).ConfigureAwait(false);
         var held = (await rows.AllAsync(cancellationToken).ConfigureAwait(false)).Select(row => row.Key).ToHashSet(StringComparer.Ordinal);
         var removed = 0;
         foreach (var id in chatIds)
@@ -302,34 +246,22 @@ internal sealed class ReplicaChatPreferences(ReplicaPreferenceSource source, Loc
     public void Dispose() => rows.Dispose();
 }
 
-/// <summary>Names for people, as rows <c>name:&lt;H(profile, identity)&gt;</c> holding the name as a JSON string, or
-/// the files while the server keeps no such rows.</summary>
-internal sealed class ReplicaContactNames(ReplicaPreferenceSource source, LocalContactNameStore files) : ILocalContactNames, IDisposable
+/// <summary>Names for people, as rows <c>name:&lt;H(profile, identity)&gt;</c> holding the name as a JSON
+/// string.</summary>
+internal sealed class ReplicaContactNames(ReplicatedStateStore replica) : ILocalContactNames, IDisposable
 {
     private static readonly Task<string?> NullTask = Task.FromResult<string?>(null);
-    private readonly ReplicaRows rows = new(source.Replica, SharedCategories.ContactName);
+    private readonly ReplicaRows rows = new(replica, SharedCategories.ContactName);
     private readonly ConditionalWeakTable<byte[], StrongBox<string?>> decoded = new();
 
     /// <inheritdoc cref="ReplicaChatPreferences.Rows"/>
     public ReplicaRows Rows => rows;
 
-    public Task<string?> GetAsync(string profile, string identity, CancellationToken cancellationToken = default)
-    {
-        var useRows = source.RowsAsync(cancellationToken);
-        if (useRows.IsCompletedSuccessfully)
-        {
-            if (!useRows.Result) return files.GetAsync(profile, identity, cancellationToken);
-            if (rows.TryGetLoaded(out var loaded)) return GetLoaded(loaded, profile, identity);
-        }
-        return GetSlowAsync(useRows, profile, identity, cancellationToken);
-    }
+    public Task<string?> GetAsync(string profile, string identity, CancellationToken cancellationToken = default) =>
+        rows.TryGetLoaded(out var loaded) ? GetLoaded(loaded, profile, identity) : GetSlowAsync(profile, identity, cancellationToken);
 
-    private async Task<string?> GetSlowAsync(ValueTask<bool> useRows, string profile, string identity, CancellationToken cancellationToken)
-    {
-        if (!await useRows.ConfigureAwait(false)) return await files.GetAsync(profile, identity, cancellationToken).ConfigureAwait(false);
-        var loaded = await rows.LoadedAsync(cancellationToken).ConfigureAwait(false);
-        return GetLoadedValue(loaded, profile, identity);
-    }
+    private async Task<string?> GetSlowAsync(string profile, string identity, CancellationToken cancellationToken) =>
+        GetLoadedValue(await rows.LoadedAsync(cancellationToken).ConfigureAwait(false), profile, identity);
 
     private Task<string?> GetLoaded(Dictionary<string, byte[]> loaded, string profile, string identity)
     {
@@ -354,11 +286,6 @@ internal sealed class ReplicaContactNames(ReplicaPreferenceSource source, LocalC
 
     public async Task SetAsync(string profile, string identity, string? name, CancellationToken cancellationToken = default)
     {
-        if (!await source.RowsAsync(cancellationToken).ConfigureAwait(false))
-        {
-            await files.SetAsync(profile, identity, name, cancellationToken).ConfigureAwait(false);
-            return;
-        }
         var trimmed = name?.Trim();
         var key = SharedCategories.ContactName.KeyOf(profile, identity);
         if (string.IsNullOrEmpty(trimmed))
@@ -370,11 +297,9 @@ internal sealed class ReplicaContactNames(ReplicaPreferenceSource source, LocalC
         await rows.WriteAsync(key, SharedRows.Names.Encode(trimmed), cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>The Google reset's sweep (<see cref="LocalContactNameStore.Forget"/>), from wherever the names are kept
-    /// now.</summary>
+    /// <summary>The Google reset's sweep (<see cref="LocalContactNameStore.Forget"/>).</summary>
     public async Task<int> ForgetAsync(string profile, IEnumerable<string> identities, CancellationToken cancellationToken = default)
     {
-        if (!await source.RowsAsync(cancellationToken).ConfigureAwait(false)) return await Task.Run(() => files.Forget(profile, identities), cancellationToken).ConfigureAwait(false);
         var held = (await rows.AllAsync(cancellationToken).ConfigureAwait(false)).Select(row => row.Key).ToHashSet(StringComparer.Ordinal);
         var removed = 0;
         foreach (var key in identities.Select(identity => SharedCategories.ContactName.KeyOf(profile, identity)).Distinct(StringComparer.Ordinal).Where(held.Contains))
@@ -390,26 +315,20 @@ internal sealed class ReplicaContactNames(ReplicaPreferenceSource source, LocalC
 
 /// <summary>
 /// Snoozes, as rows <c>snooze:&lt;H(profile, chat)&gt;</c> naming their conversation, read from the replica: no
-/// <c>snoozes.get</c> for each conversation the list draws. While the server keeps no such rows, the server's own store
-/// over the wire (<c>snoozes.*</c>).
+/// <c>snoozes.get</c> for each conversation the list draws.
 /// </summary>
 internal sealed class ReplicaChatSnoozes : IChatSnoozes, IChangingChatSnoozes, IDisposable
 {
     private static readonly Task<DateTimeOffset?> NullTask = Task.FromResult<DateTimeOffset?>(null);
-    private readonly ReplicaPreferenceSource source;
-    private readonly IChatSnoozes host;
     private readonly ReplicaRows rows;
     private readonly ConditionalWeakTable<byte[], StrongBox<DateTimeOffset?>> decoded = new();
 
-    public ReplicaChatSnoozes(ReplicaPreferenceSource source, IChatSnoozes host)
+    public ReplicaChatSnoozes(ReplicatedStateStore replica)
     {
-        this.source = source; this.host = host;
-        rows = new(source.Replica, SharedCategories.Snooze);
-        // Another device's snooze, and the move between the server's store and the rows, reach the reminders
-        // (NotificationSnoozeService, through ObservedChatSnoozes) as a snooze set here does: Windows keeps one only
-        // while some store says so.
+        rows = new(replica, SharedCategories.Snooze);
+        // Another device's snooze reaches the reminders (NotificationSnoozeService, through ObservedChatSnoozes) as a
+        // snooze set here does: Windows keeps one only while some store says so.
         rows.Changed += (_, _) => OnChanged(this, EventArgs.Empty);
-        source.Replica.ServerVersionChanged += OnChanged;
     }
 
     /// <inheritdoc />
@@ -420,23 +339,11 @@ internal sealed class ReplicaChatSnoozes : IChatSnoozes, IChangingChatSnoozes, I
 
     private void OnChanged(object? sender, EventArgs e) => ChangedElsewhere?.Invoke(this, EventArgs.Empty);
 
-    public Task<DateTimeOffset?> GetAsync(string profile, string chatId, CancellationToken cancellationToken = default)
-    {
-        var useRows = source.RowsAsync(cancellationToken);
-        if (useRows.IsCompletedSuccessfully)
-        {
-            if (!useRows.Result) return host.GetAsync(profile, chatId, cancellationToken);
-            if (rows.TryGetLoaded(out var loaded)) return GetLoaded(loaded, profile, chatId);
-        }
-        return GetSlowAsync(useRows, profile, chatId, cancellationToken);
-    }
+    public Task<DateTimeOffset?> GetAsync(string profile, string chatId, CancellationToken cancellationToken = default) =>
+        rows.TryGetLoaded(out var loaded) ? GetLoaded(loaded, profile, chatId) : GetSlowAsync(profile, chatId, cancellationToken);
 
-    private async Task<DateTimeOffset?> GetSlowAsync(ValueTask<bool> useRows, string profile, string chatId, CancellationToken cancellationToken)
-    {
-        if (!await useRows.ConfigureAwait(false)) return await host.GetAsync(profile, chatId, cancellationToken).ConfigureAwait(false);
-        var loaded = await rows.LoadedAsync(cancellationToken).ConfigureAwait(false);
-        return GetLoadedValue(loaded, profile, chatId);
-    }
+    private async Task<DateTimeOffset?> GetSlowAsync(string profile, string chatId, CancellationToken cancellationToken) =>
+        GetLoadedValue(await rows.LoadedAsync(cancellationToken).ConfigureAwait(false), profile, chatId);
 
     private Task<DateTimeOffset?> GetLoaded(Dictionary<string, byte[]> loaded, string profile, string chatId)
     {
@@ -458,29 +365,17 @@ internal sealed class ReplicaChatSnoozes : IChatSnoozes, IChangingChatSnoozes, I
         return parsed;
     }
 
-    public async Task SetAsync(string profile, string chatId, DateTimeOffset? until, CancellationToken cancellationToken = default)
-    {
-        if (!await source.RowsAsync(cancellationToken).ConfigureAwait(false))
-        {
-            await host.SetAsync(profile, chatId, until, cancellationToken).ConfigureAwait(false);
-            return;
-        }
-        // As the stores: a moment already past is still written, so its reminder is still owed; null ends it.
-        await rows.WriteAsync(SharedCategories.Snooze.KeyOf(profile, chatId), until is { } moment ? SharedRows.Snoozes.Encode(new ChatSnooze(profile, chatId, moment)) : null,
-            cancellationToken).ConfigureAwait(false);
-    }
+    // As the stores: a moment already past is still written, so its reminder is still owed; null ends it.
+    public Task SetAsync(string profile, string chatId, DateTimeOffset? until, CancellationToken cancellationToken = default) =>
+        rows.WriteAsync(SharedCategories.Snooze.KeyOf(profile, chatId), until is { } moment ? SharedRows.Snoozes.Encode(new ChatSnooze(profile, chatId, moment)) : null,
+            cancellationToken);
 
     public async Task<IReadOnlyList<ChatSnooze>> ListAsync(CancellationToken cancellationToken = default)
     {
-        if (!await source.RowsAsync(cancellationToken).ConfigureAwait(false)) return await host.ListAsync(cancellationToken).ConfigureAwait(false);
         // A row that cannot be read is passed over, as an unreadable file is; it is not removed, since another device
         // may read it.
         return [.. (await rows.AllAsync(cancellationToken).ConfigureAwait(false)).Select(row => SharedRows.Snoozes.Decode(row.Value)).OfType<ChatSnooze>()];
     }
 
-    public void Dispose()
-    {
-        source.Replica.ServerVersionChanged -= OnChanged;
-        rows.Dispose();
-    }
+    public void Dispose() => rows.Dispose();
 }

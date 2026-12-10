@@ -17,9 +17,9 @@ using static ProtocolTransportChecks;
 using static SharedRig;
 
 // The shared state: the chat preferences, names, snoozes and pinned order as rows, protocol version 3. A client of a
-// server draws them from its replica (ReplicaChatPreferences, ReplicaContactNames, ReplicaChatSnoozes) once its server
-// keeps them, and from its files when the server keeps none; a server serves snoozes.* from its rows and takes
-// its own snooze files in once. The server is the shared-state suites' one test server and each client a composed one
+// server draws them from its replica (ReplicaChatPreferences, ReplicaContactNames, ReplicaChatSnoozes) alone, and moves
+// the preference files it kept before into those rows once (PreferenceFiles); a server serves snoozes.* from its rows
+// and takes its own snooze files in once. The server is the shared-state suites' one test server and each client a composed one
 // (SharedRig); nothing touches a provider, an account or the person's data.
 internal static class ProtocolSharedPreferenceChecks
 {
@@ -29,11 +29,14 @@ internal static class ProtocolSharedPreferenceChecks
         await SameRowsAsync();
         await TwoClientsAsync();
         await LaunchAsync();
+        await FilesMovedAsync();
+        await StaleFilesAsync();
+        await HeldFileAsync();
         await ImportAsync();
         await UnreadableImportAsync();
         await SpaceAsync();
         await HeldAsync();
-        await SettledAsync();
+        await RemindersAsync();
         Composition();
     }
 
@@ -159,7 +162,6 @@ internal static class ProtocolSharedPreferenceChecks
         var muteFile = Directory.GetFiles(root.Sub("ChatPreferences-v1"), "*.Muted.json").Select(File.ReadAllText).Order().ToArray();
         var muteRows = rows.Where(row => row.Key.EndsWith(".Muted", StringComparison.Ordinal)).Select(row => row.Value!.Value.GetRawText()).Order().ToArray();
         Check(muteFile.SequenceEqual(muteRows), "a mute's row differs from its file");
-        Check(device.Lines.Has($"^shared preferences source=rows host_protocol={ProtocolVersion.Current}$"));
 
         // The design's measure: drawing the list asks the server for no snooze.
         var asked = device.Calls.Count(ProtocolMethods.SnoozesGet);
@@ -224,11 +226,10 @@ internal static class ProtocolSharedPreferenceChecks
             await device.Preferences.SetAsync(Profile, "messenger:pin", ChatSetting.Pinned, true);
             await Until(async () => await device.Replica.PendingCountAsync() == 0, "the pin reaching the host");
         }
-        // The next launch, with the server not there yet: the replica remembers its server keeps the rows, so the list
-        // draws them, not the files.
+        // The next launch, with the server not there yet: the list draws the rows the replica kept.
         host.Down = true;
         using var again = new TestClient(host, folder);
-        Check(!again.Client.IsConnected && await again.Source.RowsAsync() && (await again.Preferences.GetAsync(Profile, "messenger:pin")).Pinned, "a launch before the connection drew the files");
+        Check(!again.Client.IsConnected && (await again.Preferences.GetAsync(Profile, "messenger:pin")).Pinned, "a launch before the connection did not draw the rows");
         // A write made then waits for the server, and goes once it is back.
         await again.Snoozes.SetAsync(Profile, "messenger:snoozed", SnoozeEnds);
         Check(await again.Replica.PendingCountAsync() == 1);
@@ -236,6 +237,126 @@ internal static class ProtocolSharedPreferenceChecks
         await Until(async () => await again.Replica.PendingCountAsync() == 0, "the snooze reaching the host");
         Check((await host.Snoozes.ListAsync()).Single().Until == SnoozeEnds);
         Console.WriteLine("PASS A client whose host kept the rows draws them at its next launch before it connects, and a snooze set then reaches the host once it is back");
+    }
+
+    // ---- The files a client kept before its rows held them ----
+
+    // This PC's preference and name files as a client from before shared rows kept them beside its replica, and the
+    // list they draw (no snooze: a client's snoozes were always the server's).
+    private static async Task<Drawn> FilesAsync(string folder, IStateProtector protector)
+    {
+        var preferences = new LocalChatPreferenceStore(Path.Combine(folder, "ChatPreferences-v1"));
+        var names = new LocalContactNameStore(Path.Combine(folder, "ContactNames-v1"), protector);
+        var snoozes = new SealedChatSnoozeStore(Path.Combine(folder, "no-snoozes"), protector);
+        await ChooseAsync(preferences, names, new SealedChatSnoozeStore(Path.Combine(folder, "snoozes-left-out"), protector));
+        var drawn = await DrawAsync(new LocalPreferenceChatReader(new ListedChats(List), preferences, new FakeTokens(LocalKey), names, snoozes));
+        Directory.Delete(Path.Combine(folder, "snoozes-left-out"), recursive: true);
+        return drawn;
+    }
+
+    private static int FileCount(string folder) =>
+        new[] { "ChatPreferences-v1", "ContactNames-v1" }.Sum(sub => Directory.Exists(Path.Combine(folder, sub)) ? Directory.GetFiles(Path.Combine(folder, sub)).Length : 0);
+
+    private static async Task FilesMovedAsync()
+    {
+        using var root = new Folder();
+        var protector = new CopyingProtector();
+        var folder = root.Sub("device");
+        var fromFiles = await FilesAsync(folder, protector);
+        // An archive written before every archive kept its moment: the file's own time is what it showed.
+        var archivedAt = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.AddDays(-3).ToUnixTimeMilliseconds());
+        var oldArchive = Path.Combine(folder, "ChatPreferences-v1", NotificationIdentity.Hash(Profile + "\n" + "instagram:old") + ".Archived.json");
+        await File.WriteAllTextAsync(oldArchive, "{\"Version\":1,\"Value\":true}");
+        File.SetLastWriteTimeUtc(oldArchive, archivedAt.UtcDateTime);
+        var files = FileCount(folder);
+        // Another device's timed mute of one of the same conversations is on the server already.
+        using var host = new TestServer();
+        var serverMute = DateTimeOffset.FromUnixTimeMilliseconds(MuteEnds.AddHours(2).ToUnixTimeMilliseconds());
+        await host.Store.PutAsync(new StatePutParams(ProtocolClient.NewOperationId(), [new SharedWrite(SharedCategories.ChatPreferenceKey(Profile, "messenger:timed", nameof(ChatSetting.Muted)),
+            JsonSerializer.SerializeToElement(new LocalChatPreferenceStore.Entry(1, true, Until: serverMute.ToUnixTimeMilliseconds()), LocalChatPreferenceStore.Writing))]));
+
+        // A launch with no replica yet and the server not reached: the rows show what the files showed, and the files
+        // are gone.
+        using (var device = new TestClient(host, folder, startCut: true, chats: new ListedChats(List), protector: protector))
+        {
+            var before = await DrawAsync(device.Reader);
+            Check(before.Json == fromFiles.Json, "the rows before the first sync show other than the files: " + before.Json + " | " + fromFiles.Json);
+            Check((await device.Preferences.GetAsync(Profile, "instagram:old")).ArchivedAt == archivedAt, "an archive without its moment lost the file's time");
+            Check(FileCount(folder) == 0 && !Directory.Exists(Path.Combine(folder, "ChatPreferences-v1")) && !Directory.Exists(Path.Combine(folder, "ContactNames-v1")), "the files were left");
+            Check(device.Lines.Has($"^shared files moved preferences={files - 1} names=1 carried={files} unreadable=0 left=0$"), string.Join(" | ", device.Lines.All.Where(line => line.StartsWith("shared files", StringComparison.Ordinal))));
+
+            // The first sync: the same list, but for the mute another device had set, which the server keeps.
+            device.Mend();
+            await device.SyncedAsync();
+            await device.SettledAsync("the moved rows reaching the host");
+            await Until(async () => (await device.Preferences.GetAsync(Profile, "messenger:timed")).MutedUntil == serverMute, "the server's mute over the file's");
+            var after = await DrawAsync(device.Reader);
+            Check(after.Rows["messenger:timed"].MutedUntil == serverMute, "a file was written over the server's row");
+            Check(JsonSerializer.Serialize(after.Rows.Values.Where(chat => chat.Id != "messenger:timed")) == JsonSerializer.Serialize(fromFiles.Rows.Values.Where(chat => chat.Id != "messenger:timed")),
+                "the rows after the first sync show other than the files: " + after.Json);
+            var rows = await host.RowsAsync();
+            Check(rows.Count(row => row.Key.StartsWith("chatpref:", StringComparison.Ordinal)) == files - 1 && rows.Count(row => row.Key.StartsWith("name:", StringComparison.Ordinal)) == 1,
+                string.Join(",", rows.Select(row => row.Key[..8])));
+            // Nothing logged names a key, a name or a conversation.
+            foreach (var line in device.Lines.All) Check(!line.Contains("Named", StringComparison.Ordinal) && !Regex.IsMatch(line, "[0-9A-F]{40}"), line);
+        }
+        // The next start moves nothing.
+        using var again = new TestClient(host, folder, chats: new ListedChats(List), protector: protector);
+        await again.SyncedAsync();
+        Check((await DrawAsync(again.Reader)).Rows["messenger:pin"].IsPinned && !again.Lines.Has("^shared files"), "the next start moved files again");
+        Console.WriteLine("PASS A client from before shared rows shows the pins, mutes, marks, archives and names of its files from its rows before and after the first sync, the server's own row winning; the files are gone and the next start moves nothing");
+    }
+
+    // A client whose server already kept the rows never showed its files: they go, and nothing of them comes back.
+    private static async Task StaleFilesAsync()
+    {
+        using var root = new Folder();
+        var protector = new CopyingProtector();
+        var folder = root.Sub("device");
+        using var host = new TestServer();
+        using (var first = new TestClient(host, folder, protector: protector))
+        {
+            await first.SyncedAsync();
+            await first.Preferences.SetAsync(Profile, "messenger:named", ChatSetting.Pinned, true);
+            await first.SettledAsync("the pin reaching the host");
+        }
+        await FilesAsync(folder, protector);
+        host.Down = true;
+        using var device = new TestClient(host, folder, chats: new ListedChats(List), protector: protector);
+        var drawn = await DrawAsync(device.Reader);
+        Check(drawn.Rows["messenger:named"].IsPinned && !drawn.Rows["messenger:pin"].IsPinned && drawn.Rows["messenger:named"].Title != "Named Seven", "stale files were shown: " + drawn.Json);
+        Check(FileCount(folder) == 0 && device.Lines.Has("^shared files moved preferences=5 names=1 carried=0 unreadable=0 left=0$"), "the stale files were not removed");
+        host.Down = false;
+        await device.SyncedAsync();
+        await device.SettledAsync("nothing waiting");
+        Check((await host.RowsAsync()).Count(row => row.Key.StartsWith("chatpref:", StringComparison.Ordinal)) == 1, "a stale file reached the host");
+        Console.WriteLine("PASS A client whose server kept the rows removes the files it never showed, unread, and nothing of them reaches the server");
+    }
+
+    // A move stopped half way (a file another program held open) finishes at the next start, though the first sync
+    // since told the replica its server keeps the rows: the move's own mark, not the version heard, says it is owed.
+    private static async Task HeldFileAsync()
+    {
+        using var root = new Folder();
+        var protector = new CopyingProtector();
+        var folder = root.Sub("device");
+        var fromFiles = await FilesAsync(folder, protector);
+        var nameFile = Directory.GetFiles(Path.Combine(folder, "ContactNames-v1")).Single();
+        using var host = new TestServer();
+        using (var held = new FileStream(nameFile, FileMode.Open, FileAccess.Read, FileShare.None))
+        using (var device = new TestClient(host, folder, startCut: true, chats: new ListedChats(List), protector: protector))
+        {
+            Check(File.Exists(nameFile) && (await DrawAsync(device.Reader)).Rows["messenger:named"].Title != fromFiles.Rows["messenger:named"].Title, "a held file was read");
+            Check(device.Lines.Has("^shared files moved preferences=5 names=1 carried=5 unreadable=0 left=1$"), string.Join(" | ", device.Lines.All.Where(line => line.StartsWith("shared files", StringComparison.Ordinal))));
+            device.Mend();
+            await device.SyncedAsync();
+            await device.SettledAsync("the moved rows reaching the host");
+        }
+        using var again = new TestClient(host, folder, chats: new ListedChats(List), protector: protector);
+        await again.SyncedAsync();
+        Check(again.Lines.Has("^shared files moved preferences=0 names=1 carried=1 unreadable=0 left=0$") && FileCount(folder) == 0, "the rest of the move was not carried");
+        Check((await DrawAsync(again.Reader)).Json == fromFiles.Json, "the list after the move finished shows other than the files: " + (await DrawAsync(again.Reader)).Json);
+        Console.WriteLine("PASS A move stopped half way by a file held open carries the rest at the next start, after a sync that heard rows kept, and the list is the files' list");
     }
 
     // ---- The server's own snooze files, taken in once ----
@@ -508,41 +629,19 @@ internal static class ProtocolSharedPreferenceChecks
         Console.WriteLine("PASS Writes held for a version 2 host fold into one per key as they are queued, and a version 3 row noted to be read back is left alone until a host that knows it answers");
     }
 
-    // ---- The move to the rows waits for the rows ----
+    // ---- Another device's snooze reaches the reminders ----
 
-    // Holds every state.sync until let go.
-    private sealed class HeldSync(SharedStateStore store, Task release) : ISharedState
-    {
-        public async Task<StateSyncResult> SyncAsync(StateSyncParams request, int protocol, CancellationToken cancellationToken = default)
-        {
-            await release.WaitAsync(cancellationToken);
-            return await store.SyncAsync(request, protocol, cancellationToken);
-        }
-        public Task<StateGetResult> GetAsync(StateGetParams request, int protocol, CancellationToken cancellationToken = default) => store.GetAsync(request, protocol, cancellationToken);
-        public Task<StatePutResult> PutAsync(StatePutParams request, int protocol, CancellationToken cancellationToken = default) => store.PutAsync(request, protocol, cancellationToken);
-    }
-
-    private static async Task SettledAsync()
+    private static async Task RemindersAsync()
     {
         using var root = new Folder();
         using var host = new TestServer();
-        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        host.Serving = new HeldSync(host.Store, release.Task);
         using var device = new TestClient(host, root.Sub("device"));
         // What the window composes: the reminders follow ObservedChatSnoozes.Changed (NotificationSnoozeService).
         var observed = device.Composed.Snoozes;
         var changes = 0;
         observed.Changed += (_, _) => Interlocked.Increment(ref changes);
-        await Until(() => device.Client.IsConnected, "the connection");
-        // Connected at version 3, its first sync not applied: still where the last settled connection left it (none:
-        // the server's store), never an empty replica.
-        Check(device.Client.Version == ProtocolVersion.Current && !await device.Source.RowsAsync(), "the rows were used before the connection's sync");
-        release.SetResult();
         await device.SyncedAsync();
-        Check(await device.Source.RowsAsync(), "the rows were not used after the sync");
-        await Until(() => Volatile.Read(ref changes) >= 1, "the move to the rows reaching the reminders");
         // Another device's snooze reaches the reminders as a change, with no set here.
-        host.Serving = null;
         using var other = new TestClient(host, root.Sub("other"));
         await other.SyncedAsync();
         Check((await observed.ListAsync()).Count == 0);
@@ -550,7 +649,7 @@ internal static class ProtocolSharedPreferenceChecks
         await other.Snoozes.SetAsync(Profile, "messenger:snoozed", SnoozeEnds);
         await Until(() => Volatile.Read(ref changes) > before, "the other device's snooze reaching the reminders");
         Check((await observed.ListAsync()).Single().ChatId == "messenger:snoozed");
-        Console.WriteLine("PASS A client draws from the rows only once its connection's first sync is applied, and the move to them and another device's snooze both reach the reminders (ObservedChatSnoozes.Changed)");
+        Console.WriteLine("PASS Another device's snooze reaches the reminders (ObservedChatSnoozes.Changed) with no set here");
     }
 
     // ---- Who registers what ----
@@ -560,7 +659,7 @@ internal static class ProtocolSharedPreferenceChecks
         // The ports alone register none of it: the stores are AddLocal's, over the replica.
         var ports = new ServiceCollection();
         ClientPortRegistrations.AddPorts(ports, _ => throw new InvalidOperationException());
-        var replicaTypes = new[] { typeof(ReplicaPreferenceSource), typeof(ReplicaChatSnoozes), typeof(ILocalChatPreferences), typeof(ILocalContactNames), typeof(IChatSnoozes) };
+        var replicaTypes = new[] { typeof(ReplicaChatSnoozes), typeof(ILocalChatPreferences), typeof(ILocalContactNames), typeof(IChatSnoozes) };
         Check(!ports.Any(descriptor => replicaTypes.Contains(descriptor.ServiceType)), "the ports register a preference store");
         // The sample keeps the file stores in its own folder and its snoozes for its run (its port set's), and names
         // none of the row stores.
@@ -570,14 +669,14 @@ internal static class ProtocolSharedPreferenceChecks
         sample.AddSingleton<IUiDispatcher, AtOnceDispatcher>();
         MessageLink.App.SampleConversations.Configure(sample);
         Check(sample.Single(descriptor => descriptor.ServiceType == typeof(ILocalChatPreferences)).ImplementationFactory is not null
-            && sample.Any(descriptor => descriptor.ServiceType == typeof(ILocalContactNames)) && !sample.Any(descriptor => replicaTypes[..2].Contains(descriptor.ServiceType)), "the sample lost its file stores");
+            && sample.Any(descriptor => descriptor.ServiceType == typeof(ILocalContactNames)) && !sample.Any(descriptor => descriptor.ServiceType == typeof(ReplicaChatSnoozes)), "the sample lost its file stores");
         using (var provider = sample.BuildServiceProvider())
             Check(provider.GetRequiredService<ILocalChatPreferences>() is LocalChatPreferenceStore && provider.GetRequiredService<ILocalContactNames>() is LocalContactNameStore, "the sample's stores are not this PC's files");
-        // The observed snoozes are the replica's rows over the port set's, or with no replica the port set's own: the
-        // client composition's, never the app's.
+        // The observed snoozes are the replica's rows, or with no replica the port set's own: the client composition's,
+        // never the app's.
         var app = Clean("src/MessageLink.App/App.xaml.cs") + Clean("src/MessageLink.App/App.Protocol.cs");
         var client = Clean("src/MessageLink.Client/ComposedClient.cs");
-        Check(client.Contains("new ReplicaChatSnoozes(preferenceSource.Value, ports.Snoozes)", StringComparison.Ordinal)
+        Check(client.Contains("new ReplicaChatSnoozes(Replica!)", StringComparison.Ordinal)
             && client.Contains("new ObservedChatSnoozes(replicaSnoozes.Value)", StringComparison.Ordinal) && client.Contains("new ObservedChatSnoozes(ports.Snoozes)", StringComparison.Ordinal)
             && !app.Contains("ObservedChatSnoozes", StringComparison.Ordinal) && !app.Contains("ProtectedChatSnoozeStore", StringComparison.Ordinal)
             && !app.Contains("ReplicaChatPreferences", StringComparison.Ordinal) && !app.Contains("ReplicaContactNames", StringComparison.Ordinal), "the app composes the stores otherwise");
@@ -585,7 +684,7 @@ internal static class ProtocolSharedPreferenceChecks
         var local = new ServiceCollection();
         ClientPortRegistrations.AddLocal(local, _ => throw new InvalidOperationException());
         Check(local.Count(descriptor => descriptor.ServiceType == typeof(ILocalChatPreferences)) == 1 && local.Count(descriptor => descriptor.ServiceType == typeof(ILocalContactNames)) == 1
-            && local.Any(descriptor => descriptor.ServiceType == typeof(ReplicaChatSnoozes)) && local.Any(descriptor => descriptor.ServiceType == typeof(ReplicaPreferenceSource)));
+            && local.Any(descriptor => descriptor.ServiceType == typeof(ReplicaChatSnoozes)));
         Check(!local.Any(descriptor => descriptor.ImplementationType == typeof(LocalChatPreferenceStore)), "a client still registers the files themselves");
         // Only the two servers serve snoozes from rows, over their own files.
         foreach (var file in Directory.EnumerateFiles(Path.Combine(RepositoryRoot(), "src"), "*.cs", SearchOption.AllDirectories))
@@ -598,6 +697,6 @@ internal static class ProtocolSharedPreferenceChecks
         // (ServerCompositionChecks); the PC's protected ones are Windows' own, which the harness cannot build, so they
         // are read from its adapter.
         Check(Clean("src/MessageLink.Server.Windows/WindowsServerStartup.cs").Contains("new ProtectedChatSnoozeStore(AppPaths.Combine(ProtectedChatSnoozeStore.FolderName))", StringComparison.Ordinal));
-        Console.WriteLine("PASS Only a client of a server registers the row stores (over the replica, falling back on the files and the proxy); the sample keeps the files in its own folder, and only the two servers serve snoozes from rows");
+        Console.WriteLine("PASS Only a client of a server registers the row stores (over the replica alone); the sample keeps the files in its own folder, and only the two servers serve snoozes from rows");
     }
 }

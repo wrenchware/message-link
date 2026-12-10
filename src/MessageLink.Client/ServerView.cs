@@ -1,5 +1,3 @@
-using MessageLink.Protocol;
-
 namespace MessageLink.Client;
 
 /// <summary>
@@ -10,60 +8,27 @@ namespace MessageLink.Client;
 /// </summary>
 /// <param name="Connected">The connection's protocol version while one is up, as the client negotiated it; null with
 /// none.</param>
-/// <param name="KeepsNone">The server keeps no shared state (a server without the store), as the replica found when
-/// the connection it last took up began: until its worker takes up a new connection, that is still the last one's
-/// word.</param>
 /// <param name="Told">The replica has been told of the connection that is up (its Connected handler is a moment behind
 /// the client's).</param>
 /// <param name="Settled">As many connections have settled as the replica was told of (true before any): its first sync
-/// applied, or it keeps no shared state.</param>
+/// applied.</param>
 /// <param name="EverSettled">A connection has settled during this run: before one has, what the rows hold is last
 /// run's.</param>
 /// <param name="LastHeard">The version the server last settled on, as the replica keeps it for the next launch: 0
-/// before any is heard, or before it is read, and <see cref="NoneKept"/> for a server that keeps no shared state.
-/// Any other is a version of a server that keeps it, older than every server a client meets now
-/// (<see cref="ProtocolVersion.OldestServer"/>) only in a file last settled on such a server (the replica's file moves
-/// a 2 from then, which kept none of the preference rows, onto <see cref="NoneKept"/>).</param>
-internal readonly record struct ServerView(int? Connected, bool KeepsNone, bool Told, bool Settled, bool EverSettled, int LastHeard)
+/// before any is heard, or before it is read.</param>
+internal readonly record struct ServerView(int? Connected, bool Told, bool Settled, bool EverSettled, int LastHeard)
 {
-    /// <summary>
-    /// The version a server that keeps no shared state is heard as, and kept as for the next launch. A replica has kept
-    /// it so since the first protocol, whose servers kept none.
-    /// </summary>
-    public const int NoneKept = 1;
-
-    /// <summary>Whether a version heard is one of a server that keeps shared state, whose rows the stores that were
-    /// files and the private reading choice draw from.</summary>
-    public static bool KeepsState(int version) => version > NoneKept;
-
-    // The connection's version as the rows go by it.
-    private int? Connection => Connected is null ? null : KeepsNone ? NoneKept : Connected;
-
     /// <summary>
     /// The rows held here are not known to be the server's now: a connection is up that the replica has not been told
     /// of or that has not settled (its version is not the one the rows belong to), or there is none and none settled
     /// during this run (another device may have changed the server since).
     /// </summary>
-    public bool Settling => Connection is not null ? !Told || !Settled : !EverSettled;
+    public bool Settling => Connected is not null ? !Told || !Settled : !EverSettled;
 
     /// <summary>
     /// The version the server is known to speak: the connection's once the replica has been told of it and it settled,
     /// otherwise the last one heard. Whether a row is kept (<see cref="ReplicatedStateStore.Shares"/>) and the shared
     /// private-reading choice go by it.
     /// </summary>
-    public int Version => Connection is { } version && Told && Settled ? version : LastHeard;
-
-    /// <summary>
-    /// <see cref="RowsVersion"/> is the connection's, and needs no version read from the replica's file
-    /// (<see cref="ReplicatedStateStore.RowsVersionAsync"/>).
-    /// </summary>
-    public bool RowsByConnection => Connection is not null && Settled;
-
-    /// <summary>
-    /// The version the preference rows go by: the connection's
-    /// once as many connections have settled as the replica was told of, otherwise the last one heard. A connection the
-    /// replica has not been told of yet answers with its version here for that moment, where <see cref="Version"/>
-    /// waits for it.
-    /// </summary>
-    public int RowsVersion => RowsByConnection ? Connection!.Value : LastHeard;
+    public int Version => Connected is { } version && Told && Settled ? version : LastHeard;
 }

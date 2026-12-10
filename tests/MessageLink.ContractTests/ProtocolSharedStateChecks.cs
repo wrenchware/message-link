@@ -1342,14 +1342,15 @@ internal static class ProtocolSharedStateChecks
     // ---- Who registers what ----
 
     // The replica reaches the server only through what it is given: the connection as it follows it, which asks nothing
-    // (IConnectionView), and the shared state, which writes rows (ISharedState). It takes nothing else of the protocol,
-    // and no field of it or of a type nested in it (its closures and state machines too) holds the client or anything
+    // (IConnectionView), and the shared state, which writes rows (ISharedState); the rest are local paths and the log. It
+    // takes nothing else of the protocol, and no field of it or of a type nested in it (its closures and state machines
+    // too) holds the client or anything
     // made over it, so nothing it keeps leads to a provider's mutation.
     private static async Task NoPathToMutationsAsync()
     {
         var replica = typeof(ReplicatedStateStore);
         Check(replica.GetConstructors() is [var constructor] && constructor.GetParameters().Select(parameter => parameter.ParameterType)
-            .SequenceEqual([typeof(string), typeof(IStateProtector), typeof(IConnectionView), typeof(ISharedState), typeof(IAccessTokenStore), typeof(Action<string>), typeof(string)]),
+            .SequenceEqual([typeof(string), typeof(IStateProtector), typeof(IConnectionView), typeof(ISharedState), typeof(IAccessTokenStore), typeof(Action<string>), typeof(string), typeof(PreferenceFolders)]),
             "the replica's constructor takes more than the connection's view and the shared state");
         static IEnumerable<Type> Nested(Type type) => [type, .. type.GetNestedTypes(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).SelectMany(Nested)];
         static bool OverClient(Type type) => type == typeof(ProtocolClient) ||

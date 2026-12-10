@@ -82,16 +82,12 @@ internal static class ClientPortRegistrations
             var connection = sp.GetRequiredService<ProtocolSeams>();
             return (new ClientRows.Replica(connection.Client, connection.State, connection.Scheduled), ClientLayout.Window(AppPaths.DataRoot, connection.ServerId));
         });
-        // The private reading choice as one setting for every device: rows of the replica from a server that keeps them (protocol version 7), otherwise
-        // this PC's saved choice, and private for every service until the replica knows which. Only here: the sample keeps the saved choice, and
-        // App.xaml.cs starts its PrivateReading from it. StartLocalProtocol resolves this, so it decides before anything is read.
-        collection.AddSingleton(sp =>
-        {
-            var shared = new SharedPrivateReading(sp.GetRequiredService<ReplicatedStateStore>(), sp.GetRequiredService<MessageLink.Presentation.Services.PrivateReading>(),
-                sp.GetRequiredService<IAccessTokenStore>(), () => AppPreferences.PrivateReading, services => AppPreferences.PrivateReading = [.. services], AppLog.Write);
-            AppPreferences.Changed += shared.LocalChanged;
-            return shared;
-        });
+        // The private reading choice as one setting for every device: rows of the replica, and private for every service until the replica knows
+        // them. Only here: the sample keeps the saved choice, and App.xaml.cs starts its PrivateReading from it. StartLocalProtocol resolves this, so
+        // it decides before anything is read.
+        collection.AddSingleton(sp => new SharedPrivateReading(sp.GetRequiredService<ReplicatedStateStore>(),
+            sp.GetRequiredService<MessageLink.Presentation.Services.PrivateReading>(), sp.GetRequiredService<IAccessTokenStore>(),
+            services => AppPreferences.PrivateReading = [.. services], AppLog.Write));
         collection.AddSingleton<ProviderAvatarReader>();
         return client;
     }
@@ -172,7 +168,6 @@ internal static class ClientPortRegistrations
         collection.AddSingleton(sp => Of(sp).Feed);
         if (!replica) return client;
         collection.AddSingleton(sp => client.Of(sp).Replica!);
-        collection.AddSingleton(sp => Of(sp).PreferenceSource!);
         collection.AddSingleton(sp => Of(sp).ReplicaChatPreferences!);
         collection.AddSingleton(sp => Of(sp).ReplicaContactNames!);
         collection.AddSingleton(sp => Of(sp).ReplicaChatSnoozes!);

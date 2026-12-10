@@ -23,7 +23,6 @@ internal static class ProtocolSharedListChecks
     {
         await TwoClientsAsync();
         await BurstAsync();
-        await SourceAsync();
         await BusyAsync();
         await RaceAsync();
         await EmptyLoadAsync();
@@ -42,7 +41,7 @@ internal static class ProtocolSharedListChecks
     }
 
     private static readonly TimeSpan Quiet = TimeSpan.FromMilliseconds(20);
-    private const string AppliedLine = "^shared list applied rows=\\d+ chats=\\d+( all=true)?( stale=\\d+)? ms=\\d+$";
+    private const string AppliedLine = "^shared list applied rows=\\d+ chats=\\d+( stale=\\d+)? ms=\\d+$";
 
     // The interface thread: one action at a time, as the window's dispatcher runs them, and how the checks read the
     // list. HoldAfter lets that many turns run and keeps the next waiting until Release, as a busy interface thread
@@ -279,29 +278,6 @@ internal static class ProtocolSharedListChecks
         Check(Volatile.Read(ref window.PinnedChanges) == pinnedChanges + 2);
         Check(Volatile.Read(ref window.Source.Reads) == 1, "B read its provider for a burst");
         Console.WriteLine($"PASS A burst of {count} remote rows in one commit is one list apply and one redraw (`shared list applied rows={count} chats={count}`), a snapshot replacing them is one more, and neither reads the provider");
-    }
-
-    // ---- The move from the files to the rows ----
-
-    private static async Task SourceAsync()
-    {
-        using var root = new Folder();
-        using var host = new TestServer { KeepsNone = true };
-        using var b = new TestClient(host, root.Sub("b"));
-        await b.ConnectedAsync(0);
-        // A server without the store: the pin is kept in this PC's file, and the list draws it from there.
-        await b.Preferences.SetAsync(Profile, "messenger:pin", ChatSetting.Pinned, true);
-        using var window = new Window(b, List);
-        await window.OpenAsync();
-        Check((await window.RowAsync("messenger:pin")).IsPinned);
-        // The server keeps it now: the stores draw from its rows (none), and every loaded row is applied again at
-        // once.
-        host.KeepsNone = false;
-        host.Sever();
-        await UntilRowAsync(window, "messenger:pin", chat => !chat.IsPinned, "the move to the rows on B's list");
-        Check(b.Lines.Has("^shared list applied rows=0 chats=1 all=true ms=\\d+$"), string.Join(" | ", b.Lines.All.Where(line => line.StartsWith("shared", StringComparison.Ordinal))));
-        Check(Volatile.Read(ref window.Source.Reads) == 1);
-        Console.WriteLine("PASS The move from this PC's files to the host's rows applies every loaded row again at once, with no provider read");
     }
 
     // ---- A load under way ----

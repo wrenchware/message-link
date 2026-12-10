@@ -122,14 +122,19 @@ internal sealed class UnavailableGoogleBackend : IChatBackend
 
 // Messenger's and Instagram's restarts are the real ones (Instagram's spends the backend's own recovery budget, as on
 // Windows), and Google Messages' when it runs here, and Google Voice's when its accounts do; a scope no helper serves
-// gets the real one's own refusal; Google Voice and Google Messages when they do not run are refused here.
+// gets the real one's own refusal; Google Voice and Google Messages when they do not run are refused here. Each
+// account of a service, first or added, goes as its service does.
 internal sealed class HostedRestarts(IHelperRestarter inner, bool google = false, bool voice = false) : IHelperRestarter
 {
     public Task<HelperRestartResult> RestartAsync(string scope, bool signingIn, bool force, string? token = null, bool settle = false) =>
-        scope is ProviderScopes.Messenger or ProviderScopes.Instagram || google && scope == ProviderScopes.Google || voice && HelperRestartScope.Service(scope) == "gvoice"
-            || HelperRestartScope.Service(scope) is null
-            ? inner.RestartAsync(scope, signingIn, force, token, settle)
-            : Task.FromResult(new HelperRestartResult("refused", AccountFailureWords.NotOnThisServer, 0));
+        HelperRestartScope.Service(scope) switch
+        {
+            "google_messages" when !google => Refused,
+            "gvoice" when !voice => Refused,
+            _ => inner.RestartAsync(scope, signingIn, force, token, settle),
+        };
+
+    private static Task<HelperRestartResult> Refused => Task.FromResult(new HelperRestartResult("refused", AccountFailureWords.NotOnThisServer, 0));
 }
 
 // The browser only Google Voice and the Google renewal ask of a host. Registered because the container builds those

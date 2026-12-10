@@ -294,8 +294,13 @@ internal static class RestartCaseChecks
             Directory.CreateDirectory(Path.GetDirectoryName(messenger.SessionFile)!);
             await File.WriteAllBytesAsync(messenger.SessionFile, await protector.ProtectAsync("{\"cookies\":{\"c_user\":\"1\"}}"u8.ToArray()));
             var added = (await pool.AddAsync("messenger")).Scope.ToString();
+            // An added account's scope this host has no account for (signed out or removed since the card was drawn) is not
+            // running here, not an unknown scope; a malformed one stays unknown.
+            var elsewhere = new string('e', 32);
             foreach (var (host, scope, signingIn, code) in new (ServerHelperRestarter, string, bool, string?)[]
             {
+                (server, $"messenger:account:{elsewhere}:", false, "not_started"), (server, $"instagram:account:{elsewhere}:", false, "not_started"),
+                (server, $"messenger:account:{elsewhere}", false, "unknown_scope"), (server, "messenger:account:short:", false, "unknown_scope"),
                 (server, "google-direct:", true, "not_signed_in"), (server, "google-direct:", false, "not_signed_in"),
                 (server, "messenger:", true, "signing_in"), (server, "messenger:", false, null),
                 (server, added, true, "signing_in"), (server, added, false, "not_signed_in"),
@@ -310,7 +315,7 @@ internal static class RestartCaseChecks
             }
         }
         finally { try { Directory.Delete(root, true); } catch (IOException) { } }
-        Console.WriteLine("PASS The server's restart reaches each scope's own helper, with the caller's sign-in refusing every service's but Google's");
+        Console.WriteLine("PASS The server's restart reaches each scope's own helper, with the caller's sign-in refusing every service's but Google's, and an added account this host lacks is not running here");
     }
 
     // Connection health's Restart for Google Messages waits for the account keeper's own renewal, which the backend has

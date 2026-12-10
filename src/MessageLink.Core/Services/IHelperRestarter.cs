@@ -46,14 +46,15 @@ public static class HelperRestartScope
 {
     /// <summary>
     /// The fixed word the restart log names a scope's helper by (google_messages, messenger, instagram or gvoice), or
-    /// null for a scope that no helper serves.
+    /// null for a scope that no helper serves. An added account's scope (<c>messenger:account:&lt;key&gt;:</c>) names
+    /// its service's helper, so one this host has no account for is refused as not running here, not as unknown.
     /// </summary>
-    public static string? Service(string? scope) => scope switch
+    public static string? Service(string? scope) => ConnectionScope.Parse(scope)?.Service switch
     {
-        "google-direct:" => "google_messages",
-        "messenger:" => "messenger",
-        "instagram:" => "instagram",
-        not null when scope.StartsWith("gvoice:", StringComparison.Ordinal) && scope.Length > "gvoice:".Length + 1 => "gvoice",
+        var tag when tag == ServiceTags.GoogleMessages => "google_messages",
+        var tag when tag == ServiceTags.Messenger => "messenger",
+        var tag when tag == ServiceTags.Instagram => "instagram",
+        var tag when tag == ServiceTags.GoogleVoice => "gvoice",
         _ => null,
     };
 }

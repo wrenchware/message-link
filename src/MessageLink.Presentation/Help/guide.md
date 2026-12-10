@@ -986,7 +986,7 @@ A Windows PC that doesn't use a server elsewhere runs its own Message Link Serve
 | Setting | What it does | Default |
 |---|---|---|
 | **Diagnostic logs** | **View logs**, **Export logs…**. See [Troubleshooting](#troubleshooting) | |
-| **Connection health** | Each service's state, and a way to restart its connection. See [Troubleshooting](#troubleshooting) | |
+| **Connection health** | Each account's state, and a way to restart its connection. See [Troubleshooting](#troubleshooting) | |
 | **Record diagnostics** | Save troubleshooting information while Message Link runs | On |
 | **Reset Google Messages local data** | **Reset…**, shown only when Message Link has stopped Google sends because Google Messages conversations could show the wrong person. See [Reset Google Messages local data](#google-reset) | |
 
@@ -1083,7 +1083,7 @@ Everything is in Message Link's own folder on your PC. Uninstalling Message Link
 ### Tools {#troubleshooting-tools}
 
 - **View logs** (Settings → Troubleshooting) opens **Diagnostic logs**. **Log source** lists Message Link, your Message Link Server and each service on it. Only logs that have been written are listed. **This run** and **Previous run** choose between this run's log and the one before it. **Following** keeps it live; **Copy** copies the log shown, and **Export logs…** saves every log into one file to send to whoever helps you. **Export logs…** is also beside **View logs** in Settings. Logs hold no message text, contact details or sign-in information. The console's `/logs` shows the same logs.
-- **Connection health** (also in Commands) shows each service's state, its last activity and last message sent, and how long its connection has been running. **Restart** reconnects from the saved sign-in; it waits for any message still sending and asks before leaving one's outcome unknown. It never pairs again or signs in afresh.
+- **Connection health** (also in Commands) has a card for Google Messages, Messenger and Instagram, one for each Messenger or Instagram account you add, and one for each Google Voice number. Each shows its state, its last activity and last message sent, and how long its connection has been running. **Restart** reconnects that account from its saved sign-in; it waits for any message still sending and asks before leaving one's outcome unknown. It never pairs again or signs in afresh.
 - **Send test** (Settings → Notifications) checks notifications without contacting anyone.
 - The console's `/diag` and `/status` summarize everything at once.
 

@@ -22,6 +22,8 @@ internal static class ConnectionRowChecks
         Instagram();
         Hermes();
         Console.WriteLine($"PASS Connections rows: {cases} cases across Google Messages, Messenger, Google Voice, Instagram and Hermes, added accounts after the original one, and only an account not connected asks for attention");
+        HealthCards();
+        Console.WriteLine("PASS Connection health has a card with Restart for every set-up Messenger and Instagram account, added ones named as their Connections rows name them, and for each Voice number");
         return Task.CompletedTask;
     }
 
@@ -183,6 +185,47 @@ internal static class ConnectionRowChecks
         Rows(ConnectionRows.Hermes(new("http://hermes.invalid", [new("default", null, "connected"), new("research-bot", "Research", "unreachable"),
                 new("night_owl", null, "key_rejected"), new("gone", "", "no_profile"), new("fresh", null, "unchecked")])),
             "Hermes|Ready|-|default", "Research|Can't reach Hermes|!|research-bot", "Night owl|Wrong API key|!|night_owl", "Gone|Not found in Hermes|!|gone", "Fresh|Checking|!|fresh");
+    }
+
+    // Settings > Troubleshooting > Connection health (ConnectionHealthCards): each helper's first account by its service's name, each added
+    // Messenger and Instagram account after it by the name its Connections row gives it, then each Voice number. Restart is on every card whose
+    // account is set up, as the server's state answers for that account's own scope.
+    private static void HealthCards()
+    {
+        const string voiceKey = "0123456789abcdef";
+        var sal = Added("Messenger", KeyA, "Sal");
+        var art = Added("Instagram", KeyB, "art.account");
+        var state = new Server(("messenger:", true, true), ($"messenger:account:{KeyA}:", false, true), ($"instagram:account:{KeyB}:", true, true),
+            ($"gvoice:{voiceKey}:", false, true));
+        Cards(ConnectionHealthCards.For([Original("Messenger", "Me"), sal, art], [voiceKey], state),
+            "google-direct:|Google Messages — Not configured|-",
+            "messenger:|Messenger — Connected|restart",
+            $"messenger:account:{KeyA}:|Messenger (Sal) — Not connected|restart",
+            "instagram:|Instagram — Not configured|-",
+            $"instagram:account:{KeyB}:|Instagram (art.account) — Connected|restart",
+            $"gvoice:{voiceKey}:|Google Voice 1 — Not connected|restart");
+        // An added account the state has no row for is not set up here, so it has no Restart; one listed twice has one card.
+        Cards(ConnectionHealthCards.For([sal, sal], [], new Server()),
+            "google-direct:|Google Messages — Not configured|-", "messenger:|Messenger — Not configured|-",
+            $"messenger:account:{KeyA}:|Messenger (Sal) — Not configured|-", "instagram:|Instagram — Not configured|-");
+    }
+
+    private static void Cards(IReadOnlyList<ConnectionHealthCard> cards, params string[] expected)
+    {
+        cases++;
+        var actual = cards.Select(card => $"{card.Scope}|{card.Title}|{(card.OffersRestart ? "restart" : "-")}").ToArray();
+        if (!actual.SequenceEqual(expected))
+            throw new Exception($"Connection health cards: expected [{string.Join("; ", expected)}], got [{string.Join("; ", actual)}]");
+    }
+
+    // Each scope's (connected, set up) as a server's state answers it for that scope's own row alone (ServerStateCache, whose answers for an
+    // added account's scope ProtocolStateChecks holds); any other is neither.
+    private sealed class Server(params (string Scope, bool Connected, bool Configured)[] rows) : IProviderConnectionState
+    {
+        public bool AnyConnected => rows.Any(row => row.Connected);
+        public bool IsConnected(string chatId) => false;
+        public bool IsScopeConnected(string scope) => rows.Any(row => row.Scope == scope && row.Connected);
+        public bool IsConfigured(string scope) => rows.Any(row => row.Scope == scope && row.Configured);
     }
 
     private static MessengerAccountState Messenger(bool connected, bool saved, bool enabled = true, MessengerEncryption encrypted = MessengerEncryption.Ready) =>

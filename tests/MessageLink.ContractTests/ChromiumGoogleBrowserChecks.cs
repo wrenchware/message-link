@@ -615,12 +615,16 @@ internal static class ChromiumGoogleBrowserChecks
         lines.Clear();
 
         // Restarts: Google's goes through only when Google Messages runs; Messenger's and Instagram's always; Voice's
-        // is refused either way.
+        // is refused either way. An added account's goes as its service's first's does.
         var inner = new CountingRestarts();
         foreach (var google in new[] { false, true })
         {
             var restarts = new HostedRestarts(inner, google);
             Check((await restarts.RestartAsync(ProviderScopes.Google, false, false)).Outcome == (google ? "inner" : "refused"));
+            foreach (var prefix in new[] { ProviderScopes.Google, ProviderScopes.Messenger, ProviderScopes.Instagram })
+                Check((await restarts.RestartAsync(new AccountNamespace(new string('e', 32)).Qualify(prefix), false, false)).Outcome
+                    == (google || prefix != ProviderScopes.Google ? "inner" : "refused"), "an added account's restart on " + prefix);
+            Check((await restarts.RestartAsync("nowhere:", false, false)).Outcome == "inner");
             Check((await restarts.RestartAsync(ProviderScopes.Instagram, false, false)).Outcome == "inner");
             Check((await restarts.RestartAsync(ProviderScopes.Voice("0123456789abcdef"), false, false)).Outcome == "refused");
             Check((await restarts.RestartAsync(ProviderScopes.Messenger, false, false)).Outcome == "inner");

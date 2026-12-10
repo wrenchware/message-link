@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using MessageLink.Core.Services;
+using MessageLink.Presentation.Services;
 
 namespace MessageLink.App;
 
@@ -17,7 +18,7 @@ public sealed partial class MainWindow
 
     private int connectionHealthOpenings;
 
-    // Settings → Troubleshooting › Connection health: a card per service, read again every ten seconds while the screen shows.
+    // Settings → Troubleshooting › Connection health: a card per account a helper serves (ConnectionHealthCards), read again every ten seconds while the screen shows.
     private async Task ShowConnectionHealthAsync()
     {
         if (closed || settingsView is null) return;
@@ -28,27 +29,20 @@ public sealed partial class MainWindow
         void Refresh(IReadOnlyList<ServerHelper> helpers)
         {
             panel.Children.Clear();
-            // Each service a helper connects, by its one scope; Google Voice after them, a card per account.
-            var sources = MessageLink.Core.Services.ServiceTags.All.Where(tag => tag.HasHelper && !tag.ScopedByAccount).Select(tag => (tag.Name, Scope: tag.Prefix)).ToList();
-            var voice = App.Ports.VoiceAccounts.KnownAccountKeys;
-            var voiceTag = MessageLink.Core.Services.ServiceTags.GoogleVoice;
-            for (var index = 0; index < voice.Count; index++) sources.Add(($"{voiceTag.Name} {index + 1}", $"{voiceTag.Prefix}{voice[index]}:"));
             int running = 0, stopped = 0, onItsOwn = 0;
-            foreach (var source in sources)
+            foreach (var card in ConnectionHealthCards.For(Connection.Accounts, App.Ports.VoiceAccounts.KnownAccountKeys, App.Ports.ProviderConnections))
             {
-                var configured = App.Ports.ProviderConnections.IsConfigured(source.Scope);
-                var connected = App.Ports.ProviderConnections.IsScopeConnected(source.Scope);
                 var row = new StackPanel { Spacing = 4 };
-                row.Children.Add(new TextBlock { Text = $"{source.Name} — {(connected ? "Connected" : configured ? "Not connected" : "Not configured")}", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-                var helper = helpers.FirstOrDefault(status => status.Scope == source.Scope);
+                row.Children.Add(new TextBlock { Text = card.Title, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+                var helper = helpers.FirstOrDefault(status => status.Scope == card.Scope);
                 if (helper is { Running: true }) running++;
                 else if (helper is not null) { stopped++; if (helper.LastExit?.How == "gone") onItsOwn++; }
                 row.Children.Add(new TextBlock
                 {
-                    Text = $"Last activity: {When(App.Ports.ConnectionHealth.LastEvent(source.Scope))}\nLast message sent: {When(App.Ports.ConnectionHealth.LastConfirmedSend(source.Scope))}\n{HelperLine(helper, DateTimeOffset.UtcNow)}",
+                    Text = $"Last activity: {When(App.Ports.ConnectionHealth.LastEvent(card.Scope))}\nLast message sent: {When(App.Ports.ConnectionHealth.LastConfirmedSend(card.Scope))}\n{HelperLine(helper, DateTimeOffset.UtcNow)}",
                     FontSize = 12, Opacity = .75, TextWrapping = TextWrapping.Wrap,
                 });
-                if (RestartControl(source.Scope, configured) is { } restart) row.Children.Add(restart);
+                if (RestartControl(card.Scope, card.OffersRestart) is { } restart) row.Children.Add(restart);
                 panel.Children.Add(new Border { Style = (Style)SettingsPane.Resources["SettingsCard"], Child = row });
             }
             if (!logged)

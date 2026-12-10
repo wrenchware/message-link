@@ -102,10 +102,15 @@ public static class ConnectionRows
     private static ConnectionRow Account(string identity, AccountHealth health, string network, string? key = null) =>
         new(identity, health.IsConnected ? ServiceState.Connected : ServiceState.Down, HealthWords.Word(health, network) ?? "Not connected", IsAccount: true, key);
 
+    /// <summary>The accounts added beside a service's original one, among the loaded accounts of its network, in the order they were loaded;
+    /// Connection health lists the same ones (<see cref="ConnectionHealthCards"/>).</summary>
+    public static IReadOnlyList<ChatAccount> AddedOf(IEnumerable<ChatAccount> loaded, string network) =>
+        [.. loaded.Where(account => account.Network == network && AccountNamespace.KeyOf(account.Id) is not null)];
+
     private static IReadOnlyList<ConnectionRow> WithAdded(ConnectionRow original, string network, IEnumerable<ChatAccount> loaded, Func<string, AccountHealth> healthOf)
     {
-        var added = loaded.Where(account => account.Network == network && AccountNamespace.KeyOf(account.Id) is not null).ToArray();
-        if (added.Length == 0) return [original];
+        var added = AddedOf(loaded, network);
+        if (added.Count == 0) return [original];
         return [.. (original.IsAccount ? [original] : Array.Empty<ConnectionRow>()), .. added.Select(account => Account(account.DisplayName, healthOf(account.Id), network, account.Id))];
     }
 }

@@ -378,7 +378,9 @@ internal static class ProtocolStateChecks
         var owned = new ServerStateCache();
         var addedMessenger = new AccountNamespace(new string('a', 32)).Qualify(ProviderScopes.Messenger);
         var addedGoogle = new AccountNamespace(new string('b', 32)).Qualify(ProviderScopes.Google);
+        var addedInstagram = new AccountNamespace(new string('d', 32)).Qualify(ProviderScopes.Instagram);
         owned.Apply(Sample() with { Scopes = [new ScopeState(ProviderScopes.Google, false, false), new ScopeState(ProviderScopes.Hermes, true, true),
+            new ScopeState(addedInstagram, true, true),
             new ScopeState(addedMessenger, false, true, WaitsOnSignIn: true), new ScopeState(addedGoogle, false, true, NeedsSignInOnly: true, WaitsOnSignIn: true),
             new ScopeState(ProviderScopes.Messenger, true, true), new ScopeState(ProviderScopes.Voice(VoiceKey), false, true, WaitsOnSignIn: true)] });
         // A sign-in wait is read by the server's own scope: an added account's conversation by its account, not its
@@ -389,6 +391,9 @@ internal static class ProtocolStateChecks
             && owned.Health(addedGoogle + "1").Reason == AccountHealthReasons.SignInExpired && !new ServerStateCache().Health("messenger:1").WaitsOnUser, "a sign-in wait read by another scope's row");
         Check(owned.IsConfigured(ProviderScopes.Hermes) && owned.IsConfigured(addedMessenger) && owned.IsConfigured(addedGoogle) && !owned.IsConfigured("anything-else:")
             && !owned.IsConfigured(new AccountNamespace(new string('c', 32)).Qualify(ProviderScopes.Instagram)), "a scope answered by another's row");
+        // Connection health's card for an added account reads its own row: connected or not apart from its service's first.
+        Check(owned.IsConfigured(addedInstagram) && owned.IsScopeConnected(addedInstagram) && !owned.IsScopeConnected(ProviderScopes.Instagram)
+            && !owned.IsScopeConnected(addedMessenger) && owned.IsScopeConnected(ProviderScopes.Messenger), "an added account's connection read by another scope's row");
         // A server from before health says it by its flags, which read as the same health.
         Check(owned.Health(addedGoogle) == AccountHealth.WaitsOnSignIn(AccountHealthReasons.SignInExpired) && owned.Health(ProviderScopes.Google) == AccountHealth.NotSetUp
             && owned.Health(ProviderScopes.Hermes) == AccountHealth.Connected && owned.Health(addedMessenger) == AccountHealth.WaitsOnSignIn(AccountHealthReasons.SignedOut),

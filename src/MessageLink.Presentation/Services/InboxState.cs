@@ -80,17 +80,19 @@ public sealed partial class InboxState(IChatReader reader, PrivateState? state =
     }
 
     /// <summary>
-    /// The account this PC is signed in as on a service, as that service itself names it. Every provider already
+    /// The first account this PC is signed in as on a service, as that service itself names it. Every provider already
     /// marks the account's own participant in a conversation — Google Messages from <c>IsMe</c>, Messenger and
     /// Instagram from their <c>self</c> flag — so this needs no call, no new protocol field and nothing kept in
     /// sync with a sign-in. What it cannot do is answer before that service has loaded a conversation, and a
-    /// service with none returns null rather than a guess.
+    /// service with none returns null rather than a guess. Only the first account's conversations answer: an added
+    /// account's would name the first account's row after the added one, and the server names added accounts itself.
     /// </summary>
-    public ChatParticipant? SelfOn(string network)
+    public ChatParticipant? FirstAccountSelfOn(string network)
     {
         foreach (var chat in loaded)
         {
             if (!string.Equals(chat.Network, network, StringComparison.OrdinalIgnoreCase)) continue;
+            if (MessageLink.Core.Messaging.AccountNamespace.KeyOf(chat.Id) is not null) continue;
             foreach (var person in chat.Participants)
                 if (person.IsSelf == true) return person;
         }

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using MessageLink.App.Services.Helpers;
 using MessageLink.App.Services.Instagram;
 using MessageLink.Core.Messaging;
 
@@ -90,17 +91,22 @@ internal static class InstagramPollChecks
 
     private static void Failures()
     {
-        foreach (var code in new[] { "session_expired", "checkpoint_required", "challenge_required", "consent_required", "account_suspended" })
-            Check(InstagramPollFailure.StopsPolling(InstagramPollFailure.Code(new InvalidOperationException(code))));
+        // Every answer only the person can change stops the poll, the sign-in ones included: the poll's list is the
+        // connection's.
+        foreach (var code in new[] { "session_expired", "checkpoint_required", "challenge_required", "consent_required", "account_suspended",
+            "invalid_session", "identity_mismatch", "invalid_cookies", "missing_cookies" })
+            Check(InstagramConnectionFailure.Settled(code) is not null && InstagramPollFailure.StopsPolling(HelperFailure.Reason(Answered(code))));
         foreach (var code in new[] { "connection_failed", "request_timeout", "login_required", "resnapshot_required" })
-            Check(!InstagramPollFailure.StopsPolling(InstagramPollFailure.Code(new InvalidOperationException(code))));
+            Check(!InstagramPollFailure.StopsPolling(HelperFailure.Reason(Answered(code))));
         // A failure without one of the helper's fixed codes is one fixed word, never its own text.
-        Check(InstagramPollFailure.Code(new InvalidOperationException("Helper request failed.")) == "helper_failed");
-        Check(InstagramPollFailure.Code(new IOException("checkpoint_required")) == "helper_failed");
+        Check(!InstagramPollFailure.StopsPolling(HelperFailure.Reason(Answered("Instagram said: checkpoint_required"))));
+        Check(!InstagramPollFailure.StopsPolling(HelperFailure.Reason(new IOException("checkpoint_required"))));
         var delays = Enumerable.Range(0, 8).Select(n => (int)InstagramPollFailure.Delay(n).TotalSeconds).ToArray();
         Check(delays.SequenceEqual([20, 40, 80, 160, 300, 300, 300, 300]));
         Console.WriteLine("PASS Instagram's poll stops on a refused session and backs off to five minutes on anything else");
     }
+
+    private static HelperErrorException Answered(string code) => HelperConnection.Answered("ui.listChats", HelperErrorCodes.Sanitize(code));
 
     private static void Glimpses()
     {

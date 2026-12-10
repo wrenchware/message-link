@@ -1,3 +1,4 @@
+using MessageLink.App.Services.Helpers;
 using MessageLink.Core.Backend;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
@@ -88,7 +89,7 @@ internal sealed partial class InstagramBackend : IContactBackend, IDirectChatLoo
         // so New chat answers by asking for that message rather than by printing a refusal.
         catch (Exception failure)
         {
-            InstagramLog.Write($"instagram start direct outcome={InstagramRefusal.LogCode(failure)}");
+            InstagramLog.Write($"instagram start direct outcome={HelperFailure.Reason(failure)}");
             throw InstagramRefusal.Start(failure, contact);
         }
         InstagramLog.Write("instagram start direct outcome=opened");
@@ -124,7 +125,7 @@ internal sealed partial class InstagramBackend : IContactBackend, IDirectChatLoo
         // alone, so the first live one says whether Instagram took the person's messaging id (docs/PROVIDERS.md).
         catch (Exception failure)
         {
-            InstagramLog.Write($"instagram first message outcome=refused code={InstagramRefusal.LogCode(failure)}");
+            InstagramLog.Write($"instagram first message outcome=refused code={HelperFailure.Reason(failure)}");
             throw InstagramRefusal.FirstMessage(failure);
         }
         // An answer that cannot be read is an unconfirmed send, not an error to try again: the message may have gone.

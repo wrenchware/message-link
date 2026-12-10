@@ -96,12 +96,4 @@ internal static class GoogleVoiceLog
     }
 
     public static string Tag(string? key) => key is { Length: >= 4 } ? key[..4] : "none";
-
-    // A failure as a fixed code: the helper's own error codes pass through, anything else is named by its type.
-    public static string Reason(Exception failure) => failure switch
-    {
-        InvalidOperationException { Message: var code } when code.Length <= 40 && code.All(c => char.IsAsciiLetterLower(c) || c == '_') => code,
-        MessageLink.Core.Backend.BackendException backend => "backend_" + backend.Failure.ToString().ToLowerInvariant(),
-        _ => failure.GetType().Name,
-    };
 }

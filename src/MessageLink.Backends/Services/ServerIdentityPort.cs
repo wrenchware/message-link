@@ -1,3 +1,4 @@
+using MessageLink.App.Services.Helpers;
 using MessageLink.App.Services.GoogleMessages;
 using MessageLink.App.Services.GoogleVoice;
 using MessageLink.App.Services.Instagram;
@@ -65,7 +66,7 @@ internal sealed class ServerIdentityPort : IServerIdentity
         catch (Exception failure) when (!cancellationToken.IsCancellationRequested)
         {
             // Said once per failing spell, since the state is looked at every few seconds.
-            if (!keyUnreadable) GoogleMessagesLog.Write($"identity key=unreadable reason={GoogleMessagesLog.Reason(failure)}");
+            if (!keyUnreadable) GoogleMessagesLog.Write($"identity key=unreadable reason={HelperFailure.Reason(failure)}");
             keyUnreadable = true;
         }
         if (isPaired && NotificationIdentity.ProfileOf(key) is { } google) scopes.Add(new(GoogleModels.Account, "google:" + google));

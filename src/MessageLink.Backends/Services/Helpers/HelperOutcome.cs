@@ -1,3 +1,6 @@
+using MessageLink.Core.Backend;
+using MessageLink.Core.Services;
+
 namespace MessageLink.App.Services.Helpers;
 
 /// <summary>
@@ -51,6 +54,43 @@ internal static class HelperFailure
     /// <summary>Whether the call may have happened, so it must never be offered again as if it had not.</summary>
     public static bool MayHaveHappened(Exception failure) => Outcome(failure) == HelperOutcome.Unknown;
 
-    /// <summary>The helper's fixed code when it answered one, else empty.</summary>
+    /// <summary>The helper's fixed code when it answered one, else empty. What a service words a failed call by.</summary>
     public static string Code(Exception failure) => failure is HelperErrorException reply ? reply.Code : "";
+
+    /// <summary>
+    /// A call someone else would see that failed, as what the person is told. Whether it may have happened is the
+    /// transport's (<see cref="Outcome"/>); the service supplies only its words. <paramref name="refused"/> words a
+    /// helper's code ("" when it answered none); <paramref name="unknown"/> words an outcome that may have happened, and
+    /// <paramref name="notStarted"/> a call that never began, each by the refusal's words when not given.
+    /// </summary>
+    public static SendException Failed(Exception failure, Func<string, Sentence> refused, Func<string, Sentence>? unknown = null, Sentence? notStarted = null) =>
+        Outcome(failure) switch
+        {
+            HelperOutcome.Unwritten => new(false, notStarted ?? refused(Code(failure))),
+            HelperOutcome.Refused => new(false, refused(Code(failure))),
+            _ => new(true, (unknown ?? refused)(Code(failure))),
+        };
+
+    // Longer than any code a helper or this app answers; a pairing code's shape is capped the same (HelperErrorCodes).
+    private const int LongestCode = 40;
+
+    /// <summary>
+    /// A failure as the one word a log, or a service's table of refusals, may read. A fixed code, the helper's or this
+    /// app's own, is itself: lowercase letters, digits and _, at most 40. The helper's codes reach here already
+    /// allowlisted (<see cref="HelperErrorCodes.Sanitize"/>), and this app's are literals. Anything else is a fixed word
+    /// for its kind, never its text: an exception's message may be upstream prose, account detail or a path.
+    /// </summary>
+    public static string Reason(Exception failure) => failure switch
+    {
+        OperationCanceledException => "cancelled",
+        // A helper Windows refused to start is said by its Win32 number (HelperStartFailure): its type alone does not
+        // tell a blocked helper from a missing one, and its message names the path.
+        System.ComponentModel.Win32Exception refused => "win32_" + refused.NativeErrorCode.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        InvalidOperationException { Message: { Length: > 0 and <= LongestCode } code } when code.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_') => code,
+        BackendException backend => Reason(backend.Failure),
+        _ => failure.GetType().Name,
+    };
+
+    /// <summary>How a backend failure of this kind is logged.</summary>
+    public static string Reason(BackendFailure failure) => "backend_" + failure.ToString().ToLowerInvariant();
 }

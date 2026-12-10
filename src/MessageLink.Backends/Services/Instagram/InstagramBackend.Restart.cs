@@ -42,7 +42,7 @@ internal sealed partial class InstagramBackend
             System.Security.Cryptography.CryptographicOperations.ZeroMemory(probe);
             return null;
         }
-        catch (Exception failure) { return InstagramConnectionFailure.Code(failure); }
+        catch (Exception failure) { return HelperFailure.Reason(failure); }
     }
 
     // The account's health beside its helper.

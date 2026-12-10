@@ -131,7 +131,7 @@ internal sealed partial class GoogleMessagesBackend
             }
             catch (InvalidOperationException ex)
             {
-                GoogleMessagesLog.Write($"sign_in failed reason={GoogleMessagesLog.Reason(ex)}");
+                GoogleMessagesLog.Write($"sign_in failed reason={HelperFailure.Reason(ex)}");
                 LastSignInFailure = ex.Message;
                 if (renewing) renewalFailure = ex.Message;
                 // Google has forgotten the pairing this renewal tried to keep, so renewing again cannot work: the
@@ -139,7 +139,7 @@ internal sealed partial class GoogleMessagesBackend
                 if (renewing && ex.Message == "pairing_lost") MarkPairingLost("renew");
                 throw SignInFailure(ex.Message);
             }
-            catch (Exception failure) { GoogleMessagesLog.Write($"sign_in failed reason={GoogleMessagesLog.Reason(failure)}"); throw; }
+            catch (Exception failure) { GoogleMessagesLog.Write($"sign_in failed reason={HelperFailure.Reason(failure)}"); throw; }
             finally { Helper.Leave(); }
         }
         finally { signingIn = false; }
@@ -179,7 +179,7 @@ internal sealed partial class GoogleMessagesBackend
             var kept = GooglePairingIdentity.KeepsOldDevice(oldDevice, oldAccount, newDevice, newAccount) && await Files.KeepAccountAsync(protector, oldDevice!, oldAccount!, CancellationToken.None);
             GoogleMessagesLog.Write($"sign_in new_device same_account={sameAccount} same_device={oldDevice == newDevice} profile_kept={kept}");
         }
-        catch (Exception failure) { GoogleMessagesLog.Write($"sign_in new_device profile_kept=failed reason={GoogleMessagesLog.Reason(failure)}"); }
+        catch (Exception failure) { GoogleMessagesLog.Write($"sign_in new_device profile_kept=failed reason={HelperFailure.Reason(failure)}"); }
         finally { if (previous is not null) System.Security.Cryptography.CryptographicOperations.ZeroMemory(previous); }
     }
 }

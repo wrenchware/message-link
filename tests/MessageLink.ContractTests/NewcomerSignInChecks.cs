@@ -77,8 +77,8 @@ internal static class NewcomerSignInChecks
 
         // No answer is not called a refusal: the helper's two minutes running out, a cancelled call or a helper
         // gone mid-call say it may not have turned on; Facebook's refusal and this PC's storage keep their own words.
-        foreach (var unanswered in new[] { "e2ee_register_timeout", "request_cancelled", MessengerFailure.Code(new IOException("Helper disconnected.")),
-            MessengerFailure.Code(new OperationCanceledException()), MessengerFailure.Code(new TaskCanceledException()), MessengerFailure.Code(new TimeoutException()) })
+        foreach (var unanswered in new[] { "e2ee_register_timeout", "request_cancelled", HelperFailure.Reason(new IOException("Helper disconnected.")),
+            HelperFailure.Reason(new OperationCanceledException()), HelperFailure.Reason(new TaskCanceledException()), HelperFailure.Reason(new TimeoutException()) })
             Check(MessengerEncryptedAuto.Unanswered(unanswered));
         foreach (var refused in new[] { "e2ee_register_failed", "e2ee_store_failed", "no_storage", "unknown_account", "e2ee_failed", "not_connected" })
             Check(!MessengerEncryptedAuto.Unanswered(refused));
@@ -141,13 +141,13 @@ internal static class NewcomerSignInChecks
         {
             Check(HelperStartFailure.Code(refused) == HelperStartFailure.Missing);
             Check(!HelperStartFailure.Fields(refused).Contains("absent", StringComparison.Ordinal));
-            Check(MessageLink.App.Services.GoogleMessages.GoogleMessagesLog.Reason(refused) == "win32_2");
+            Check(HelperFailure.Reason(refused) == "win32_2");
         }
         Console.WriteLine("PASS A helper the system will not start is said as blocked, missing or failed in that platform's words, logged by its error number only");
 
         // Definite: the launch restore does not try a blocked helper three times.
         foreach (var code in new[] { HelperStartFailure.Blocked, HelperStartFailure.Missing, HelperStartFailure.Failed })
-            Check(MessengerFailure.Refusals.Read(MessengerFailure.Code(new InvalidOperationException(code))).Final);
+            Check(MessengerFailure.Refusals.Read(HelperFailure.Reason(new InvalidOperationException(code))).Final);
         Check(InstagramConnectionFailure.FinalFailure(new MessageLink.Core.Backend.BackendException(
             MessageLink.Core.Backend.BackendFailure.Unavailable, HelperStartFailure.Sentence(HelperStartFailure.Blocked)!)));
         // No build instruction is left in any string a released app can show. A file compiled only in Debug builds speaks to
@@ -315,7 +315,7 @@ internal static class NewcomerSignInChecks
         Check(!voice.Contains("no_voice_number", StringComparison.Ordinal));
         Check(!voice.Contains("Close the sign-in window", StringComparison.Ordinal) && !voice.Contains("({failures[0]})", StringComparison.Ordinal));
         Check(Source("src/MessageLink.Backends/Services/GoogleVoice/GoogleVoiceAccounts.cs").Contains("throw new InvalidOperationException(\"no_voice_number\");", StringComparison.Ordinal));
-        Check(MessageLink.App.Services.GoogleVoice.GoogleVoiceLog.Reason(new InvalidOperationException("no_voice_number")) == "no_voice_number");
+        Check(HelperFailure.Reason(new InvalidOperationException("no_voice_number")) == "no_voice_number");
         Console.WriteLine("PASS Google Voice's backend says when an account has no Voice number, and the window adds no account itself");
 
         // The window manages Voice through IGoogleVoiceAccounts: it names neither GoogleVoiceAccounts nor

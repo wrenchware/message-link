@@ -150,10 +150,11 @@ func failureCode(err error) string {
 }
 
 // Instagram refusing the session, as against failing to answer. Only signing in again changes it, and the app's poll
-// stops on exactly these codes (InstagramPollFailure.StopsPolling).
+// stops on exactly these codes (InstagramConnectionFailure.Settled).
 func refusal(code string) bool {
 	switch code {
-	case "session_expired", "checkpoint_required", "challenge_required", "consent_required", "account_suspended":
+	case "session_expired", "checkpoint_required", "challenge_required", "consent_required", "account_suspended",
+		"invalid_session", "identity_mismatch", "invalid_cookies", "missing_cookies":
 		return true
 	}
 	return false

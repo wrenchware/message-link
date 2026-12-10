@@ -1,3 +1,4 @@
+using MessageLink.App.Services.Helpers;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
 using System.Text.Json;
@@ -28,7 +29,7 @@ internal sealed partial class MessengerBackend : IChatSettingsBackend
         {
             // Nothing here moves the conversation: the helper's copy is what Messenger last said, and the list keeps
             // it.
-            MessengerLog.Write($"archive chat={MessengerLog.Tag(chatId)} archived={value} outcome={MessengerFailure.Code(failure)}");
+            MessengerLog.Write($"archive chat={MessengerLog.Tag(chatId)} archived={value} outcome={HelperFailure.Reason(failure)}");
             throw MessengerFailure.Failed(failure, MessengerFailure.ExplainUpdate, send: false);
         }
     }

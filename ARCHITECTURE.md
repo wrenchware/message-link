@@ -147,7 +147,9 @@ first part. The guard is not enforced: take care.
 
 **Invariant:** the transport alone decides what a failed helper call did (`HelperOutcome`): never begun, refused, or
 unknown. `HelperRequests` knows whether the frame was written, and `HelperErrorCodes` lists which codes are definite
-refusals, read from each helper's Go source. A backend only words the outcome. Enforced by `HelperOutcomeChecks`.
+refusals, read from each helper's Go source. `HelperFailure` turns that outcome into a not-sent, refused or unknown
+`SendException` and gives every service the one log-safe word for a failure (`Reason`); a backend supplies only its
+sentences. Enforced by `HelperOutcomeChecks`.
 
 **Invariant:** what happens when a helper stops by itself belongs to its `HelperSlot` (`HelperRecovery`): taking only
 the current helper's stop, the budget and its return, the pause before each attempt, standing aside for a helper put

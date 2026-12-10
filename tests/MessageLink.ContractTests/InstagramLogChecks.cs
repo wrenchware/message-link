@@ -1,3 +1,4 @@
+using MessageLink.App.Services.Helpers;
 using System.Text.RegularExpressions;
 using MessageLink.App.Services;
 using MessageLink.App.Services.Instagram;
@@ -154,11 +155,11 @@ internal static class InstagramLogChecks
             == "instagram helper stopped after 95s ready=True how=exited said=panic recover=yes");
         Check(InstagramLog.HelperStopped(TimeSpan.Zero, false, null, "never_ready") == "instagram helper stopped after 0s ready=False how=unknown said=none recover=never_ready");
         // An exception's message is never written: an unknown one is one word, a known helper code passes as itself.
-        Check(InstagramLog.Connection("restore", InstagramConnectionFailure.Code(new InvalidOperationException("synthetic.person needs a check")))
-            == "instagram connection phase=restore code=unknown_helper_error");
-        Check(InstagramLog.Connection("manual", InstagramConnectionFailure.Code(new InvalidOperationException("checkpoint_required")))
+        Check(InstagramLog.Connection("restore", HelperFailure.Reason(new InvalidOperationException("synthetic.person needs a check")))
+            == "instagram connection phase=restore code=InvalidOperationException");
+        Check(InstagramLog.Connection("manual", HelperFailure.Reason(new InvalidOperationException("checkpoint_required")))
             == "instagram connection phase=manual code=checkpoint_required");
-        Check(InstagramLog.Connection("restore", InstagramConnectionFailure.Code(new HttpRequestException("synthetic.person")))
+        Check(InstagramLog.Connection("restore", HelperFailure.Reason(new HttpRequestException("synthetic.person")))
             == "instagram connection phase=restore code=HttpRequestException");
         Check(InstagramLog.Connection("restore", "saved_session_unreadable") == "instagram connection phase=restore code=saved_session_unreadable");
         // And if a future caller hands one of them something that is not a fixed word, it is written as one.

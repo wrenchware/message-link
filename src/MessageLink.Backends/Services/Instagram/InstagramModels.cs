@@ -554,17 +554,12 @@ internal static class InstagramPollFailure
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan Longest = TimeSpan.FromMinutes(5);
 
-    /// <summary>The helper's fixed code, or one fixed word for a failure that carried none.</summary>
-    public static string Code(Exception failure) =>
-        failure is InvalidOperationException && MessageLink.App.Services.Helpers.HelperErrorCodes.IsKnown(failure.Message)
-            ? failure.Message : "helper_failed";
-
     /// <summary>
-    /// Instagram has flagged the session, or it has ended. Asking again cannot change that answer and only keeps asking
-    /// a flagged account — without this, every twenty seconds, indefinitely. Signing in again is the user's.
+    /// Instagram has flagged the session, or it has ended (<see cref="InstagramConnectionFailure.Settled"/>). Asking again
+    /// cannot change that answer and only keeps asking a flagged account — without this, every twenty seconds,
+    /// indefinitely. Signing in again is the user's.
     /// </summary>
-    public static bool StopsPolling(string code) =>
-        code is "session_expired" or "checkpoint_required" or "challenge_required" or "consent_required" or "account_suspended";
+    public static bool StopsPolling(string code) => InstagramConnectionFailure.Settled(code) is not null;
 
     /// <summary>How long before the next read after this many failures in a row: doubling from the usual
     /// interval.</summary>

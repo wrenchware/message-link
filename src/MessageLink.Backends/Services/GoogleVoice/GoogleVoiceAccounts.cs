@@ -165,7 +165,7 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
             // One account that cannot restore leaves the others running; Settings explains it.
             catch (Exception failure)
             {
-                var reason = GoogleVoiceLog.Reason(failure);
+                var reason = HelperFailure.Reason(failure);
                 // Signed out while it restored: nothing failed, and nothing of it stays. Google refused the saved
                 // sign-in and the kept profile could not renew it: only signing in again helps. Marked only when no
                 // sign-out came meanwhile, so a sign-out either keeps it from being made or, coming after, takes it
@@ -480,7 +480,7 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
         catch (OperationCanceledException) { }
         catch (Exception failure)
         {
-            GoogleVoiceLog.Write($"browser account={GoogleVoiceLog.Tag(account.Key)} recovery=failed reason={GoogleVoiceLog.Reason(failure)}");
+            GoogleVoiceLog.Write($"browser account={GoogleVoiceLog.Tag(account.Key)} recovery=failed reason={HelperFailure.Reason(failure)}");
             account.RequireSignIn();
         }
         finally
@@ -525,8 +525,8 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
         catch (Exception failure) when (token.IsCancellationRequested || restart && failure is OperationCanceledException) { return HelperResumed.Gone; }
         catch (Exception failure)
         {
-            if (!restart) return new HelperResumed.Failed(GoogleVoiceLog.Reason(failure));
-            return new HelperResumed.Failed(GoogleVoiceLog.Reason(failure), Then: () =>
+            if (!restart) return new HelperResumed.Failed(HelperFailure.Reason(failure));
+            return new HelperResumed.Failed(HelperFailure.Reason(failure), Then: () =>
             {
                 account.Helper.Recovery.Begin("user_restart_failed");
                 return Task.CompletedTask;
@@ -546,8 +546,8 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
         try { return await RefreshWithReasonFromBrowserAsync(profileId, cancellationToken); }
         catch (Exception failure) when (failure is not OperationCanceledException)
         {
-            GoogleVoiceLog.Write($"restore browser=failed reason={GoogleVoiceLog.Reason(failure)}");
-            return new(null, GoogleVoiceLog.Reason(failure));
+            GoogleVoiceLog.Write($"restore browser=failed reason={HelperFailure.Reason(failure)}");
+            return new(null, HelperFailure.Reason(failure));
         }
     }
 
@@ -622,7 +622,7 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
         catch (InvalidOperationException failure) when (failure.Message == "auth_required") { outcome = "refused"; }
         catch (InvalidOperationException failure) when (failure.Message == "invalid_input") { outcome = "missing_cookies"; }
         catch (InvalidOperationException failure) when (failure.Message is "not_connected" or "login_required") { outcome = "gone"; }
-        catch (Exception failure) { outcome = GoogleVoiceLog.Reason(failure); }
+        catch (Exception failure) { outcome = HelperFailure.Reason(failure); }
         finally
         {
             refreshed?.Clear();
@@ -652,7 +652,7 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
         catch (OperationCanceledException) { throw; }
         catch (Exception failure)
         {
-            GoogleVoiceLog.Write($"browser account={GoogleVoiceLog.Tag(account.Key)} recovery=profile_failed reason={GoogleVoiceLog.Reason(failure)}");
+            GoogleVoiceLog.Write($"browser account={GoogleVoiceLog.Tag(account.Key)} recovery=profile_failed reason={HelperFailure.Reason(failure)}");
             return account;
         }
         finally
@@ -879,7 +879,7 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
     private async Task SaveRenewedAsync(Dictionary<string, string> cookies)
     {
         try { await owner.SaveCookiesAsync(this, cookies); GoogleVoiceLog.Write($"cookies saved account={GoogleVoiceLog.Tag(Key)} count={cookies.Count}"); }
-        catch (Exception failure) { GoogleVoiceLog.Write($"cookies not saved account={GoogleVoiceLog.Tag(Key)} reason={GoogleVoiceLog.Reason(failure)}"); /* The running session still works; the next launch may need to sign in again. */ }
+        catch (Exception failure) { GoogleVoiceLog.Write($"cookies not saved account={GoogleVoiceLog.Tag(Key)} reason={HelperFailure.Reason(failure)}"); /* The running session still works; the next launch may need to sign in again. */ }
         finally { cookies.Clear(); }
     }
 

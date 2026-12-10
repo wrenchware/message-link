@@ -1,3 +1,4 @@
+using MessageLink.App.Services.Helpers;
 using System.Collections.Concurrent;
 using System.Text.Json;
 using MessageLink.Core.Backend;
@@ -71,7 +72,7 @@ internal sealed partial class GoogleMessagesBackend
             }
         }
         catch (OperationCanceledException) { outcome = "cancelled"; }
-        catch (BackendException failure) { outcome = GoogleMessagesLog.Reason(failure); }
+        catch (BackendException failure) { outcome = HelperFailure.Reason(failure); }
         catch (Exception) { outcome = "failed"; }
         finally
         {

@@ -72,13 +72,13 @@ internal sealed partial class GoogleMessagesBackend : INotificationActionHints
             }
             try { result = await connection.CallAsync("ui.sendText",new { chatId = Models.Native(chatId), text, replyTo = replyTo is null ? null : Models.Native(replyTo) },timeout.Token); }
             // Any other code, or a failure after the request was written, falls through to the unknown outcome below.
-            catch (Exception refused) when (HelperFailure.Outcome(refused) != HelperOutcome.Unknown)
+            catch (Exception refused) when (!HelperFailure.MayHaveHappened(refused))
             {
-                GoogleMessagesLog.Write($"send chat={GoogleMessagesLog.Tag(chatId)} outcome=not_sent reason={GoogleMessagesLog.Reason(refused)}");
+                GoogleMessagesLog.Write($"send chat={GoogleMessagesLog.Tag(chatId)} outcome=not_sent reason={HelperFailure.Reason(refused)}");
                 var code = HelperFailure.Code(refused);
                 if (code == "authentication_required") MarkSignInExpired("send");
                 else if (code == "pairing_lost") MarkPairingLost("send");
-                throw new SendException(false, NotSent(code));
+                throw HelperFailure.Failed(refused, NotSent);
             }
             // Durations only: the check, then waiting for the helper plus Google accepting the send.
             SendTimingSummary = $"Last text send: {System.Diagnostics.Stopwatch.GetElapsedTime(began, checkedAt).TotalSeconds:0.0} s send check, " +
@@ -104,7 +104,7 @@ internal sealed partial class GoogleMessagesBackend : INotificationActionHints
             return new(chatId,PendingPrefix+pendingId);
         }
         catch (SendException) { throw; }
-        catch (Exception failure) { GoogleMessagesLog.Write($"send chat={GoogleMessagesLog.Tag(chatId)} outcome=unknown reason={GoogleMessagesLog.Reason(failure)}"); throw new SendException(true,$"The send outcome is unknown. Check Google Messages before sending again; this app will not retry automatically."); }
+        catch (Exception failure) { GoogleMessagesLog.Write($"send chat={GoogleMessagesLog.Tag(chatId)} outcome=unknown reason={HelperFailure.Reason(failure)}"); throw new SendException(true,$"The send outcome is unknown. Check Google Messages before sending again; this app will not retry automatically."); }
     }
     // A send the helper refused before it reached the phone, by its code; "" for one that never reached the helper.
     internal Sentence NotSent(string code) => code switch
@@ -124,7 +124,7 @@ internal sealed partial class GoogleMessagesBackend : INotificationActionHints
            value.StartsWith("FAILURE_", StringComparison.Ordinal) && value[8..].All(char.IsAsciiDigit) ? " status=" + value : "";
     internal static string SendErrorClass(JsonElement result)
         => result.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.String
-            ? " reason=" + GoogleMessagesLog.Reason(new InvalidOperationException(error.GetString())) : "";
+            ? " reason=" + HelperFailure.Reason(new InvalidOperationException(HelperErrorCodes.Sanitize(error.GetString()))) : "";
     private async Task<ChatMessage> ResolvePendingAsync(string chatId,string pendingId,CancellationToken token)
     {
         var nativeChat = Models.Native(chatId);

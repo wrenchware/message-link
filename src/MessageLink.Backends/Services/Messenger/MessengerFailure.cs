@@ -11,10 +11,8 @@ internal static class MessengerFailure
     // transport's to say (HelperFailure); explain words the helper's code, and is given "" for a failure that carries
     // none. One that never reached the helper was not sent: the helper was being restarted or had stopped.
     public static SendException Failed(Exception failure, Func<string, Sentence> explain, bool send = true) =>
-        HelperFailure.Outcome(failure) == HelperOutcome.Unwritten
-            ? new(false, send ? Sentence.Of(Reconnecting)
-                : Sentence.Of("Messenger is reconnecting, so nothing changed. Try again in a moment."))
-            : new(HelperFailure.MayHaveHappened(failure), explain(HelperFailure.Code(failure)));
+        HelperFailure.Failed(failure, explain, notStarted: send ? Sentence.Of(Reconnecting)
+            : Sentence.Of("Messenger is reconnecting, so nothing changed. Try again in a moment."));
 
     public static Sentence Explain(string code) => code switch
     {
@@ -108,10 +106,4 @@ internal static class MessengerFailure
     // upstream goroutine held, so none of its text is kept (HelperConnection.LastError is never logged).
     public static string StoppedLine(TimeSpan uptime, string? lastError) =>
         $"helper stopped after {(long)Math.Max(0, uptime.TotalSeconds)}s {MessageLink.App.Services.Instagram.InstagramHelperExit.Describe(lastError)}";
-
-    // What a failed connect may put in a log: a helper's fixed code, or only the exception's type. An
-    // InvalidOperationException is not always the helper's (a malformed reply raises one with prose), so only a
-    // snake_case token is taken for a code.
-    public static string Code(Exception failure) => failure is InvalidOperationException { Message: { Length: > 0 and <= 48 } code }
-        && code.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '_') ? code : failure.GetType().Name;
 }

@@ -1,3 +1,4 @@
+using MessageLink.App.Services.Helpers;
 using MessageLink.Core.Backend;
 using MessageLink.Core.Services;
 using MessageLink.Presentation.Services;
@@ -42,7 +43,7 @@ internal sealed partial class GoogleMessagesBackend
             // Read while the pairing it comes from is still on disk: an archive never loaded this run (Google never
             // connected) is cleared all the same.
             try { profile = archive.Profile ?? await NotificationIdentity.ProfileAsync(tokens, token); }
-            catch (Exception failure) when (failure is not OperationCanceledException) { profile = null; GoogleMessagesLog.Write($"remove profile=unknown reason={GoogleMessagesLog.Reason(failure)}"); }
+            catch (Exception failure) when (failure is not OperationCanceledException) { profile = null; GoogleMessagesLog.Write($"remove profile=unknown reason={HelperFailure.Reason(failure)}"); }
             outcome = await AskPhoneToUnpairAsync();
             // Detached before it is disposed, so its end cannot mark anything down or write its session back.
             var previous = helper;
@@ -72,7 +73,7 @@ internal sealed partial class GoogleMessagesBackend
         // nothing reads them again.
         if (profile is not null)
             try { await ResetLocalAsync(profile); }
-            catch (Exception failure) { GoogleMessagesLog.Write($"remove archive=failed reason={GoogleMessagesLog.Reason(failure)}"); }
+            catch (Exception failure) { GoogleMessagesLog.Write($"remove archive=failed reason={HelperFailure.Reason(failure)}"); }
         Publish(new(RealtimeKind.Disconnected));
         NoteSignInState();
         return outcome;

@@ -1,3 +1,4 @@
+using MessageLink.App.Services.Helpers;
 using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services.GoogleMessages;
@@ -204,7 +205,7 @@ internal sealed class GoogleSignInKeeper(GoogleMessagesBackend backend, IGoogleB
         }
         catch (Exception failure)
         {
-            GoogleMessagesLog.Write($"browser recovery=failed reason={GoogleMessagesLog.Reason(failure)}");
+            GoogleMessagesLog.Write($"browser recovery=failed reason={HelperFailure.Reason(failure)}");
             // A presumed renewal that failed (the phone slow to answer, say) proves nothing about the sign-in either; a
             // renewal that found the pairing gone has ended the expiry itself.
             if (Presumed()) googleRecovery.Withdraw();
@@ -307,7 +308,7 @@ internal sealed class GoogleSignInKeeper(GoogleMessagesBackend backend, IGoogleB
             GoogleMessagesLog.Write($"browser early=check outcome={outcome}");
             if (adopted == "adopted" && outcome is "refused" or "superseded") Ended("adopted_refused");
         }
-        catch (Exception failure) { GoogleMessagesLog.Write($"browser early=failed reason={GoogleMessagesLog.Reason(failure)}"); }
+        catch (Exception failure) { GoogleMessagesLog.Write($"browser early=failed reason={HelperFailure.Reason(failure)}"); }
         finally
         {
             cookies?.Clear();

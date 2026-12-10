@@ -9,6 +9,8 @@ internal static class HelperOutcomeChecks
         await AnsweredAsync();
         await TransportAsync();
         await ClosedWhileQueuedAsync();
+        Reasons();
+        Worded();
         Console.WriteLine("PASS A helper call someone would see is unwritten, refused or unknown, as the transport alone decides");
     }
 
@@ -62,6 +64,52 @@ internal static class HelperOutcomeChecks
         given.Cancel();
         Check(await FailureAsync(new HelperRequests((_, _) => Task.CompletedTask, () => { }).CallAsync("ui.sendText", null, given.Token)) is OperationCanceledException,
             "a call its caller gave up before it began");
+    }
+
+    // The one word a failure is logged and read by, for every helper service: a fixed code as it is, anything else as a
+    // fixed word naming its kind, never its text.
+    private static void Reasons()
+    {
+        Check(HelperFailure.Reason(HelperConnection.Answered("ui.sendText", "pair_refused_3_32")) == "pair_refused_3_32", "a code with digits");
+        Check(HelperFailure.Reason(new InvalidOperationException("session_gone")) == "session_gone", "the app's own code");
+        Check(HelperFailure.Reason(HelperConnection.Answered("ui.sendText", HelperErrorCodes.Sanitize("Instagram said: no"))) == nameof(HelperErrorException),
+            "a helper answer that was not a code");
+        Check(HelperFailure.Reason(new InvalidOperationException("The requested operation requires an element of type 'Number'.")) == nameof(InvalidOperationException),
+            "prose in an InvalidOperationException");
+        Check(HelperFailure.Reason(new InvalidOperationException(new string('a', 41))) == nameof(InvalidOperationException), "a word past the length cap");
+        Check(HelperFailure.Reason(new InvalidOperationException("")) == nameof(InvalidOperationException), "an empty message");
+        Check(HelperFailure.Reason(new IOException("session_expired")) == nameof(IOException), "a code-shaped message of another kind");
+        Check(HelperFailure.Reason(new OperationCanceledException()) == "cancelled", "a cancellation");
+        Check(HelperFailure.Reason(new System.ComponentModel.Win32Exception(2, @"C:\private\path")) == "win32_2", "a start Windows refused");
+        Check(HelperFailure.Reason(new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unavailable, $"Synthetic.")) == "backend_unavailable",
+            "a backend failure");
+    }
+
+    // The one step from what became of a call to what a person is told: never begun is not sent in its own words, a
+    // refusal is not sent in the code's words, anything else may have happened.
+    private static void Worded()
+    {
+        static MessageLink.Core.Services.Sentence Words(string code) => code switch
+        {
+            "send_rejected" => MessageLink.Core.Services.Sentence.Of("code send_rejected"),
+            "send_failed" => MessageLink.Core.Services.Sentence.Of("code send_failed"),
+            "request_cancelled" => MessageLink.Core.Services.Sentence.Of("code request_cancelled"),
+            "" => MessageLink.Core.Services.Sentence.Of("code "),
+            _ => MessageLink.Core.Services.Sentence.Of("other"),
+        };
+        var notStarted = MessageLink.Core.Services.Sentence.Of("not started");
+        var refused = HelperFailure.Failed(HelperConnection.Answered("ui.sendText", "send_rejected"), Words, notStarted: notStarted);
+        Check(!refused.OutcomeUnknown && refused.Message == "code send_rejected", "a refusal");
+        var unknown = HelperFailure.Failed(HelperConnection.Answered("ui.sendText", "send_failed"), Words, _ => MessageLink.Core.Services.Sentence.Of("unknown"), notStarted);
+        Check(unknown.OutcomeUnknown && unknown.Message == "unknown", "an unknown outcome in its own words");
+        Check(HelperFailure.Failed(HelperConnection.Answered("ui.sendText", "send_failed"), Words) is { OutcomeUnknown: true, Message: "code send_failed" },
+            "an unknown outcome in the code's words");
+        Check(HelperFailure.Failed(HelperTransportException.Unwritten(), Words, notStarted: notStarted) is { OutcomeUnknown: false, Message: "not started" },
+            "a call that never began");
+        Check(HelperFailure.Failed(HelperConnection.Answered("ui.sendText", "request_cancelled"), Words) is { OutcomeUnknown: false, Message: "code request_cancelled" },
+            "a call the helper never began, worded by its code");
+        // Only the helper's own answer has a code to word; the app's own InvalidOperationException is worded as none.
+        Check(HelperFailure.Failed(new InvalidOperationException("send_rejected"), Words) is { OutcomeUnknown: true, Message: "code " }, "a failure that is not the helper's");
     }
 
     private static async Task<HelperOutcome?> OutcomeAsync(HelperConnection helper, string method, string code) =>

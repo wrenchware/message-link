@@ -1,3 +1,4 @@
+using MessageLink.App.Services.Helpers;
 using System.Text.Json;
 using MessageLink.Core.Backend;
 
@@ -87,7 +88,7 @@ internal sealed partial class GoogleMessagesBackend
             GoogleMessagesLog.Write($"index completed={done} known={known}");
         }
         catch (OperationCanceledException) { GoogleMessagesLog.Write("index cancelled"); }
-        catch (BackendException failure) { GoogleMessagesLog.Write($"index stopped reason={GoogleMessagesLog.Reason(failure)}"); } // Authentication and pairing problems surface through the main connection.
+        catch (BackendException failure) { GoogleMessagesLog.Write($"index stopped reason={HelperFailure.Reason(failure)}"); } // Authentication and pairing problems surface through the main connection.
     }
 
     private async Task IndexOlderAsync(string profile, GoogleChat chat, CancellationToken token)

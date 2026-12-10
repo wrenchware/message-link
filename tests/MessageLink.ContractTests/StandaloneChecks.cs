@@ -1,3 +1,4 @@
+using MessageLink.App.Services.Helpers;
 using System.Net;
 using MessageLink.Core.Backend;
 using MessageLink.Core.Services;
@@ -932,9 +933,10 @@ internal static class StandaloneChecks
             Check(log.IsAbstract && tag.Length == 6 && tag == MessageLink.App.Services.GoogleMessages.GoogleMessagesLog.Tag("private-provider-id") && !tag.Contains("private", StringComparison.Ordinal));
             Check(MessageLink.App.Services.GoogleMessages.GoogleMessagesLog.Operation("ui.messagePage") == "message_page");
             Check(MessageLink.App.Services.GoogleMessages.GoogleMessagesLog.Operation("dynamic/private/value") == "other");
-            Check(MessageLink.App.Services.GoogleMessages.GoogleMessagesLog.Reason(new InvalidOperationException("authentication_required")) == "authentication_required");
-            Check(MessageLink.App.Services.GoogleMessages.GoogleMessagesLog.Reason(new InvalidOperationException("private_identifier")) == "InvalidOperationException");
-            Check(MessageLink.App.Services.GoogleMessages.GoogleMessagesLog.Reason(new InvalidOperationException("private value!")) == "InvalidOperationException");
+            Check(HelperFailure.Reason(new InvalidOperationException("authentication_required")) == "authentication_required");
+            // A helper answer outside the fixed codes never reaches the log as itself; the app's own literal codes do.
+            Check(HelperFailure.Reason(MessageLink.App.Services.Helpers.HelperConnection.Answered("ui.sendText", MessageLink.App.Services.Helpers.HelperErrorCodes.Sanitize("private_identifier"))) == "HelperErrorException");
+            Check(HelperFailure.Reason(new InvalidOperationException("private value!")) == "InvalidOperationException");
             return Task.CompletedTask;
         });
         await Test("Turning diagnostics off stops every log writing, and turning it back on resumes", async () =>
@@ -1023,8 +1025,8 @@ internal static class StandaloneChecks
             Check(!line.Contains("555") && !line.Contains("synthetic"));
             using var empty = System.Text.Json.JsonDocument.Parse("""{"text":"hello"}""");
             Check(MessageLink.App.Services.GoogleVoice.GoogleVoiceLog.Fields(empty.RootElement) == "diagnostic=empty");
-            Check(MessageLink.App.Services.GoogleVoice.GoogleVoiceLog.Reason(new InvalidOperationException("auth_required")) == "auth_required");
-            Check(MessageLink.App.Services.GoogleVoice.GoogleVoiceLog.Reason(new InvalidOperationException("Google said: no")) == "InvalidOperationException");
+            Check(HelperFailure.Reason(new InvalidOperationException("auth_required")) == "auth_required");
+            Check(HelperFailure.Reason(new InvalidOperationException("Google said: no")) == "InvalidOperationException");
             Check(MessageLink.App.Services.GoogleVoice.GoogleVoiceLog.Tag("a5bc6327f6f31331") == "a5bc");
             return Task.CompletedTask;
         });

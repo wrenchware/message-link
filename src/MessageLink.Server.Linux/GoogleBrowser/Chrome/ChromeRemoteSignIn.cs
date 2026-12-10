@@ -1,3 +1,4 @@
+using MessageLink.App.Services.Helpers;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
@@ -407,7 +408,7 @@ internal sealed class ChromeRemoteSignIn(PersistentChrome chrome, IChromeCookieS
                 added = true;
             }
             catch (OperationCanceledException) { run.Outcome = "cancelled"; throw; }
-            catch (Exception failure) { addReason = GoogleVoiceLog.Reason(failure); throw; }
+            catch (Exception failure) { addReason = HelperFailure.Reason(failure); throw; }
             run.Outcome = "ok";
             log($"{Prefix} completed kept=yes shown={(run.Screen?.Frames > 0 ? "yes" : "no")} frames={run.Screen?.Frames ?? 0} mouse={session.MouseSeen} applied={session.MouseApplied} ms={run.Watch.ElapsedMilliseconds}");
         }

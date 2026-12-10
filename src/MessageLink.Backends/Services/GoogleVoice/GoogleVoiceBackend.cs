@@ -83,7 +83,7 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
                 }
                 finally { accountReads.Release(); }
             }
-            catch (Exception failure) { outcome = GoogleVoiceLog.Reason(failure); return []; }
+            catch (Exception failure) { outcome = HelperFailure.Reason(failure); return []; }
             finally
             {
                 GoogleVoiceLog.Write($"chats read account={GoogleVoiceLog.Tag(account.Key)} reason=miss ms={watch.ElapsedMilliseconds} " +
@@ -249,7 +249,7 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
         catch (Exception failure) when (failure is not OperationCanceledException)
         {
             // Quiet in the view, but never recorded as read: the next viewing tries again.
-            GoogleVoiceLog.Write($"mark read account={GoogleVoiceLog.Tag(key)} refused reason={GoogleVoiceLog.Reason(failure)}");
+            GoogleVoiceLog.Write($"mark read account={GoogleVoiceLog.Tag(key)} refused reason={HelperFailure.Reason(failure)}");
             throw;
         }
         // Only over the summary it read: one a change dropped meanwhile stays dropped. Then announced, because nothing
@@ -301,7 +301,7 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
         catch (OperationCanceledException) { GoogleVoiceLog.Write("send cancelled"); throw; }
         catch (Exception failure)
         {
-            GoogleVoiceLog.Write($"send refused reason={GoogleVoiceLog.Reason(failure)} outcome={HelperFailure.Outcome(failure)}");
+            GoogleVoiceLog.Write($"send refused reason={HelperFailure.Reason(failure)} outcome={HelperFailure.Outcome(failure)}");
             throw SendFailed(failure);
         }
         var id = result.TryGetProperty("id", out var sent) ? sent.GetString() : null;
@@ -352,7 +352,7 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
         // Until every byte is staged nothing has been sent, whatever failed (HelperStageException).
         catch (Exception failure)
         {
-            GoogleVoiceLog.Write($"send photo refused reason={GoogleVoiceLog.Reason(failure)} outcome={HelperFailure.Outcome(failure)}");
+            GoogleVoiceLog.Write($"send photo refused reason={HelperFailure.Reason(failure)} outcome={HelperFailure.Outcome(failure)}");
             throw failure is HelperStageException ? new SendException(false, Sentence.Of("That photo couldn't be handed to Google Voice. It wasn't sent."))
                 : SendFailed(failure);
         }
@@ -361,7 +361,7 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
     // Whether the text left is the transport's to say: anything but a refusal or a call that never began may have
     // reached Google.
     private static SendException SendFailed(Exception failure) =>
-        GoogleVoiceModels.Failed(failure, ExplainSend, ExplainSend(""), Sentence.Of("Google Voice isn't connected. The message wasn't sent."));
+        HelperFailure.Failed(failure, ExplainSend, _ => ExplainSend(""), Sentence.Of("Google Voice isn't connected. The message wasn't sent."));
 
     internal static Sentence ExplainSend(string code) => code switch
     {
@@ -382,7 +382,7 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
         catch (OperationCanceledException) { throw; }
         catch (Exception failure)
         {
-            GoogleVoiceLog.Write($"archive refused reason={GoogleVoiceLog.Reason(failure)} outcome={HelperFailure.Outcome(failure)}");
+            GoogleVoiceLog.Write($"archive refused reason={HelperFailure.Reason(failure)} outcome={HelperFailure.Outcome(failure)}");
             throw GoogleVoiceModels.UpdateFailed(failure, Sentence.Of("Google Voice would not change that conversation."),
                 Sentence.Of("The archive result is unknown. Refresh chats before trying again."));
         }
@@ -402,7 +402,7 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
         catch (OperationCanceledException) { throw; }
         catch (Exception failure)
         {
-            GoogleVoiceLog.Write($"not spam refused reason={GoogleVoiceLog.Reason(failure)} outcome={HelperFailure.Outcome(failure)}");
+            GoogleVoiceLog.Write($"not spam refused reason={HelperFailure.Reason(failure)} outcome={HelperFailure.Outcome(failure)}");
             throw GoogleVoiceModels.UpdateFailed(failure, Sentence.Of("Google Voice would not remove that conversation from spam."),
                 Sentence.Of("The Not spam result is unknown. Refresh chats before trying again."));
         }
@@ -431,7 +431,7 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
         catch (Exception failure)
         {
             var said = GoogleVoiceModels.DeleteFailed(failure);
-            GoogleVoiceLog.Write($"delete {(said.OutcomeUnknown ? "unknown" : "refused")} reason={GoogleVoiceLog.Reason(failure)}");
+            GoogleVoiceLog.Write($"delete {(said.OutcomeUnknown ? "unknown" : "refused")} reason={HelperFailure.Reason(failure)}");
             throw said;
         }
         GoogleVoiceLog.Write($"delete accepted account={GoogleVoiceLog.Tag(key)}");

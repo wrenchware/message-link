@@ -76,8 +76,7 @@ internal sealed partial class GoogleMessagesBackend
         }
         catch(SendException) {throw;}
         // The helper's codes come from its checks and lookups before the reaction is sent (actions.go).
-        catch(Exception failure) when(HelperFailure.Outcome(failure)!=HelperOutcome.Unknown) {throw new SendException(false,GoogleReadFailure.Map(HelperFailure.Code(failure)).Sentence);}
-        catch(Exception) {throw new SendException(true,$"Reaction outcome is unknown. Check the message before trying again.");}
+        catch(Exception failure) {throw HelperFailure.Failed(failure,code => GoogleReadFailure.Map(code).Sentence,_ => Sentence.Of("Reaction outcome is unknown. Check the message before trying again."));}
         // The event pump already retains echoes arriving before this response. Do not
         // hold the action busy for a second phone history request after acceptance.
         // Realtime and reconnect resync remain authoritative for the displayed reaction.
@@ -102,14 +101,13 @@ internal sealed partial class GoogleMessagesBackend
         catch(OperationCanceledException) {throw;}
         catch(Exception failure)
         {
-            var unknown=HelperFailure.MayHaveHappened(failure);
-            throw new SendException(unknown, unknown ? Sentence.Of("The delete outcome is unknown. Check the conversation before trying again.") : HelperFailure.Code(failure) switch
+            throw HelperFailure.Failed(failure, code => code switch
             {
                 "delete_rejected" => Sentence.Of("Google Messages refused to delete that message."),
                 "message_unavailable" => Sentence.Of("That message is no longer loaded."),
                 "delete_everyone_unsupported" => Sentence.Of("Google Messages can only delete a message from your own conversation."),
-                var code => GoogleReadFailure.Map(code).Sentence,
-            });
+                _ => GoogleReadFailure.Map(code).Sentence,
+            }, _ => Sentence.Of("The delete outcome is unknown. Check the conversation before trying again."));
         }
     }
 }

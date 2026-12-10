@@ -163,8 +163,7 @@ internal sealed partial class GoogleMediaBackend : IMediaReader, IAttachmentBack
         // Until the send began nothing was sent, whatever failed (HelperStageException).
         catch(Exception) when(!submitted) {throw new SendException(false,Sentence.Of("Couldn't prepare this file. It was not sent."));}
         // The helper refuses a send only before it reaches the phone (send.go), as it does a text.
-        catch(Exception failure) when(HelperFailure.Outcome(failure)!=HelperOutcome.Unknown) {throw new SendException(false,backend.NotSent(HelperFailure.Code(failure)));}
-        catch(Exception) {throw new SendException(true,Sentence.Of("Attachment outcome is unknown. Check the conversation before sending again."));}
+        catch(Exception failure) {throw HelperFailure.Failed(failure,backend.NotSent,_ => Sentence.Of("Attachment outcome is unknown. Check the conversation before sending again."));}
         finally {RecordUpload(file.MimeType,file.Length,staged,System.Diagnostics.Stopwatch.GetElapsedTime(began),outcome);}
     }
 }

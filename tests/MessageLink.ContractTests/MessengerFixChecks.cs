@@ -54,7 +54,7 @@ internal static class MessengerFixChecks
         // Each code as Messenger's slot reads it: Facebook's checks in Settings' own sentence, its refusal of the session
         // as a sign-in, a saved sign-in that can't be read as one too, a helper missing or of another version as final.
         var refusals = MessengerFailure.Refusals;
-        HelperVerdict Read(Exception failure) => refusals.Read(MessengerFailure.Code(failure));
+        HelperVerdict Read(Exception failure) => refusals.Read(HelperFailure.Reason(failure));
         foreach (var code in new[] { "checkpoint_required", "challenge_required", "consent_required" })
             Check(HelperErrorCodes.Sanitize(code) == code && Read(new InvalidOperationException(code))
                 == HelperVerdict.SignIn(AccountHealthReasons.AccountCheck, MessengerFailure.ExplainConnect(code, saved: true)));
@@ -71,11 +71,11 @@ internal static class MessengerFixChecks
         Console.WriteLine("PASS Messenger's startup restore gives up on a refused session and retries a failed login");
 
         // What a failed recovery may log: a fixed code as it is, anything else only by its type.
-        Check(MessengerFailure.Code(new InvalidOperationException("session_expired")) == "session_expired");
-        Check(MessengerFailure.Code(new InvalidOperationException("The requested operation requires an element of type 'Number'."))
+        Check(HelperFailure.Reason(new InvalidOperationException("session_expired")) == "session_expired");
+        Check(HelperFailure.Reason(new InvalidOperationException("The requested operation requires an element of type 'Number'."))
             == nameof(InvalidOperationException));
-        Check(MessengerFailure.Code(new InvalidOperationException("")) == nameof(InvalidOperationException));
-        Check(MessengerFailure.Code(new IOException("session_expired")) == nameof(IOException));
+        Check(HelperFailure.Reason(new InvalidOperationException("")) == nameof(InvalidOperationException));
+        Check(HelperFailure.Reason(new IOException("session_expired")) == nameof(IOException));
         Console.WriteLine("PASS Messenger logs a failed recovery by its fixed code or its type, never by free text");
 
         // How a stop is written down: never a negative uptime, and a long one in whole seconds.

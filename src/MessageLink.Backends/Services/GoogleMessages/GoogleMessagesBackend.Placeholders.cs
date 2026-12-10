@@ -1,3 +1,4 @@
+using MessageLink.App.Services.Helpers;
 using MessageLink.Core.Backend;
 using MessageLink.Core.Services;
 using MessageLink.Presentation.Services;
@@ -62,7 +63,7 @@ internal sealed partial class GoogleMessagesBackend
         async Task TellAsync()
         {
             try { await connection.CallAsync("ui.holdSends", new { chatId, held }, CancellationToken.None); }
-            catch (Exception failure) { GoogleMessagesLog.Write($"hold sends failed chat={GoogleMessagesLog.Tag(chatId)} reason={GoogleMessagesLog.Reason(failure)}"); }
+            catch (Exception failure) { GoogleMessagesLog.Write($"hold sends failed chat={GoogleMessagesLog.Tag(chatId)} reason={HelperFailure.Reason(failure)}"); }
         }
     }
 

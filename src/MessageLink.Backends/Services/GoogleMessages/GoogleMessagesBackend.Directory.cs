@@ -123,7 +123,7 @@ internal sealed partial class GoogleMessagesBackend : ISearchBackend, ISearchSco
             }
             catch (Exception failure)
             {
-                GoogleMessagesLog.Write($"conversations refreshed behind outcome=failed reason={GoogleMessagesLog.Reason(failure)}");
+                GoogleMessagesLog.Write($"conversations refreshed behind outcome=failed reason={HelperFailure.Reason(failure)}");
             }
             finally { Volatile.Write(ref refreshingList, 0); }
         });
@@ -334,8 +334,11 @@ internal sealed partial class GoogleMessagesBackend : ISearchBackend, ISearchSco
             LiftPlaceholder(chat.Id);
         }
         catch (SendException) { throw; }
-        catch (Exception failure) when (HelperFailure.Outcome(failure) != HelperOutcome.Unknown) { throw new SendException(false, GoogleReadFailure.Map(HelperFailure.Code(failure)).Sentence); }
-        catch { throw new SendException(true, $"The chat may have been created. Check your conversations before trying again."); }
+        catch (Exception failure)
+        {
+            throw HelperFailure.Failed(failure, code => GoogleReadFailure.Map(code).Sentence,
+                _ => Sentence.Of("The chat may have been created. Check your conversations before trying again."));
+        }
         SetChat(chat);
         ArchiveChats([chat]);
         Publish(new(RealtimeKind.ChatChanged, Models.Qualify(chat.Id)));

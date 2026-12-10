@@ -14,16 +14,6 @@ namespace MessageLink.App.Services.Instagram;
 /// </remarks>
 internal static class InstagramConnectionFailure
 {
-    // Every code login, session and connect can answer with. A code missing here is logged as unknown_helper_error,
-    // so a resnapshot, a timeout and a suspended account would all read the same in the log.
-    private static readonly HashSet<string> Codes = new(StringComparer.Ordinal)
-    {
-        "request_timeout", "connection_failed", "resnapshot_required", "login_required",
-        "challenge_required", "checkpoint_required", "consent_required", "session_expired", "account_suspended",
-        "invalid_session", "identity_mismatch", "invalid_cookies", "missing_cookies",
-        "invalid_response", "session_failed", "internal_error",
-    };
-
     /// <summary>
     /// The one reading of an answer that cannot change until the user acts, so asking again only repeats the question,
     /// and on a flagged account repeats it to Instagram: an account check, a suspension, or a session Instagram ended,
@@ -37,11 +27,6 @@ internal static class InstagramConnectionFailure
         "session_expired" or "invalid_session" or "identity_mismatch" or "invalid_cookies" or "missing_cookies" => InstagramSettled.SignedOut,
         _ => null,
     };
-
-    /// <summary>The fixed code for a failure, or one word naming its kind where it carried none.</summary>
-    public static string Code(Exception failure) => failure is InvalidOperationException
-        ? Codes.Contains(failure.Message) ? failure.Message : "unknown_helper_error"
-        : failure.GetType().Name;
 
     /// <summary>
     /// Every code as Instagram's slot reads it (<see cref="HelperRefusals"/>). A settled answer is the user's: an account
@@ -79,7 +64,7 @@ internal static class InstagramConnectionFailure
     /// </summary>
     public static string RealtimeState(string? state) =>
         state is { } known && (known is "authenticating" or "session_loaded" or "authenticated" or "connected" or "disconnected"
-            or "request_cancelled" or "typing_unstable" || Codes.Contains(known)) ? known : "other";
+            or "request_cancelled" or "typing_unstable" || HelperErrorCodes.IsKnown(known)) ? known : "other";
 
     /// <summary>The sentence Settings shows for a code.</summary>
     /// <param name="firstSignIn">
@@ -109,7 +94,7 @@ internal static class InstagramConnectionFailure
     /// from another version), never account detail; anything else is said by its fixed code.
     /// </summary>
     public static string SentenceFor(Exception failure, bool firstSignIn = false) =>
-        failure is BackendException backend ? backend.Message : Sentence(Code(failure), firstSignIn);
+        failure is BackendException backend ? backend.Message : Sentence(HelperFailure.Reason(failure), firstSignIn);
 }
 
 /// <summary>What only the person can change about an Instagram account (<see cref="InstagramConnectionFailure.Settled"/>).</summary>
@@ -135,49 +120,35 @@ internal static class InstagramRefusal
         _ => Sentence.Of("removal"),
     };
 
-    private static string? CodeOf(Exception failure) => failure is InvalidOperationException ? failure.Message : null;
-
-    // A failure as a word fit for the log: the helper's own code when it is one, else the failure's type.
-    public static string LogCode(Exception failure) => CodeOf(failure) is { Length: > 0 and <= 40 } code && code.All(c => char.IsAsciiLetterLower(c) || c == '_')
-        ? code : failure.GetType().Name;
-
-    // Whether it may have happened is the transport's to say (HelperFailure); this only words it. A call that never
-    // began says so in the words given for that.
-    private static SendException Failed(Exception failure, Sentence words, Sentence notStarted) => HelperFailure.Outcome(failure) switch
-    {
-        HelperOutcome.Unwritten => new(false, notStarted),
-        var outcome => new(outcome == HelperOutcome.Unknown, words),
-    };
-
     private static readonly Sentence NotReadyToSend = Sentence.Of("Instagram is not ready to send yet. Nothing was sent; try again in a moment.");
     private static readonly Sentence NotReady = Sentence.Of("Instagram is not ready yet. Nothing was changed; try again in a moment.");
 
-    public static SendException Send(Exception failure) => Failed(failure, SendSentence(failure), NotReadyToSend);
+    public static SendException Send(Exception failure) => HelperFailure.Failed(failure, SendSentence, notStarted: NotReadyToSend);
 
     /// <summary>
     /// A reaction, an edit or taking a message back. Only a refusal the helper gave before it contacted Instagram is
     /// plain; everything else, a dropped pipe or a timeout included, may have reached the conversation and is
     /// outcome-unknown, so it is reported and never offered again.
     /// </summary>
-    public static SendException Change(Exception failure, MessageChange kind) => Failed(failure, ChangeSentence(failure, kind), NotReady);
+    public static SendException Change(Exception failure, MessageChange kind) => HelperFailure.Failed(failure, code => ChangeSentence(code, kind), notStarted: NotReady);
 
     public static SendException File(Exception failure) =>
-        Failed(failure, FileSentence(failure), Sentence.Of("The file was not sent to Instagram. Try again in a moment."));
+        HelperFailure.Failed(failure, FileSentence, notStarted: Sentence.Of("The file was not sent to Instagram. Try again in a moment."));
 
-    public static SendException FirstMessage(Exception failure) => Failed(failure, FirstMessageSentence(failure), NotReadyToSend);
+    public static SendException FirstMessage(Exception failure) => HelperFailure.Failed(failure, FirstMessageSentence, notStarted: NotReadyToSend);
 
-    public static SendException Group(Exception failure) => Failed(failure, GroupSentence(failure), NotReady);
+    public static SendException Group(Exception failure) => HelperFailure.Failed(failure, GroupSentence, notStarted: NotReady);
 
     /// <summary>
     /// Opening a conversation is a lookup and never sends, so its refusals are all definite. One of them is not a
     /// refusal at all: no conversation yet means New chat asks for the first message that makes one.
     /// </summary>
-    public static Exception Start(Exception failure, ContactPerson contact) => CodeOf(failure) == "chat_not_started"
+    public static Exception Start(Exception failure, ContactPerson contact) => HelperFailure.Code(failure) == "chat_not_started"
         ? new FirstMessageRequiredException($"You and {contact} have no Instagram conversation yet. Instagram creates one when the first message is sent — write it here and it will open.")
-        : new SendException(false, StartSentence(failure));
+        : new SendException(false, StartSentence(HelperFailure.Code(failure)));
 
     // Only the fixed codes the helper produces reach the interface; nothing upstream describes the account.
-    public static Sentence SendSentence(Exception failure) => CodeOf(failure) switch
+    public static Sentence SendSentence(string code) => code switch
     {
         "chat_not_writable" => Sentence.Of("Instagram does not allow replies in this conversation."),
         "invalid_params" => Sentence.Of("Instagram would not accept that."),
@@ -188,7 +159,7 @@ internal static class InstagramRefusal
         _ => Sentence.Of("The message couldn't be sent to Instagram. Check the conversation before sending it again."),
     };
 
-    private static Sentence ChangeSentence(Exception failure, MessageChange kind) => CodeOf(failure) switch
+    private static Sentence ChangeSentence(string code, MessageChange kind) => code switch
     {
         "chat_not_writable" => kind switch
         {
@@ -203,7 +174,7 @@ internal static class InstagramRefusal
         _ => (Sentence)$"Instagram did not confirm the {Noun(kind)}. Check the message before trying again.",
     };
 
-    private static Sentence FileSentence(Exception failure) => CodeOf(failure) switch
+    private static Sentence FileSentence(string code) => code switch
     {
         "no_media_staged" => Sentence.Of("The file did not reach Instagram. Try again."),
         "upload_failed" => Sentence.Of("Instagram would not accept that file. A video from some accounts cannot be sent this way."),
@@ -214,7 +185,7 @@ internal static class InstagramRefusal
         _ => Sentence.Of("The file couldn't be sent to Instagram. Check the conversation before sending it again."),
     };
 
-    private static Sentence FirstMessageSentence(Exception failure) => CodeOf(failure) switch
+    private static Sentence FirstMessageSentence(string code) => code switch
     {
         // The helper refuses a request, a spam thread and one whose folder Instagram hasn't named alike (startchat.go),
         // and this code doesn't say which; an unnamed folder may be an inbox thread, so none of them is asserted.
@@ -231,7 +202,7 @@ internal static class InstagramRefusal
         _ => Sentence.Of("The result is unknown. Check Instagram before sending it again."),
     };
 
-    private static Sentence StartSentence(Exception failure) => CodeOf(failure) switch
+    private static Sentence StartSentence(string code) => code switch
     {
         "chat_is_self" => Sentence.Of("That is this Instagram account."),
         "invalid_response" => Sentence.Of("Instagram answered with a different conversation than the one asked for. Nothing was opened."),
@@ -244,7 +215,7 @@ internal static class InstagramRefusal
         _ => Sentence.Of("That Instagram conversation couldn't be opened. Try again."),
     };
 
-    private static Sentence GroupSentence(Exception failure) => CodeOf(failure) switch
+    private static Sentence GroupSentence(string code) => code switch
     {
         "group_uncertain" => Sentence.Of("Instagram did not say whether the group was created. Check Instagram before creating it again."),
         "chat_is_self" => Sentence.Of("That list includes this Instagram account, which is already in every group it creates."),

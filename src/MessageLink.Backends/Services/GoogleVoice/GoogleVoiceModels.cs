@@ -86,29 +86,18 @@ internal static class GoogleVoiceModels
             IsSpam: chat.Spam, IsCallHistory: !chat.Id.StartsWith("t.", StringComparison.Ordinal) && others.Length == 1);
     }
 
-    // A call someone on the other end would see, or that changes the account, that failed. Whether it may have happened
-    // is the transport's to say (HelperFailure); refused words a refusal's code, unknown an outcome left open, and
-    // notStarted a call that never began.
-    internal static SendException Failed(Exception failure, Func<string, Sentence> refused, Sentence unknown, Sentence notStarted) =>
-        HelperFailure.Outcome(failure) switch
-        {
-            HelperOutcome.Unwritten => new(false, notStarted),
-            HelperOutcome.Refused => new(false, refused(HelperFailure.Code(failure))),
-            _ => new(true, unknown),
-        };
-
     // A folder change (archive, Not spam) that failed. libgv repeats one after a network error, and an expired sign-in
     // can come after it has already asked once (folders.go), so either may have landed; the expired sign-in's words
     // still say what to do.
     internal static SendException UpdateFailed(Exception failure, Sentence refused, Sentence unknown) =>
-        Failed(failure, _ => refused, HelperFailure.Code(failure) == "auth_required" ? Sentence.Of("Google Voice needs you to sign in again in Settings.") : unknown,
+        HelperFailure.Failed(failure, _ => refused, code => code == "auth_required" ? Sentence.Of("Google Voice needs you to sign in again in Settings.") : unknown,
             Sentence.Of("Google Voice isn't connected. Check Google Voice in Settings."));
 
     // Deleting a conversation: what each helper answer means (its confirmation is ConversationActions.DeleteQuestion).
     // Voice removes it from this account only, so the people in it keep theirs. An answer that may have reached Google
     // is reported as unknown and never asked again.
     internal static SendException DeleteFailed(Exception failure) =>
-        Failed(failure, ExplainDelete, ExplainDelete(""), Sentence.Of("The delete was canceled before it reached Google Voice. Nothing was deleted."));
+        HelperFailure.Failed(failure, ExplainDelete, _ => ExplainDelete(""), Sentence.Of("The delete was canceled before it reached Google Voice. Nothing was deleted."));
 
     internal static Sentence ExplainDelete(string code) => code switch
     {

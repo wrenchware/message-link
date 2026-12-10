@@ -289,7 +289,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         catch (OperationCanceledException) { throw; }
         catch (InvalidOperationException failure)
         {
-            var code = MessengerFailure.Code(failure);
+            var code = HelperFailure.Reason(failure);
             MessengerLog.Write($"encrypted refused: {code}");
             return (failure.Message switch
             {
@@ -302,7 +302,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         }
         catch (Exception failure)
         {
-            var code = MessengerFailure.Code(failure);
+            var code = HelperFailure.Reason(failure);
             return (MessengerEncryptedAuto.Unanswered(code) ? MessengerEncryptedAuto.NoAnswer : "The encrypted connection could not be opened.", code);
         }
     }
@@ -513,7 +513,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
             // checkpoint look worse to Facebook, so only what might pass on a second try is tried again: login_failed
             // stays, because a network not up yet at boot or wake reads so. Which codes are final is the slot's reading
             // (MessengerFailure.Refusals).
-            catch (Exception failure) { return new HelperResumed.Failed(MessengerFailure.Code(failure), Cause: failure); }
+            catch (Exception failure) { return new HelperResumed.Failed(HelperFailure.Reason(failure), Cause: failure); }
         }
 
         public void Heard(HelperRecoveryNote note)
@@ -666,7 +666,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         catch (OperationCanceledException) { throw; }
         catch (Exception failure)
         {
-            MessengerLog.Write($"delete chat refused: {MessengerFailure.Code(failure)}");
+            MessengerLog.Write($"delete chat refused: {HelperFailure.Reason(failure)}");
             throw MessengerFailure.Failed(failure, MessengerFailure.ExplainDelete, send: false);
         }
     }
@@ -897,7 +897,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         catch (OperationCanceledException) { MessengerLog.Write("send cancelled"); throw; }
         catch (Exception failure)
         {
-            MessengerLog.Write($"send refused: {MessengerFailure.Code(failure)} outcome={HelperFailure.Outcome(failure)}");
+            MessengerLog.Write($"send refused: {HelperFailure.Reason(failure)} outcome={HelperFailure.Outcome(failure)}");
             throw MessengerFailure.Failed(failure, MessengerFailure.Explain);
         }
         var id = result.TryGetProperty("id", out var sent) ? sent.GetString() : null;
@@ -967,7 +967,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         }
         catch (InvalidOperationException failure)
         {
-            MessengerLog.Write($"mark read refused: {MessengerFailure.Code(failure)}");
+            MessengerLog.Write($"mark read refused: {HelperFailure.Reason(failure)}");
             // Keep failure quiet in the view, but do not let it cache this attempt as acknowledged.
             throw;
         }
@@ -990,7 +990,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         catch (OperationCanceledException) { throw; }
         catch (Exception failure)
         {
-            MessengerLog.Write($"edit refused: {MessengerFailure.Code(failure)}");
+            MessengerLog.Write($"edit refused: {HelperFailure.Reason(failure)}");
             throw MessengerFailure.Failed(failure, code => MutationReason(code, edit: true), send: false);
         }
     }
@@ -1009,7 +1009,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         catch (OperationCanceledException) { throw; }
         catch (Exception failure)
         {
-            MessengerLog.Write($"delete refused: {MessengerFailure.Code(failure)}");
+            MessengerLog.Write($"delete refused: {HelperFailure.Reason(failure)}");
             throw MessengerFailure.Failed(failure, code => MutationReason(code, edit: false), send: false);
         }
     }
@@ -1047,7 +1047,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         catch (OperationCanceledException) { throw; }
         catch (Exception failure)
         {
-            MessengerLog.Write($"react refused: {MessengerFailure.Code(failure)}");
+            MessengerLog.Write($"react refused: {HelperFailure.Reason(failure)}");
             throw MessengerFailure.Failed(failure, code => code switch
             {
                 "react_rejected" => Sentence.Of("Facebook refused the reaction."),
@@ -1199,7 +1199,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         catch (OperationCanceledException) { throw; }
         catch (Exception failure)
         {
-            MessengerLog.Write($"sendMediaBatch refused: {MessengerFailure.Code(failure)} outcome={HelperFailure.Outcome(failure)}");
+            MessengerLog.Write($"sendMediaBatch refused: {HelperFailure.Reason(failure)} outcome={HelperFailure.Outcome(failure)}");
             throw FileFailed(failure, code => code switch
             {
                 "e2ee_off" => Sentence.Of("This conversation is end-to-end encrypted. Sign in to Messenger again on your Message Link Server's page to send photos to it."),
@@ -1253,7 +1253,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         catch (OperationCanceledException) { throw; }
         catch (Exception failure)
         {
-            MessengerLog.Write($"sendMedia refused: {MessengerFailure.Code(failure)} outcome={HelperFailure.Outcome(failure)}");
+            MessengerLog.Write($"sendMedia refused: {HelperFailure.Reason(failure)} outcome={HelperFailure.Outcome(failure)}");
             throw FileFailed(failure, code => code switch
             {
                 "e2ee_off" => Sentence.Of("This conversation is end-to-end encrypted. Sign in to Messenger again on your Message Link Server's page to send files to it."),

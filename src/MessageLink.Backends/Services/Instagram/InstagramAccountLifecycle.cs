@@ -43,7 +43,7 @@ internal sealed class InstagramAccountLifecycle(InstagramBackend instagram) : II
         if (restored.End is HelperRestoredEnd.Connected or HelperRestoredEnd.InPlace) return new(instagram.ShownCount);
         if (restored.End == HelperRestoredEnd.Skipped) return new(null, Skipped: true);
         var failure = restored.Last?.Cause;
-        return new(null, failure is null ? null : InstagramConnectionFailure.Code(failure),
+        return new(null, failure is null ? null : HelperFailure.Reason(failure),
             Explanation: failure is null ? null : InstagramConnectionFailure.SentenceFor(failure));
     }
 

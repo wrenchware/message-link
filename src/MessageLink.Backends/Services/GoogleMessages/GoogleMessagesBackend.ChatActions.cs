@@ -65,7 +65,7 @@ internal sealed partial class GoogleMessagesBackend : IChatSettingsBackend, ICha
             return outcome;
         }
         // The helper's codes come from its checks and lookup before any change is submitted (conversation_actions.go).
-        catch (Exception ex) when (HelperFailure.Outcome(ex) != HelperOutcome.Unknown) { throw new SendException(false, GoogleReadFailure.Map(HelperFailure.Code(ex)).Sentence); }
+        catch (Exception ex) when (!HelperFailure.MayHaveHappened(ex)) { throw HelperFailure.Failed(ex, code => GoogleReadFailure.Map(code).Sentence); }
         catch (BackendException ex) { throw new SendException(false, ex.Sentence); }
         catch (Exception) { return "unknown"; }
     }

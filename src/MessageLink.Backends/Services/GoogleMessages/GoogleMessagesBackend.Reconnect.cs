@@ -1,3 +1,4 @@
+using MessageLink.App.Services.Helpers;
 using MessageLink.Core.Backend;
 using MessageLink.Core.Services;
 
@@ -190,7 +191,7 @@ internal sealed partial class GoogleMessagesBackend
             await refused.DisposeAsync();
             GoogleMessagesLog.Write("helper retired reason=refused");
         }
-        catch (Exception failure) { GoogleMessagesLog.Write($"helper retire=failed reason={GoogleMessagesLog.Reason(failure)}"); }
+        catch (Exception failure) { GoogleMessagesLog.Write($"helper retire=failed reason={HelperFailure.Reason(failure)}"); }
         finally { Helper.Leave(); }
     }
 

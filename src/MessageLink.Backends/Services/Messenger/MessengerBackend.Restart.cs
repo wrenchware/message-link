@@ -46,7 +46,7 @@ internal sealed partial class MessengerBackend
             saved.Cookies.Clear();
             return null;
         }
-        catch (Exception failure) { return MessengerFailure.Code(failure); }
+        catch (Exception failure) { return HelperFailure.Reason(failure); }
     }
 
     private readonly MessengerHistoryRecovery historyRecovery = new(TimeProvider.System);

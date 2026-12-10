@@ -33,7 +33,7 @@ internal static class GoogleFixChecks
     // does.
     private static void PairingCodes()
     {
-        static string Crossed(string code) => GoogleMessagesLog.Reason(new InvalidOperationException(HelperErrorCodes.Sanitize(code)));
+        static string Crossed(string code) => HelperFailure.Reason(new InvalidOperationException(HelperErrorCodes.Sanitize(code)));
         foreach (var code in new[] { "pairing_lost", "read_failed", "contacts_failed", "typing_failed", "delete_everyone_unsupported",
                      "pair_refused_3_32", "pair_no_devices", "pair_start_google_5" })
             Check(Crossed(code) == code);

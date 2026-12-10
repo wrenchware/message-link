@@ -317,7 +317,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         {
             // An answer only the user can change, kept so a restart from Connection health does not put the same
             // question to Instagram again. Only a connection that succeeds clears it.
-            var code = InstagramConnectionFailure.Code(failure);
+            var code = HelperFailure.Reason(failure);
             if (InstagramConnectionFailure.NeedsUser(code)) { startRefused = code; Hold(code); }
             // A start somebody asked for, with nothing else to reconnect after it: whatever waited on it has its
             // answer. A restore or a recovery with tries left keeps waiting, and says how it ended when it gives up.
@@ -677,7 +677,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             catch (OperationCanceledException) { return; }
             catch (Exception failure)
             {
-                var code = InstagramPollFailure.Code(failure);
+                var code = HelperFailure.Reason(failure);
                 if (InstagramPollFailure.StopsPolling(code))
                 {
                     // Nothing but signing in again changes this answer, so the poll stops asking until a new connection
@@ -791,7 +791,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             // gives the same answer until the user acts, and every repeat is another connection to a flagged account.
             catch (Exception failure)
             {
-                return new HelperResumed.Failed(InstagramConnectionFailure.Code(failure), InstagramConnectionFailure.FinalFailure(failure), Cause: failure);
+                return new HelperResumed.Failed(HelperFailure.Reason(failure), InstagramConnectionFailure.FinalFailure(failure), Cause: failure);
             }
         }
 

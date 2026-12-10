@@ -1,3 +1,4 @@
+using MessageLink.App.Services.Helpers;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
 using System.Text.Json;
@@ -120,7 +121,7 @@ internal sealed partial class MessengerBackend : IGroupManagement
         catch (OperationCanceledException) { MessengerLog.Write($"group change method={method} outcome=cancelled"); throw new SendException(true, Sentence.Of(MessengerGroupChanges.Unknown)); }
         catch (Exception failure)
         {
-            MessengerLog.Write($"group change method={method} outcome={MessengerFailure.Code(failure)}");
+            MessengerLog.Write($"group change method={method} outcome={HelperFailure.Reason(failure)}");
             throw MessengerFailure.Failed(failure, MessengerGroupChanges.Explain, send: false);
         }
         MessengerLog.Write($"group change method={method} outcome=ok");

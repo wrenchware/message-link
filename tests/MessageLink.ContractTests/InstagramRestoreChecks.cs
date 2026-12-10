@@ -63,11 +63,11 @@ internal static class InstagramRestoreChecks
             "checkpoint_required", "consent_required", "session_expired", "account_suspended", "invalid_session",
             "identity_mismatch", "invalid_cookies", "missing_cookies", "invalid_response", "session_failed", "internal_error"];
         // Every code survives the trip across the pipe and is logged as itself, not as unknown.
-        foreach (var code in codes) Check(InstagramConnectionFailure.Code(Helper(code)) == code);
+        foreach (var code in codes) Check(HelperFailure.Reason(Helper(code)) == code);
         // Text that is not one of them is one word, never itself, and a failure of another kind is named by its kind.
-        Check(InstagramConnectionFailure.Code(new InvalidOperationException("private upstream text")) == "unknown_helper_error");
-        Check(InstagramConnectionFailure.Code(new InvalidOperationException("unknown_method")) == "unknown_helper_error");
-        Check(InstagramConnectionFailure.Code(new IOException("checkpoint_required")) == "IOException");
+        Check(HelperFailure.Reason(new InvalidOperationException("private upstream text")) == nameof(InvalidOperationException));
+        Check(HelperFailure.Reason(Helper("private upstream text")) == nameof(HelperErrorException));
+        Check(HelperFailure.Reason(new IOException("checkpoint_required")) == "IOException");
         Check(InstagramConnectionFailure.RealtimeState("connected") == "connected" && InstagramConnectionFailure.RealtimeState("resnapshot_required") == "resnapshot_required");
         Check(InstagramConnectionFailure.RealtimeState("private upstream text") == "other" && InstagramConnectionFailure.RealtimeState(null) == "other");
         // The helper's flap guard stopping the connection is logged by its own name rather than as "other".
@@ -77,7 +77,7 @@ internal static class InstagramRestoreChecks
         var generic = InstagramConnectionFailure.Sentence("connection_failed");
         Check(InstagramConnectionFailure.Sentence("resnapshot_required") != generic && InstagramConnectionFailure.Sentence("request_timeout") != generic);
         Check(InstagramConnectionFailure.Sentence("invalid_cookies") == InstagramConnectionFailure.Sentence("session_expired"));
-        Check(InstagramConnectionFailure.Sentence("unknown_helper_error") == generic);
+        Check(InstagramConnectionFailure.Sentence(nameof(HelperErrorException)) == generic);
 
         // Asked again only when the answer could change. An account check or an ended session could not, and asking
         // again repeats a connection to a flagged account.
@@ -94,9 +94,9 @@ internal static class InstagramRestoreChecks
         var unreadable = InstagramConnectionFailure.SavedSession(null);
         Check(refusals.Read(unreadable) == HelperVerdict.SignIn(AccountHealthReasons.SessionUnreadable, InstagramConnectionFailure.Sentence(unreadable)));
         foreach (var code in new[] { "connection_failed", "request_timeout", "resnapshot_required", "login_required", "internal_error" })
-            Check(refusals.Read(InstagramConnectionFailure.Code(Helper(code))) == HelperVerdict.Retry && !InstagramConnectionFailure.NeedsUser(code));
-        Check(refusals.Read(InstagramConnectionFailure.Code(new IOException("Helper disconnected."))) == HelperVerdict.Retry);
-        Check(refusals.Read(InstagramConnectionFailure.Code(new InvalidOperationException("Helper request failed."))) == HelperVerdict.Retry);
+            Check(refusals.Read(HelperFailure.Reason(Helper(code))) == HelperVerdict.Retry && !InstagramConnectionFailure.NeedsUser(code));
+        Check(refusals.Read(HelperFailure.Reason(new IOException("Helper disconnected."))) == HelperVerdict.Retry);
+        Check(refusals.Read(HelperFailure.Reason(new InvalidOperationException("Helper request failed."))) == HelperVerdict.Retry);
         // Final whatever its code: a helper missing or of another version, or a close that was asked for.
         Check(!InstagramConnectionFailure.FinalFailure(new IOException("Helper disconnected.")));
         Check(InstagramConnectionFailure.FinalFailure(new BackendException(BackendFailure.Unavailable, $"The Instagram helper is not installed.")));
@@ -107,7 +107,7 @@ internal static class InstagramRestoreChecks
 
         static string Final(string code)
         {
-            var logged = InstagramConnectionFailure.Code(Helper(code));
+            var logged = HelperFailure.Reason(Helper(code));
             Check(logged == code && !InstagramConnectionFailure.FinalFailure(Helper(code)));
             return logged;
         }

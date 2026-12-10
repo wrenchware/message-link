@@ -41,5 +41,5 @@ internal static class MessengerEncryptedAuto
     // The codes that mean the registration went unanswered rather than refused: the helper's two minutes ran out, the
     // call was cancelled, or the helper went away mid-call (the transport's own limit closes it the same way).
     public static bool Unanswered(string code) => code is "e2ee_register_timeout" or "request_cancelled"
-        or nameof(IOException) or nameof(TimeoutException) or nameof(OperationCanceledException) or nameof(TaskCanceledException);
+        or "cancelled" or nameof(IOException) or nameof(TimeoutException);
 }

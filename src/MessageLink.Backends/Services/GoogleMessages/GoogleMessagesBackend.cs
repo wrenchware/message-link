@@ -89,7 +89,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         }
         catch (Exception failure)
         {
-            GoogleMessagesLog.Write($"operation={operation} outcome=failed reason={GoogleMessagesLog.Reason(failure)} ms={(int)System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds}");
+            GoogleMessagesLog.Write($"operation={operation} outcome=failed reason={HelperFailure.Reason(failure)} ms={(int)System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds}");
             throw;
         }
     }
@@ -110,7 +110,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         }
         catch (Exception mediaFailure)
         {
-            GoogleMessagesLog.Write($"read=media_read outcome=failed reason={GoogleMessagesLog.Reason(mediaFailure)} ms={(int)System.Diagnostics.Stopwatch.GetElapsedTime(mediaBegan).TotalMilliseconds}");
+            GoogleMessagesLog.Write($"read=media_read outcome=failed reason={HelperFailure.Reason(mediaFailure)} ms={(int)System.Diagnostics.Stopwatch.GetElapsedTime(mediaBegan).TotalMilliseconds}");
             throw;
         }
     }
@@ -203,11 +203,11 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         // A helper the system would not start is said as that, not as a phone problem; its number is in the line the
         // slot's words wrote (connect start_failed).
         catch (HelperStartException failure) { GoogleMessagesLog.Write($"connect failed reason={failure.Code}"); NoteConnectFailed(); throw; }
-        catch (BackendException failure) { GoogleMessagesLog.Write($"connect failed reason={GoogleMessagesLog.Reason(failure)}"); throw; }
+        catch (BackendException failure) { GoogleMessagesLog.Write($"connect failed reason={HelperFailure.Reason(failure)}"); throw; }
         // Pairing ended this attempt: the caller hears that Google is busy pairing, not that it was cancelled.
         catch (OperationCanceledException) when (!token.IsCancellationRequested && signingIn)
         { GoogleMessagesLog.Write("connect ended reason=signing_in"); throw new BackendException(BackendFailure.NotReady,$"Google Messages is signing in. It connects when that finishes."); }
-        catch (OperationCanceledException failure) { GoogleMessagesLog.Write($"connect failed reason={GoogleMessagesLog.Reason(failure)}"); throw; }
+        catch (OperationCanceledException failure) { GoogleMessagesLog.Write($"connect failed reason={HelperFailure.Reason(failure)}"); throw; }
         catch (InvalidOperationException ex)
         {
             switch (GoogleSignInState.ConnectRefusal(ex.Message))
@@ -221,11 +221,11 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
             var failure=GoogleReadFailure.Map(ex.Message);
             authenticationRequired=signIn.StillRefused(failure.Failure==BackendFailure.AuthenticationRequired);
             if (!authenticationRequired) NoteConnectFailed();
-            GoogleMessagesLog.Write($"connect failed reason={GoogleMessagesLog.Reason(failure)}");
+            GoogleMessagesLog.Write($"connect failed reason={HelperFailure.Reason(failure)}");
             // The window is renewing it: whoever asks hears that, not to go and renew it themselves.
             throw authenticationRequired && signIn.Held(DateTimeOffset.UtcNow) ? GoogleReadFailure.Renewing() : failure;
         }
-        catch (Exception failure) { GoogleMessagesLog.Write($"connect failed reason={GoogleMessagesLog.Reason(failure)}"); NoteConnectFailed(); throw new BackendException(BackendFailure.Unavailable,$"Google Messages couldn't connect. Check that your phone is on and connected to the internet, then try again."); }
+        catch (Exception failure) { GoogleMessagesLog.Write($"connect failed reason={HelperFailure.Reason(failure)}"); NoteConnectFailed(); throw new BackendException(BackendFailure.Unavailable,$"Google Messages couldn't connect. Check that your phone is on and connected to the internet, then try again."); }
         finally { if (ReferenceEquals(attempt, current)) attempt = null; }
     }
 
@@ -408,8 +408,8 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
             // The helper's own code when it is one of the fixed words, not the mapped failure: every code the map
             // doesn't name would become "backend_unavailable", which hides why a phone's every read failed (a new
             // pairing whose list came back empty).
-            var reason = GoogleMessagesLog.Reason(ex);
-            if (reason == nameof(InvalidOperationException)) reason = GoogleMessagesLog.Reason(failure);
+            var reason = HelperFailure.Reason(ex);
+            if (reason == nameof(InvalidOperationException)) reason = HelperFailure.Reason(failure);
             GoogleMessagesLog.Write($"read={operation} outcome=failed reason={reason} ms={(int)System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds}");
             // The helper ended this read because the phone removed the pairing; unlike a lone authentication failure,
             // that is proof, and reconnecting cannot help.
@@ -440,7 +440,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         }
         catch (Exception failure)
         {
-            GoogleMessagesLog.Write($"read={operation} outcome=failed reason={GoogleMessagesLog.Reason(failure)} ms={(int)System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds}");
+            GoogleMessagesLog.Write($"read={operation} outcome=failed reason={HelperFailure.Reason(failure)} ms={(int)System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds}");
             throw;
         }
     }
@@ -532,7 +532,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
                 ConnectionLost(on);
                 if (signIn.Announce(DateTimeOffset.UtcNow)) { GoogleMessagesLog.Write("realtime authentication_required"); await feed.DeliverAsync(new(RealtimeKind.AuthenticationRequired, SignInOnly: signIn.SignInExpired),cancellationToken); }
             }
-            catch(Exception failure) { GoogleMessagesLog.Write($"realtime disconnected reason={GoogleMessagesLog.Reason(failure)}"); ConnectionLost(on); await feed.DeliverAsync(new(RealtimeKind.Disconnected),cancellationToken); }
+            catch(Exception failure) { GoogleMessagesLog.Write($"realtime disconnected reason={HelperFailure.Reason(failure)}"); ConnectionLost(on); await feed.DeliverAsync(new(RealtimeKind.Disconnected),cancellationToken); }
             // Not before the pause after a failed attempt, which a call in the meantime would only be refused.
             await Task.Delay(NextAttemptDelay(),cancellationToken);
         }

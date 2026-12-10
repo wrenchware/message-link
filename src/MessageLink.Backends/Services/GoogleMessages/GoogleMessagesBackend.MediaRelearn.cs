@@ -1,3 +1,4 @@
+using MessageLink.App.Services.Helpers;
 using System.Text.Json;
 
 namespace MessageLink.App.Services.GoogleMessages;
@@ -40,7 +41,7 @@ internal sealed partial class GoogleMessagesBackend
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception failure)
         {
-            GoogleMessagesLog.Write($"media relearn outcome=failed reason={GoogleMessagesLog.Reason(failure)} record=saved page={page} media={media} chat={GoogleMessagesLog.Tag(source.ChatId)} ms={Elapsed()}");
+            GoogleMessagesLog.Write($"media relearn outcome=failed reason={HelperFailure.Reason(failure)} record=saved page={page} media={media} chat={GoogleMessagesLog.Tag(source.ChatId)} ms={Elapsed()}");
             return false;
         }
         GoogleMessagesLog.Write($"media relearn outcome={outcome} record=saved page={page} media={media} chat={GoogleMessagesLog.Tag(source.ChatId)} message={GoogleMessagesLog.Tag(source.MessageId)} ms={Elapsed()}");

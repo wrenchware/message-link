@@ -251,3 +251,19 @@ func TestReadOnlyNamesTheSignedInAccount(t *testing.T) {
 		t.Fatal("an unnamed viewer produced a name")
 	}
 }
+
+// The list read's refusals stop realtime too, on the same codes that stop the app's poll: every answer only signing in
+// again changes (InstagramConnectionFailure.Settled), among them a session with no account of its own.
+func TestRefusalIsEverySettledCode(t *testing.T) {
+	for _, code := range []string{"session_expired", "checkpoint_required", "challenge_required", "consent_required", "account_suspended",
+		"invalid_session", "identity_mismatch", "invalid_cookies", "missing_cookies"} {
+		if !refusal(code) {
+			t.Errorf("%s is settled but does not stop realtime", code)
+		}
+	}
+	for _, code := range []string{"connection_failed", "request_timeout", "request_cancelled", "login_required", "resnapshot_required"} {
+		if refusal(code) {
+			t.Errorf("%s may pass on another attempt but stops realtime", code)
+		}
+	}
+}

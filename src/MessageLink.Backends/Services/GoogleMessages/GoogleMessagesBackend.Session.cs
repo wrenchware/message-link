@@ -31,7 +31,7 @@ internal sealed partial class GoogleMessagesBackend
         }
         // Keep the last valid protected session if disk storage is unavailable; say so, since a refusal at the next
         // launch could otherwise not be told from one Google made.
-        catch (Exception failure) { GoogleMessagesLog.Write($"session save=failed trigger={trigger} reason={GoogleMessagesLog.Reason(failure)}"); }
+        catch (Exception failure) { GoogleMessagesLog.Write($"session save=failed trigger={trigger} reason={HelperFailure.Reason(failure)}"); }
         finally
         {
             if (temporary is not null) try { File.Delete(temporary); } catch { }
@@ -71,7 +71,7 @@ internal sealed partial class GoogleMessagesBackend
         // here: that is the running cookies expiring, not Google turning the new ones down, and says nothing about the
         // next try.
         catch (Exception) when (signIn.SignInExpired || signIn.PairingLost) { return "refused_meanwhile"; }
-        catch (Exception failure) { return GoogleMessagesLog.Reason(failure); }
+        catch (Exception failure) { return HelperFailure.Reason(failure); }
         Files.Cookies.Remember(cookies);
         await Files.Clock.RecordAsync(DateTimeOffset.UtcNow);
         return "adopted";

@@ -210,19 +210,4 @@ internal static class GoogleMessagesLog
         => answer.ValueKind == System.Text.Json.JsonValueKind.Object && answer.TryGetProperty("conversation", out var source)
             && source.ValueKind == System.Text.Json.JsonValueKind.String && source.GetString() is "cached" or "fetched"
             ? " conversation=" + source.GetString() : "";
-
-    // A helper Windows refused to start is said by its Win32 number (HelperStartFailure): its type alone does not tell
-    // a blocked helper from a missing one, and its message names the path.
-    public static string Reason(Exception failure) => failure switch
-    {
-        OperationCanceledException => "cancelled",
-        System.ComponentModel.Win32Exception refused => "win32_" + refused.NativeErrorCode.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        // The helpers' fixed codes are the only words that reach the file; any other message may be upstream text.
-        InvalidOperationException { Message: var code } when HelperErrorCodes.IsKnown(code) => code,
-        BackendException backend => Reason(backend.Failure),
-        _ => failure.GetType().Name,
-    };
-
-    /// <summary>How a backend failure of this kind is logged.</summary>
-    public static string Reason(BackendFailure failure) => "backend_" + failure.ToString().ToLowerInvariant();
 }

@@ -405,11 +405,8 @@ public sealed class AttachmentImage : UserControl
     private static Uri? Destination(MessageLink.Core.Messaging.MessageAttachment attachment) =>
         SharedLinkPresentation.Destination(attachment.Link);
 
-    // The badge follows the provider's word that the share plays, and the address where the provider leaves it unset:
-    // a Facebook reel shared over an encrypted connection, or by its /share/r/ address, arrives without it. Decided in
-    // one place so a confirmed or upgraded attachment keeps the badge its first drawing had.
-    private bool ShowsPlay(MessageAttachment value) =>
-        value.Play || alwaysPlayBadge || SharedLinkPresentation.FacebookKind(Destination(value)) == "Reel";
+    // Decided in one place so a confirmed or upgraded attachment keeps the badge its first drawing had.
+    private bool ShowsPlay(MessageAttachment value) => alwaysPlayBadge || SharedLinkPresentation.ShowsPlayBadge(value);
 
     // Which form of address link cards arrive with, so normal use can show whether Facebook reels come as the https
     // addresses the reel card recognises. Fixed words only — never the host or path itself — and a line only the first

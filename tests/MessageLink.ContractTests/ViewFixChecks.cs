@@ -135,6 +135,9 @@ internal static class ViewFixChecks
             var destination = SharedLinkPresentation.Destination(link);
             Check(SharedLinkPresentation.FacebookKind(destination) == "Reel" && SharedLinkPresentation.IsReel(destination));
             Check(SharedLinkPresentation.ShareLabel(destination) == "Facebook · Reel" && SharedLinkPresentation.OpenLabel(destination) == "Open in Facebook");
+            // Only the provider's word puts a play badge on the card: Facebook draws its own icon into some stills.
+            var card = new MessageAttachment("Reel", "img", "image/jpeg", 1, false, false, false, "reel", Link: link);
+            Check(!SharedLinkPresentation.ShowsPlayBadge(card) && SharedLinkPresentation.ShowsPlayBadge(card with { Play = true }));
         }
         foreach (var link in new[] { "https://www.facebook.com/share/v/abc/", "https://www.facebook.com/watch?v=1", "https://fb.watch/x" })
         {

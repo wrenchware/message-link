@@ -54,6 +54,11 @@ public static class SharedLinkPresentation
         return reels.Length == 1 && IsInstagram(reels[0]) == IsInstagram(typed);
     }
 
+    // A card's play badge follows only the provider's word that the share plays, never the address. Facebook draws a
+    // play icon into some reel stills, often those that arrive without the word (an encrypted connection, a /share/r/
+    // address), and a second badge beside it looks like two buttons. Such a reel goes without the app's badge.
+    public static bool ShowsPlayBadge(MessageAttachment attachment) => attachment.Play;
+
     public static string OpenLabel(Uri? uri) => IsInstagram(uri) ? "Open in Instagram" : FacebookKind(uri) == "Reel" ? "Open in Facebook" : "Open link";
 
     // Reserve the footprint before decoding. Instagram previews and reels may be portrait or square;

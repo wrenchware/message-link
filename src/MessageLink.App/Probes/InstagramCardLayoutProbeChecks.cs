@@ -13,7 +13,8 @@ namespace MessageLink.App;
 
 // Generated edge-marked pictures make clipping visible without opening accounts or downloading media.
 // Facebook reels are drawn as Instagram's are, so the same checks run over both. Their shares can arrive without the
-// provider's play flag (encrypted connections, /share/r/ addresses), which is why they are generated with Play off.
+// provider's play flag (encrypted connections, /share/r/ addresses), so one is generated with Play off: its card keeps
+// the label and action but shows no play badge.
 internal static class InstagramCardLayoutProbeChecks
 {
     public static async Task RunAsync(Grid root, System.Text.StringBuilder report)
@@ -21,7 +22,7 @@ internal static class InstagramCardLayoutProbeChecks
         foreach (var (service, link, label, action, play) in new[]
         {
             ("instagram-card", "https://www.instagram.com/reel/synthetic/", "Instagram · Reel", "Open in Instagram", true),
-            ("facebook-card", "https://www.facebook.com/reel/synthetic/", "Facebook · Reel", "Open in Facebook", false),
+            ("facebook-card", "https://www.facebook.com/reel/synthetic/", "Facebook · Reel", "Open in Facebook", true),
             ("facebook-share-card", "https://www.facebook.com/share/r/synthetic/", "Facebook · Reel", "Open in Facebook", false),
         })
         foreach (var theme in new[] { ElementTheme.Dark, ElementTheme.Light })
@@ -45,8 +46,8 @@ internal static class InstagramCardLayoutProbeChecks
             if (Math.Abs(image.ActualHeight - expectedHeight) > 1 || image.Stretch != Stretch.UniformToFill)
                 throw new InvalidOperationException($"The {service} preview did not reserve its edge-to-edge aspect-aware slot.");
             var words = Texts(card).ToArray();
-            if (!words.Contains(label) || !words.Contains(action) || !card.ProbePlayBadgeVisible)
-                throw new InvalidOperationException($"The {service} footer or play badge does not say what the reel is and where it opens.");
+            if (!words.Contains(label) || !words.Contains(action) || card.ProbePlayBadgeVisible != play)
+                throw new InvalidOperationException($"The {service} footer does not say what the reel is and where it opens, or its play badge does not follow the provider's flag (play={play}).");
             if (shape == "portrait" && Math.Abs(image.ActualHeight / image.ActualWidth - height / (double)width) > .01)
                 throw new InvalidOperationException("The portrait reel slot crops the top or bottom of its 9:16 preview.");
             reader.Complete(bytes);
@@ -66,9 +67,9 @@ internal static class InstagramCardLayoutProbeChecks
                 throw new InvalidOperationException("Returning to an Instagram card lost its decoded preview or changed its size.");
             // Confirming or upgrading the attachment in place decides the badge again, from the same rule.
             revisited.UpdateAttachment(attachment); revisited.ConfirmAttachment(attachment);
-            if (!revisited.ProbePlayBadgeVisible || reader.Reads != 1)
-                throw new InvalidOperationException($"Updating the {service} attachment in place lost its play badge or read it again.");
-            report.AppendLine($"PASS edge-to-edge {service} {shape} preview, '{label}' and '{action}', play badge, stable decode and cached revisit theme={theme}");
+            if (revisited.ProbePlayBadgeVisible != play || reader.Reads != 1)
+                throw new InvalidOperationException($"Updating the {service} attachment in place changed its play badge or read it again.");
+            report.AppendLine($"PASS edge-to-edge {service} {shape} preview, '{label}' and '{action}', play badge={play}, stable decode and cached revisit theme={theme}");
         }
         root.Children.Clear();
     }

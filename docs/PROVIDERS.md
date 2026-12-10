@@ -80,7 +80,7 @@ library, not a Google API.
 - Three relay 403s in a row, or twenty pushes in a row from this pairing that fail their HMAC check, mean a lost
   pairing, as upstream treats them. The phone keeps refusing the pairing, so a reconnect only loops.
 - Some QR-paired phones answer every request with only an account change (mautrix/gmessages#159 and #193). libgm names
-  that answer `ErrResponseWasAccountChange` since upstream `2ab2378`, pinned here at `b5d7fea`; it has not been seen here
+  that answer `ErrResponseWasAccountChange` since upstream `2ab2378`, pinned here at `1b5df46`; it has not been seen here
   yet. Upstream asks for a re-link. The helper counts three such answers in a row as a lost pairing
   (`reason=account_change`); a real answer resets the count. The list read asks again on such an answer, because the
   connect's check is one list read in a new helper each time.
@@ -159,7 +159,7 @@ and needs a registered device.
 - `messages.db` cells are sealed per machine, with DPAPI or the Linux helper's key file. So history moves as
   `backup.export` and `backup.import` pages, never as a file. `backup.export` leaves out `e2ee.db` on purpose.
 - The store refuses to upgrade unless `PRAGMA foreign_keys` is on.
-- In the pinned `whatsmeow` (2e604102efac), the encrypted socket recovers on its own. It reconnects, waiting 2 s longer
+- In the pinned `whatsmeow` (c9d56b97bb4c), the encrypted socket recovers on its own. It reconnects, waiting 2 s longer
   after each failure, with no upper bound. It forces a reconnect once keepalives, sent every 20-30 s, have failed for
   three minutes. A first connect that fails on the network, in the handshake, or with HTTP 408 or 500-504 is retried
   the same way. A stream replaced by a second process on the same keys is not reconnected. Of Facebook's refusals, only

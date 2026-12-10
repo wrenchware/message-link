@@ -1,7 +1,7 @@
 # Pinned Messenger library source
 
-This is the source of `go.mau.fi/mautrix-meta v0.2611.1-0.20261208215138-21a442f2c710` (upstream `main` at 21a442f,
-2026-12-08), exported from the upstream repository. It remains AGPL-3.0; upstream `LICENSE` and `LICENSE.exceptions`
+This is the source of `go.mau.fi/mautrix-meta v0.2611.1-0.20261209192128-48664998597a` (upstream `main` at 4866499,
+2026-12-09), exported from the upstream repository. It remains AGPL-3.0; upstream `LICENSE` and `LICENSE.exceptions`
 are retained, and `go.mod` and `go.sum` are upstream's own except that they ask for the brotli and compress releases that fix
 GO-2026-6888 and GO-2026-6865, which the helpers build with. The helpers' `go.mod` files replace that module with this
 directory so fresh clones build the same patched source.
@@ -41,6 +41,14 @@ Limited to `pkg/messagix/syncManager.go`, `pkg/messagix/client.go`, `pkg/messagi
   sign-in that met one, with no account check, as `connection_failed`, which the app retries within its own limits.
 
 ## Syncing
+
+2026-12-10, from 21a442f to 4866499: the local changes applied without conflict, and `go.mod` is unchanged. Two of
+the five commits touch `pkg/messagix`, none `pkg/instameow`, and neither reaches a path the helpers run. `8b45710`
+gives two `loginerrors` a login error kind and makes Messenger Lite's `DoLoginSteps` name why a token exchange failed;
+neither helper signs in through `DoLoginSteps` or reads `loginerrors`. `6c319e5` moves the browser sign-in's
+credentials step into `CredentialsStep`, the same step; the Messenger helper uses `bloks` only to decode cards. The
+rest is the bridge layer and CI. The Messenger helper also moves `whatsmeow` alone to c9d56b9, which unwraps
+WhatsApp's bot-forwarded messages in `events.Message.UnwrapRaw`; the helper does not call it.
 
 2026-12-08, from 8c7b1a0 to 21a442f: the local changes applied without conflict, and none of the four commits touches
 `pkg/messagix` or `pkg/instameow`. `f442b69` (ffmpeg demuxers) and `51a07f4` change `pkg/msgconv`, `21a442f` the

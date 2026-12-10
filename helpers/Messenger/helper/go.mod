@@ -6,8 +6,8 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/rs/zerolog v1.35.1
 	go.mau.fi/libsignal v0.2.3
-	go.mau.fi/mautrix-meta v0.2611.1-0.20261208215138-21a442f2c710
-	go.mau.fi/whatsmeow v0.0.0-20261208180039-2e604102efac
+	go.mau.fi/mautrix-meta v0.2611.1-0.20261209192128-48664998597a
+	go.mau.fi/whatsmeow v0.0.0-20261209130540-c9d56b97bb4c
 	golang.org/x/image v0.48.0
 	golang.org/x/net v0.63.0
 	golang.org/x/sync v0.25.0

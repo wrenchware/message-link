@@ -1,13 +1,24 @@
 # Pinned Google Messages library source
 
-This is `pkg/libgm` of `go.mau.fi/mautrix-gmessages v0.2611.1-0.20261208094518-b5d7feafff6c` (upstream `main` at
-`b5d7fea`, 2026-12-08, 40 commits after the `v0.2611.0` tag), with that module's `go.mod`, `go.sum`, `LICENSE` and
+This is `pkg/libgm` of `go.mau.fi/mautrix-gmessages v0.2611.1-0.20261209161319-1b5df4687762` (upstream `main` at
+`1b5df46`, 2026-12-09, 44 commits after the `v0.2611.0` tag), with that module's `go.mod`, `go.sum`, `LICENSE` and
 `LICENSE.exceptions`, exported from the upstream repository at that commit. It remains AGPL-3.0. The bridge's
 `pkg/connector` is left out because the helper does not import it. The helper's `go.mod` requires that version and
 replaces the module with this directory so fresh clones build the same patched source.
 
-Synced 2026-12-08 (before that 2026-12-04 at `fd59202`, 2026-12-02 at `c213afe`, 2026-12-01 at `5c40ab9`, 2026-11-29
-at `5dee805`, 2026-11-26 at `6d8ba56`, and 2026-11-22 at `ed5dc19`). The 2026-12-08 sync took five commits, three in
+Synced 2026-12-10 (before that 2026-12-08 at `b5d7fea`, 2026-12-04 at `fd59202`, 2026-12-02 at `c213afe`, 2026-12-01
+at `5c40ab9`, 2026-11-29 at `5dee805`, 2026-11-26 at `6d8ba56`, and 2026-11-22 at `ed5dc19`). The 2026-12-10 sync took
+three commits in `pkg/libgm`, none touching a file with a local change, and none changes a request libgm sends.
+`FinishGaiaPairing` now answers Google's codes 10 (`NOT_LATEST_ATTEMPT`) and 23
+(`NEW_REQUEST_WHILE_WAITING_FOR_VERIFICATION`) with `ErrPairingSuperseded`, "(code: type/NAME)" (`1b5df46`), where they
+used to arrive as "unknown error pairing"; the helper reads the name from either and still reports
+`pair_failed_code_10` and `pair_failed_code_23`. `Conversation` field 28 is renamed `markedUnreadTimestamp`
+(`6cf063c`); the wire is unchanged and the helper reads neither name. After a gap in data, `requestUpdatesAfterGap`
+now raises `NoDataReceived` before returning and posts its one `GET_UPDATES` in the background (`7a30191`), so the
+event comes before newer live ones; the helper does not handle that event, and the request and its count are as
+before. Upstream's `go.mod` moved `go.mau.fi/util` to 21e4fb4, `golang.org/x/crypto` to v0.60.0 and `x/exp` to
+32bfc67, which the helper now requires; no advisory names x/crypto v0.59.0.
+The 2026-12-08 sync took five commits, three in
 `pkg/libgm`; none changes a request libgm sends. A phone answering a request with only an account change (field 11;
 some QR-paired phones answer every request so) now gets `ErrResponseWasAccountChange` (`2ab2378`) instead of an empty
 answer of the expected type. In the helper that answer used to read as an empty list, an `unknown_chat` lookup, no

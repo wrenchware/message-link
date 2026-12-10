@@ -132,6 +132,9 @@ func TestPairingFailuresKeepGooglesReason(t *testing.T) {
 		// The library's own format strings (FinishGaiaPairing): a timeout carries both numbers, anything else the code's name.
 		{pairFinishCode(fmt.Errorf("%w (code: %d/%d)", libgm.ErrPairingTimeout, int32(1), gmproto.GaiaPairingErrorCode_VERIFICATION_TIMED_OUT)), "pair_refused_1_6"},
 		{pairFinishCode(libgm.ErrPairingTimeout), "pair_timeout"},
+		// A pairing replaced by a newer one carries its type's number and the code's name.
+		{pairFinishCode(fmt.Errorf("%w (code: %d/%s)", libgm.ErrPairingSuperseded, int32(1), gmproto.GaiaPairingErrorCode_NOT_LATEST_ATTEMPT.String())), "pair_failed_code_10"},
+		{pairFinishCode(fmt.Errorf("%w (code: %d/%s)", libgm.ErrPairingSuperseded, int32(1), gmproto.GaiaPairingErrorCode_NEW_REQUEST_WHILE_WAITING_FOR_VERIFICATION.String())), "pair_failed_code_23"},
 		{pairFinishCode(fmt.Errorf("unknown error pairing: %d/%s", int32(1), gmproto.GaiaPairingErrorCode_CLIENT_ATTESTATION_MISSING.String())), "pair_attestation_32"},
 		{pairFinishCode(fmt.Errorf("unknown error pairing: %d/%s", int32(1), gmproto.GaiaPairingErrorCode_CLIENT_ATTESTATION_MISMATCH.String())), "pair_attestation_33"},
 		{pairFinishCode(fmt.Errorf("unknown error pairing: %d/%s", int32(2), gmproto.GaiaPairingErrorCode_CLIENT_ATTESTATION_REVISION_MISMATCH.String())), "pair_attestation_35"},

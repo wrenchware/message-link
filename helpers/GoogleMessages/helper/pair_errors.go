@@ -36,8 +36,9 @@ func pairStartCode(err error) string {
 var finishNumbers = regexp.MustCompile(`code: (\d{1,4})/(\d{1,4})`)
 
 // Every other refusal of the finish step, attestation among them, arrives as "unknown error pairing: type/NAME", NAME
-// being Google's code by its name in the library's list (FinishGaiaPairing), or its number for one the list lacks.
-var finishUnknown = regexp.MustCompile(`unknown error pairing: -?\d{1,10}/([A-Z0-9_]{1,64})\b`)
+// being Google's code by its name in the library's list (FinishGaiaPairing), or its number for one the list lacks. A
+// pairing replaced by a newer one (codes 10 and 23) arrives as "...replaced by a newer pairing request (code: type/NAME)".
+var finishUnknown = regexp.MustCompile(`(?:unknown error pairing|\(code): -?\d{1,10}/([A-Z0-9_]{1,64})\b`)
 
 func pairFinishCode(err error) string {
 	var request events.RequestError

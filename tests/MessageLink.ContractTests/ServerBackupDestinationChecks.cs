@@ -351,7 +351,7 @@ internal static partial class ServerBackupChecks
     private static async Task SmbScheduleAsync(Made made, ServerBackupService service, List<string> names)
     {
         var now = DateTimeOffset.UtcNow.AddHours(25);
-        var scheduled = new ServerBackupService(made.Paths, made.Protector, null, new Messenger(), "9.9.9", _ => { }, new ManualClock(now))
+        var scheduled = new ServerBackupService(made.Paths, made.Protector, null, new Messenger(), "9.9.9", _ => { }, new ManualClock(now) { Timers = ClockTimers.Real })
         { FileServer = new SmbFileServer(14459), FirstCheck = TimeSpan.Zero, Poll = TimeSpan.FromMilliseconds(20) };
         using (var stop = new CancellationTokenSource())
         {
@@ -363,7 +363,7 @@ internal static partial class ServerBackupChecks
         names.Add(scheduled.Settings.LastName!);
         var failures = new List<string>();
         now = now.AddHours(25);
-        var unavailable = new ServerBackupService(made.Paths, made.Protector, null, new Messenger(), "9.9.9", failures.Add, new ManualClock(now))
+        var unavailable = new ServerBackupService(made.Paths, made.Protector, null, new Messenger(), "9.9.9", failures.Add, new ManualClock(now) { Timers = ClockTimers.Real })
         { FileServer = new SmbFileServer(1), FirstCheck = TimeSpan.Zero, Poll = TimeSpan.FromMilliseconds(20) };
         using (var stop = new CancellationTokenSource())
         {

@@ -66,10 +66,15 @@ internal sealed class ManualClock(DateTimeOffset start, TimeZoneInfo? zone = nul
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
+        ITimer timer = Timers switch
+        {
+            ClockTimers.Real => System.CreateTimer(callback, state, dueTime, period),
+            ClockTimers.AtOnce => new AtOnce(this, callback, state),
+            _ => new Timer(this, callback, state),
+        };
+        if (Timers != ClockTimers.Real) timer.Change(dueTime, period);
+        // Counted once the timer is set, so a check that waits for the count can move the clock past it.
         lock (gate) created++;
-        if (Timers == ClockTimers.Real) return System.CreateTimer(callback, state, dueTime, period);
-        ITimer timer = Timers == ClockTimers.AtOnce ? new AtOnce(this, callback, state) : new Timer(this, callback, state);
-        timer.Change(dueTime, period);
         return timer;
     }
 

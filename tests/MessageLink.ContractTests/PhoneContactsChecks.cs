@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -185,10 +187,15 @@ internal static class PhoneContactsChecks
                 "a contact key from elsewhere was kept");
             await Until(() => google.Sends.Count > sends, "the search did not wake the phone");
             Check((string?)JsonNode.Parse(google.Sends[^1])!["message"]!["android"]!["priority"] == "HIGH", "a search's wake was not urgent");
-            // The server's clock moves only when the check moves it, past the search's wait until the call ends.
+            // The server's clock moves only when the check moves it, in short steps until the call ends. The search's own
+            // line says how long it waited by that clock: its wait and no more than two steps past it.
             var unanswered = pc.CallAsync<PhoneContactSearchParams, PhoneContactSearch>(ProtocolMethods.PhoneContactsSearch, new("Bea"));
-            await Until(() => { server.Time.Advance(queue.SearchWait); return unanswered.IsCompleted; }, "the search never ran out");
+            var step = TimeSpan.FromMilliseconds(50);
+            await Until(() => { server.Time.Advance(step); return unanswered.IsCompleted; }, "the search never ran out");
             Check((await Within(unanswered)).State == PhoneContactSearchStates.NoAnswer, "a search the phone never answered");
+            var waited = server.Lines.All.Select(line => Regex.Match(line, "^phone contacts search outcome=no_answer ms=(\\d+)$")).Last(match => match.Success);
+            Check(long.Parse(waited.Groups[1].Value, CultureInfo.InvariantCulture) is var ms && ms >= queue.SearchWait.TotalMilliseconds && ms <= (queue.SearchWait + 2 * step).TotalMilliseconds,
+                "a search waited other than its wait for an answer: " + waited.Value);
             Check(await Throws<Exception>(() => Within(pc.CallAsync<PhoneContactSearchParams, PhoneContactSearch>(ProtocolMethods.PhoneContactsSearch, new("A")))), "a one-letter search");
 
             // The PC's own service: told at once when the phone answers within its wait, later when it does not, and

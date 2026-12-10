@@ -464,6 +464,8 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
     private async Task RecoverOwnedAsync(GoogleVoiceAccount account)
     {
         Dictionary<string, string>? refreshed = null;
+        // Expected until the renewal ends: it brings the account back by itself, beside any run.
+        var holder = account.Helper.Recovery.Expect();
         try
         {
             if (account.ProfileId is not { Length: > 0 } profileId || account.Number is not { Length: > 0 } number)
@@ -481,7 +483,11 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
             GoogleVoiceLog.Write($"browser account={GoogleVoiceLog.Tag(account.Key)} recovery=failed reason={GoogleVoiceLog.Reason(failure)}");
             account.RequireSignIn();
         }
-        finally { refreshed?.Clear(); }
+        finally
+        {
+            refreshed?.Clear();
+            account.Helper.Recovery.Unexpect(holder);
+        }
     }
 
     // One attempt of an account's resume run (HelperSlot.Recovery): the recovery after its helper ended or its realtime
@@ -723,10 +729,11 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
     private HelperConnection? helper => Helper.Current;
     public string Key { get; private set; } = "";
     public string? Number { get; private set; }
-    // Connected is the helper's to say; the rest is what this account last came to. Starts reconnecting: the helper is
-    // being started from the saved sign-in.
-    public AccountHealth Health { get => IsConnected ? AccountHealth.Connected : health.IsConnected ? AccountHealth.Reconnecting : health; private set => health = value; }
-    private AccountHealth health = AccountHealth.Reconnecting;
+    // The slot's: connected, waiting on a sign-in, getting back (its helper still running, retrying realtime itself, or
+    // a recovery or browser renewal on its way), or nothing coming. Listed only once connected, so always saved. A sign-in
+    // Google asked for waits while a renewal or recovery is under way, which may yet answer it.
+    public AccountHealth Health => Helper.Health(IsConnected, () => true,
+        () => NeedsSignIn && !Helper.Recovery.ReconnectExpected ? AccountHealthReasons.SignedOut : null);
     public int? ConversationCount { get; private set; }
     public bool IsConnected => Helper.IsReady;
     public string? ProfileId { get; }
@@ -792,7 +799,6 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
             Events = new(Received: OnEvent),
             BeforeLaunch = () => { GoogleVoiceLog.Write("helper starting"); return Task.CompletedTask; },
         }, cancellationToken), cancellationToken)).Value!;
-        Health = AccountHealth.Connected;
         await RefreshCountAsync(cancellationToken);
         return number;
     }
@@ -859,13 +865,12 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
                 // still bring it back by itself, which the recovery checks for before it replaces the helper. Whether one
                 // began says what the account is doing (Recoverable).
                 var final = data.TryGetProperty("final", out var ended) && ended.ValueKind == JsonValueKind.True;
-                if (!final) Health = AccountHealth.Reconnecting;
-                else Helper.Recovery.Begin("realtime_final");
+                if (final) Helper.Recovery.Begin("realtime_final");
                 owner.NotifyChanged();
                 break;
             case "connected":
                 GoogleVoiceLog.Write($"event connected account={GoogleVoiceLog.Tag(Key)}");
-                Helper.MarkReady(from); Health = AccountHealth.Connected; owner.NotifyChanged();
+                Helper.MarkReady(from); owner.NotifyChanged();
                 break;
             case "changed":
                 owner.NotifyConversations(this, data);
@@ -880,12 +885,12 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
         finally { cookies.Clear(); }
     }
 
-    internal void ShowRecovering() { Helper.MarkDown(); Health = AccountHealth.Reconnecting; owner.NotifyChanged(); }
+    internal void ShowRecovering() { Helper.MarkDown(); owner.NotifyChanged(); }
     // Only while listed: one signed out or replaced meanwhile waits on nothing.
     internal void RequireSignIn()
     {
         if (!owner.Accounts.Contains(this)) return;
-        NeedsSignIn = true; Helper.MarkDown(); Health = AccountHealth.WaitsOnSignIn(AccountHealthReasons.SignedOut); owner.NotifyChanged();
+        NeedsSignIn = true; Helper.MarkDown(); owner.NotifyChanged();
     }
     // Google refused the session and the browser could not renew it: only signing in again helps.
     internal bool NeedsSignIn { get; private set; }
@@ -926,12 +931,8 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
                     account.HelperStopped = true;
                     GoogleVoiceLog.Write($"helper stopped account={tag}");
                     break;
-                case HelperRecoveryNote.Began:
-                    account.Health = AccountHealth.Reconnecting;
-                    owner.NotifyChanged();
-                    break;
-                case HelperRecoveryNote.NotBegun:
-                    account.Health = AccountHealth.GaveUp;
+                // Its health moved (HelperSlot.Health): Settings reads it again.
+                case HelperRecoveryNote.Began or HelperRecoveryNote.NotBegun or HelperRecoveryNote.Abandoned:
                     owner.NotifyChanged();
                     break;
                 case HelperRecoveryNote.Waiting waiting:
@@ -966,7 +967,6 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
     {
         if (!Helper.Release(sealedHelper)) return;
         HelperStopped = true;
-        Health = AccountHealth.Reconnecting;
         owner.NotifyChanged();
         await sealedHelper.DisposeAsync();
     }

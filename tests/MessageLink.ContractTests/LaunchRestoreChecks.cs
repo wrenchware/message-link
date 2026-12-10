@@ -1,6 +1,7 @@
 using MessageLink.App.Services;
 using MessageLink.App.Services.Instagram;
 using MessageLink.App.Services.Messenger;
+using MessageLink.Core.Backend;
 using MessageLink.Core.Services;
 
 // How a saved Messenger or Instagram session reconnects at launch (HelperRecovery.RestoreAsync, a resume run of the
@@ -14,7 +15,36 @@ internal static class LaunchRestoreChecks
     {
         await MessengerAsync();
         await MessengerStandsAsideAsync();
+        await MessengerStopsReconnectingAsync();
         await InstagramAsync();
+    }
+
+    // #152: Messenger tries once after each stop. When that one try fails, or a Restart fails and lets its helper go,
+    // nothing else will reconnect the account, so it says it stopped (GaveUp, which offers Restart) rather than
+    // Reconnecting, and Settings hears that it changed. While the try is still coming it says Reconnecting.
+    private static async Task MessengerStopsReconnectingAsync()
+    {
+        await using (var rig = await MessengerRig.SavedAsync(null, "login_failed"))
+        {
+            Check(await Within(rig.Messenger.RestoreAsync(() => false)) is { Conversations: 1 } && rig.Messenger.Health == AccountHealth.Connected);
+            var changed = 0;
+            rig.Messenger.ChatsChanged += (_, _) => Interlocked.Increment(ref changed);
+            rig.Helpers.Started[^1].Kill();
+            await Until(() => rig.Clock.Pending == 1, "the recovery's pause");
+            Check(rig.Messenger.Health == AccountHealth.Reconnecting, "while its one try is coming: " + rig.Messenger.Health);
+            var before = Volatile.Read(ref changed);
+            rig.Clock.Advance(TimeSpan.FromSeconds(3));
+            await Until(() => rig.Logins == 2 && !rig.Messenger.Helper.Recovery.IsRunning, "the one try");
+            Check(rig.Messenger.Health == AccountHealth.GaveUp, "after its one try failed: " + rig.Messenger.Health);
+            Check(Volatile.Read(ref changed) > before, "Settings heard that it stopped");
+        }
+        await using (var rig = await MessengerRig.SavedAsync(null, "login_failed"))
+        {
+            Check(await Within(rig.Messenger.RestoreAsync(() => false)) is { Conversations: 1 });
+            Check(await Within(rig.Messenger.Helper.RestartAsync(force: false)) == "login_failed" && rig.Messenger.Helper.Current is null);
+            Check(rig.Messenger.Health == AccountHealth.GaveUp, "after a Restart failed: " + rig.Messenger.Health);
+        }
+        Console.WriteLine("PASS Messenger says it stopped reconnecting once its one try after a stop fails, or a Restart fails, and Reconnecting only while that try is coming");
     }
 
     private static async Task MessengerAsync()
@@ -113,7 +143,8 @@ internal static class LaunchRestoreChecks
         {
             var restore = rig.Instagram.RestoreAsync(() => false);
             await Until(() => rig.Clock.Pending == 1, "the restore's pause");
-            Check(rig.Logins == 1 && rig.Backend.Health == AccountHealth.Reconnecting);
+            // A conversation read meanwhile waits (NotReady) rather than asking for a sign-in.
+            Check(rig.Logins == 1 && rig.Backend.Health == AccountHealth.Reconnecting && await ReadFailure(rig.Backend) == BackendFailure.NotReady);
             rig.Clock.Advance(TimeSpan.FromSeconds(3));
             Check(await Within(restore) is { Conversations: 0, Refusal: null } && rig.Logins == 2 && rig.Backend.IsConnected
                 && rig.Backend.Helper.Recovery.Used == 0 && rig.Abandoned == 0);
@@ -126,11 +157,13 @@ internal static class LaunchRestoreChecks
             Check(rig.Logins == 1 && refused is { Conversations: null, Refusal: "checkpoint_required" }
                 && refused.Explanation == InstagramConnectionFailure.Sentence("checkpoint_required") && rig.Abandoned == 1);
         }
-        // Anything else: three tries, then it says what the last one answered, and the reconnect it expected is over.
+        // Anything else: three tries, then it says what the last one answered, and the reconnect it expected is over: a
+        // conversation read then asks for a sign-in.
         await using (var rig = await InstagramRig.SavedAsync("connection_failed"))
         {
             var down = await rig.FinishAsync(rig.Instagram.RestoreAsync(() => false));
             Check(rig.Logins == 3 && down is { Conversations: null, Refusal: "connection_failed" } && down.Explanation is not null && rig.Abandoned == 1);
+            Check(await ReadFailure(rig.Backend) == BackendFailure.AuthenticationRequired && rig.Backend.Health == AccountHealth.GaveUp, "after it gave up");
         }
         // Nothing saved this Windows user can read: no helper starts, and there is nothing safe to say.
         await using (var rig = new InstagramRig())
@@ -275,6 +308,12 @@ internal static class LaunchRestoreChecks
             bool IAppPresence.Present => true;
             public event Action<bool>? Changed { add { } remove { } }
         }
+    }
+
+    private static async Task<BackendFailure?> ReadFailure(InstagramBackend backend)
+    {
+        try { await backend.GetMessagesAsync("instagram:1"); return null; }
+        catch (BackendException failure) { return failure.Failure; }
     }
 
     private static async Task<Exception?> Throws(Task task)

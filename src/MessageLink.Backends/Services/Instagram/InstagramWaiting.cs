@@ -1,19 +1,5 @@
 namespace MessageLink.App.Services.Instagram;
 
-// Whether something asked of Instagram before it has connected is waiting or refused. Waiting while a helper is running
-// (starting, or closed off for a restart) or something will reconnect it by itself (the launch restore, a recovery) and
-// nobody has asked it to close; refused once Instagram has refused the session, whatever is still running, or once
-// nothing will reconnect it. The rule a composer's "Instagram is reconnecting." already follows
-// (GetSendPermissionAsync).
-//
-// Refusing outright makes a conversation opened at launch, before Instagram connects, say to sign in to Instagram, and
-// its photos fail with Retry, 1.5 s before it connects by itself.
-internal static class InstagramWaiting
-{
-    internal static bool Waits(bool helperRunning, bool reconnectComing, bool closing, string? refusedWith) =>
-        refusedWith is null && (helperRunning || reconnectComing && !closing);
-}
-
 // What a waiting Instagram answered, by kind, from the first answer until it connected or stopped waiting: one line
 // when a spell starts and one when it ends, rather than one per picture. Counts, milliseconds and fixed words only.
 internal sealed class InstagramWaitTally

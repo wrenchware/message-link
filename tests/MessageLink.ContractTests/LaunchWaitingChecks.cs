@@ -70,17 +70,11 @@ internal static class LaunchWaitingChecks
         Console.WriteLine("PASS A helper call skipped while the pipe is busy reads as skipped, never as a failure, and link cards ask again before giving way");
     }
 
-    // Instagram before it connects: waiting while a helper runs or something will reconnect it, refused only once
-    // Instagram refused the session or nothing will. The log says when a waiting spell began and how it ended, in
-    // counts.
+    // Instagram before it connects is waiting while a reconnect is coming, and refused once nothing will
+    // (LaunchRestoreChecks reads a conversation through both). The log says when a waiting spell began and how it ended,
+    // in counts.
     private static void InstagramWaits()
     {
-        Check(InstagramWaiting.Waits(helperRunning: true, reconnectComing: false, closing: false, refusedWith: null));
-        Check(InstagramWaiting.Waits(helperRunning: false, reconnectComing: true, closing: false, refusedWith: null));
-        Check(!InstagramWaiting.Waits(helperRunning: false, reconnectComing: true, closing: true, refusedWith: null));
-        Check(!InstagramWaiting.Waits(helperRunning: true, reconnectComing: true, closing: false, refusedWith: "checkpoint_required"));
-        Check(!InstagramWaiting.Waits(helperRunning: false, reconnectComing: false, closing: false, refusedWith: null));
-
         var tally = new InstagramWaitTally();
         Check(tally.Settle("connected") is null);
         Check(tally.Answered("media") == "instagram waiting first=media");
@@ -91,7 +85,7 @@ internal static class LaunchWaitingChecks
         Check(tally.Settle("connected") is null);
         Check(tally.Answered("send") == "instagram waiting first=send");
         Check(tally.Settle("abandoned")!.EndsWith("then=abandoned", StringComparison.Ordinal));
-        Console.WriteLine("PASS Instagram asked before it connects is waiting while a reconnect is coming, and refused only once nothing will reconnect it");
+        Console.WriteLine("PASS Instagram's waiting spells are logged once when they begin and once when they end, in counts");
     }
 
     // An avatar asked of a service before it connected waits for that service's Connected and is asked once then.
@@ -194,10 +188,7 @@ internal static class LaunchWaitingChecks
         var avatars = Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMediaBackend.Avatars.cs");
         var waits = avatars.IndexOf("catch (BackendException ex) when (ex.Waits) { Interlocked.Increment(ref avatarNotReady); throw; }", StringComparison.Ordinal);
         Check(waits > 0 && waits < avatars.IndexOf("catch (BackendException ex) { bytes = null;", StringComparison.Ordinal));
-        var instagram = Source("src/MessageLink.Backends/Services/Instagram/InstagramBackend.cs");
-        Check(instagram.Contains("InstagramWaiting.Waits(helper is not null, reconnectComing, Helper.IsClosing, RefusedWith())", StringComparison.Ordinal)
-            && !instagram.Contains("static BackendException NotConnected()", StringComparison.Ordinal));
-        Console.WriteLine("PASS Google's avatar errors and Instagram's reads say waiting, not failed, before they connect");
+        Console.WriteLine("PASS Google's avatar errors say waiting, not failed, before Google connects");
     }
 
     private static string Source(string path) => File.ReadAllText(Path.Combine(RepositoryRoot(), path));

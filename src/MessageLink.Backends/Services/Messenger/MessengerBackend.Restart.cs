@@ -28,6 +28,9 @@ internal sealed partial class MessengerBackend
             return new InvalidOperationException(code);
         });
         slot.Recovery.Serve(HelperRecoveryPolicy.Messenger, new Recoverable(this));
+        // The launch's restore reconnects a saved session (RestoreAsync); until it begins, the account says it is on its
+        // way. With nothing saved, its health says not set up whatever this says, and the restore skips and ends it.
+        slot.Recovery.Expect();
         return slot;
     });
 

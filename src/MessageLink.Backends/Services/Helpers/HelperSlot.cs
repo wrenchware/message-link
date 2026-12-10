@@ -74,6 +74,8 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
     // Counts every helper put in place: a recovery stands aside once another was put in place after the one it
     // recovers.
     private long adoptions;
+    // The helper held current after it stopped (HelperRecoveryPolicy.HoldsStopped), until something replaces it.
+    private HelperConnection? heldStopped;
     private HelperRecovery? recovery;
 
     /// <summary>Where its helpers come from: the executable beside the application, or the harness's
@@ -141,16 +143,26 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
     /// <summary>
     /// An account's health beside its helper, asked in the order the services share: connected; nothing saved to
     /// connect (not set up); stopped until the person signs in again, and why (<paramref name="waitsOnSignIn"/>, an
-    /// <see cref="AccountHealthReasons"/> word, or null); otherwise reconnecting while <paramref name="retrying"/> says
-    /// something will connect it again by itself, and gave up when nothing will. A later question is not asked once an
-    /// earlier one answers.
+    /// <see cref="AccountHealthReasons"/> word, or null); otherwise reconnecting while a helper is running (starting, or
+    /// down but not stopped) or, unless the service is being put down, its recovery expects a reconnect
+    /// (<see cref="HelperRecovery.ReconnectExpected"/>), and gave up when nothing will connect it again by itself. A later
+    /// question is not asked once an earlier one answers.
     /// </summary>
-    public static AccountHealth Health(bool connected, Func<bool> saved, Func<string?> waitsOnSignIn, Func<bool> retrying) =>
+    public AccountHealth Health(bool connected, Func<bool> saved, Func<string?> waitsOnSignIn) =>
         connected ? AccountHealth.Connected
         : !saved() ? AccountHealth.NotSetUp
         : waitsOnSignIn() is { } reason ? AccountHealth.WaitsOnSignIn(reason)
-        : retrying() ? AccountHealth.Reconnecting
+        : ReconnectComing ? AccountHealth.Reconnecting
         : AccountHealth.GaveUp;
+
+    /// <summary>Whether the account will connect without the user: a helper is <see cref="Running"/>, or, unless the
+    /// service is being put down, its recovery expects a reconnect (<see cref="HelperRecovery.ReconnectExpected"/>).
+    /// What a service asked before it connects waits on, rather than refusing.</summary>
+    public bool ReconnectComing => Running || !IsClosing && Recovery.ReconnectExpected;
+
+    /// <summary>A helper is current and has not stopped: one held after it stopped
+    /// (<see cref="HelperRecoveryPolicy.HoldsStopped"/>) is no longer running.</summary>
+    public bool Running { get { lock (sync) return current is not null && !ReferenceEquals(current, heldStopped); } }
 
     // The lock a connect holds while it replaces the helper, and a restart while it decides to.
 
@@ -370,6 +382,21 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
         return true;
     }
 
+    /// <summary>As <see cref="MarkDown(HelperConnection)"/> for a helper that stopped and is held until something
+    /// replaces it: it is no longer <see cref="Running"/>.</summary>
+    internal bool HoldStopped(HelperConnection stopped)
+    {
+        lock (sync)
+        {
+            if (!ReferenceEquals(current, stopped)) return false;
+            moves++;
+            if (state == HelperState.Ready) state = HelperState.Down;
+            heldStopped = stopped;
+        }
+        Changed?.Invoke(stopped);
+        return true;
+    }
+
     /// <summary>Lets the current helper go, for its owner to close: returns it, or null when there was none.</summary>
     public HelperConnection? Release()
     {
@@ -401,10 +428,12 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
         return true;
     }
 
-    /// <summary>Put down on purpose: automatic starts and recoveries are refused until <see cref="Reopen"/>.</summary>
+    /// <summary>Put down on purpose: automatic starts and recoveries are refused until <see cref="Reopen"/>, and no
+    /// reconnect is expected.</summary>
     public void BeginClosing()
     {
         lock (sync) if (closing == HelperClosing.Open) closing = HelperClosing.Closing;
+        Recovery.EndExpectedForClose();
     }
 
     /// <summary>A start somebody asked for opens a closing slot again; false, with nothing changed, once it is closed

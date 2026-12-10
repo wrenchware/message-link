@@ -12,7 +12,10 @@ internal sealed partial class GoogleMessagesBackend : IConversationService
     bool IConversationService.IsConnected(string chatId) => CanReceive;
     bool IConversationService.IsScopeConnected(string scope) => scope == ServiceTags.GoogleMessages.Prefix && CanReceive;
     bool IConversationService.IsConfigured(string scope) => Files.SessionSaved;
-    // The link to the phone (GoogleLinks), as the account port says it.
+    // The link to the phone (GoogleLinks), as the account port says it. Not the slot's health (HelperSlot.Health): Google's
+    // recovery waits for the next read (HelperRecoveryTries.OnNextRead) and never expects a reconnect, and what the
+    // account shows is the pairing's state (the phone reachable, the pairing lost, a sign-in held), which no helper run
+    // knows.
     AccountHealth IConversationService.Health(string scopeOrChatId) => !Files.SessionSaved && !CanReceive ? AccountHealth.NotSetUp
         : AccountHealth.OfGoogle(new GoogleMessagesAccountState(PairingLost, SignInExpired, SignInHeld, SignInSettling, null, null, false).Link(CanReceive));
 

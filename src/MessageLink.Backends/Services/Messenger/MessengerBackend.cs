@@ -225,7 +225,6 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     {
         if (Helper.IsClosing || !Helper.IsReady) return;
         signInStop = null;
-        restoreGaveUp = false;
         realtime.Writer.TryWrite(new(RealtimeKind.Connected));
         ChatsChanged?.Invoke(this, EventArgs.Empty);
         // The saved inbox is available before the helper finishes restoring encrypted history and media. A user can
@@ -444,8 +443,6 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     // Why Facebook stopped the account until the person signs in again (an AccountHealthReasons word), from that refusal
     // until the next connection. A server restart reads the saved session again and comes to the same stop.
     private volatile string? signInStop;
-    // The launch's restore ran out of tries without a refusal (RestoreAsync); until the next connection.
-    private volatile bool restoreGaveUp;
 
     // At launch, a saved session reconnects by itself so Messenger conversations are in the list without a visit to
     // Settings, run by the slot (HelperRecovery.RestoreAsync) so that every host reconnects the same way: three tries,
@@ -458,10 +455,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     {
         var restored = await Helper.Recovery.RestoreAsync(stopped);
         if (restored is { End: HelperRestoredEnd.GaveUp, Last: { } last })
-        {
-            if (!stopped()) restoreGaveUp = true;
             System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(last.Cause ?? new InvalidOperationException(last.Code));
-        }
         return restored.End switch
         {
             HelperRestoredEnd.Connected or HelperRestoredEnd.InPlace => new(chats.Length),
@@ -471,9 +465,9 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         };
     }
 
-    // The account's health beside its helper: connected, stopped for a sign-in, out of recoveries, or getting back.
-    internal AccountHealth Health => HelperSlot.Health(IsConnected, () => SessionSaved, () => signInStop,
-        () => helper is not null || !restoreGaveUp && !Helper.Recovery.Exhausted);
+    // The account's health beside its helper: connected, stopped for a sign-in, getting back, or nothing coming to
+    // reconnect it (the slot's recovery says which).
+    internal AccountHealth Health => Helper.Health(IsConnected, () => SessionSaved, () => signInStop);
 
     // What the current helper says that this backend hears, with the helper that said it.
     private HelperEvents Events => new(Received: (from, kind, data) =>
@@ -562,6 +556,11 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
                     break;
                 case HelperRecoveryNote.NotBegun { Word: HelperRecovery.Spent }:
                     MessengerLog.Write("helper recovery given up");
+                    backend.ChatsChanged?.Invoke(backend, EventArgs.Empty);
+                    break;
+                // Nothing is coming to reconnect it (a once-per-stop attempt failed, a restart let its helper go, the
+                // restore ran out): Settings reads its health again and offers Restart.
+                case HelperRecoveryNote.Abandoned:
                     backend.ChatsChanged?.Invoke(backend, EventArgs.Empty);
                     break;
                 // A new helper knows none of the media the old one had registered. The connect already said every

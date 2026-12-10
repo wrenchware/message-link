@@ -1,5 +1,6 @@
 using System.Text.Json;
 using MessageLink.App.Services.Helpers;
+using MessageLink.Core.Services;
 using Note = MessageLink.App.Services.Helpers.HelperRecoveryNote;
 
 // What a helper slot does when its helper stops by itself (HelperSlot.Recovery), for each service's budget and pacing
@@ -19,8 +20,10 @@ internal static class HelperRecoveryChecks
         await InstagramAsync();
         await MessengerAsync();
         await GoogleVoiceAsync();
+        await VoiceRenewalAsync();
         await GoogleMessagesAsync();
         await StandsAsideAsync();
+        await NewestRunEndsAsync();
         await ClosedDuringPauseAsync();
         await RestartBudgetAsync();
         await ResumeKindsAsync();
@@ -73,7 +76,8 @@ internal static class HelperRecoveryChecks
         foreach (var (attempt, pause) in new[] { (1, 3), (2, 6), (3, 9) })
         {
             var waiting = await rig.NoteAsync<Note.Waiting>(attempt);
-            Check(waiting.Attempt == attempt && waiting.Pause == TimeSpan.FromSeconds(pause) && rig.Resumes == attempt - 1 && rig.Slot.Recovery.IsRunning);
+            Check(waiting.Attempt == attempt && waiting.Pause == TimeSpan.FromSeconds(pause) && rig.Resumes == attempt - 1 && rig.Slot.Recovery.IsRunning
+                && rig.Health == AccountHealth.Reconnecting);
             // Not a moment early.
             rig.Clock.Advance(waiting.Pause - TimeSpan.FromMilliseconds(1));
             Check(rig.Resumes == attempt - 1 && rig.Clock.Pending == 1, $"attempt {attempt} early");
@@ -81,22 +85,23 @@ internal static class HelperRecoveryChecks
             await Until(() => rig.Resumes == attempt);
         }
         var gaveUp = await rig.NoteAsync<Note.GaveUp>();
-        Check(gaveUp is { Attempts: 3, Code: "network" } && rig.Slot.Recovery.Exhausted);
+        Check(gaveUp is { Attempts: 3, Code: "network" });
         await Until(() => !rig.Slot.Recovery.IsRunning);
-        Check(rig.Clock.Pending == 0);
+        Check(rig.Clock.Pending == 0 && rig.Health == AccountHealth.GaveUp && rig.Recorded.Of<Note.Abandoned>().Length == 1);
 
         // Connected again by hand, and stopped a minute later: nothing is left.
         await rig.ReadyAsync();
         rig.Clock.Advance(TimeSpan.FromMinutes(1));
         rig.Kill();
         Check((await rig.NoteAsync<Note.NotBegun>()).Word == HelperRecovery.Spent && (await rig.NoteAsync<Note.Stopped>(2)).Declined == HelperRecovery.Spent);
+        Check(rig.Health == AccountHealth.GaveUp, "declined as spent");
 
         // Two ready minutes give it back whole; the recovery connects on its first attempt.
         rig.Recorded.Resume = rig.ConnectAsync;
         await rig.ReadyAsync();
         rig.Clock.Advance(TimeSpan.FromMinutes(2) + TimeSpan.FromSeconds(1));
         rig.Kill();
-        Check((await rig.NoteAsync<Note.Waiting>(4)) is { Attempt: 1 } && !rig.Slot.Recovery.Exhausted);
+        Check((await rig.NoteAsync<Note.Waiting>(4)) is { Attempt: 1 } && rig.Health == AccountHealth.Reconnecting);
         rig.Clock.Advance(TimeSpan.FromSeconds(3));
         Check((await rig.NoteAsync<Note.Recovered>()).Attempt == 1 && rig.Slot.Recovery.Used == 1);
         await Until(() => !rig.Slot.Recovery.IsRunning);
@@ -116,11 +121,16 @@ internal static class HelperRecoveryChecks
     }
 
     // One attempt for each stop, a helper that never became ready included; one that fails waits for the next stop and
-    // says no more. The fourth stop finds the budget spent, which only two ready minutes give back.
+    // says no more, and the account then says it gave up: nothing is coming until that stop. The fourth stop finds the
+    // budget spent, which only two ready minutes give back.
     private static async Task MessengerAsync()
     {
         await using var rig = new Rig(HelperRecoveryPolicy.Messenger);
         rig.Recorded.Resume = _ => Task.FromResult<HelperResumed>(new HelperResumed.Failed("session_expired"));
+        // What the account says as its stop is heard (the service tells its clients then): reconnecting when a recovery
+        // follows.
+        var atStop = new List<AccountHealth>();
+        rig.Recorded.OnNote = note => { if (note is Note.Stopped { Declined: null }) lock (atStop) atStop.Add(rig.Health); };
         await rig.ReadyAsync();
         for (var attempt = 1; attempt <= 3; attempt++)
         {
@@ -131,19 +141,22 @@ internal static class HelperRecoveryChecks
             rig.Kill();
             var waiting = await rig.NoteAsync<Note.Waiting>(attempt);
             Check(waiting.Attempt == attempt && waiting.Pause == TimeSpan.FromSeconds(3 * attempt));
+            Check(rig.Health == AccountHealth.Reconnecting, $"attempt {attempt} coming");
             rig.Clock.Advance(waiting.Pause);
             Check((await rig.NoteAsync<Note.Failed>(attempt)).Code == "session_expired");
             await Until(() => !rig.Slot.Recovery.IsRunning);
             Check(rig.Clock.Pending == 0 && rig.Recorded.Of<Note.GaveUp>().Length == 0, $"attempt {attempt} went on");
+            Check(rig.Health == AccountHealth.GaveUp && rig.Recorded.Of<Note.Abandoned>().Length == attempt, $"attempt {attempt} failed: {rig.Health}");
         }
+        lock (atStop) Check(atStop.Count == 3 && atStop.All(health => health == AccountHealth.Reconnecting), "as each stop was heard: " + string.Join(", ", atStop));
         await rig.ReadyAsync();
         rig.Kill();
-        Check((await rig.NoteAsync<Note.NotBegun>()).Word == HelperRecovery.Spent && rig.Slot.Recovery.Exhausted);
+        Check((await rig.NoteAsync<Note.NotBegun>()).Word == HelperRecovery.Spent && rig.Health == AccountHealth.GaveUp);
         await rig.ReadyAsync();
         rig.Clock.Advance(TimeSpan.FromMinutes(3));
         rig.Kill();
-        Check((await rig.NoteAsync<Note.Waiting>(4)).Attempt == 1 && !rig.Slot.Recovery.Exhausted);
-        Console.WriteLine("PASS Messenger's recovery: one attempt per stop, 3 s steps, never-ready helpers too, spent after three until 2 ready minutes");
+        Check((await rig.NoteAsync<Note.Waiting>(4)).Attempt == 1 && rig.Health == AccountHealth.Reconnecting);
+        Console.WriteLine("PASS Messenger's recovery: one attempt per stop, 3 s steps, never-ready helpers too, gave up once that attempt fails, spent after three until 2 ready minutes");
     }
 
     // Held, paced 15 s to 5 minutes without limit, numbered by the run, until it connects. One recovery at a time: a
@@ -157,8 +170,10 @@ internal static class HelperRecoveryChecks
         var stopped = await rig.ReadyAsync();
         rig.Kill();
         await rig.NoteAsync<Note.Began>();
-        Check(rig.Slot.IsCurrent(stopped) && rig.Slot.State == HelperState.Down, "held");
+        Check(rig.Slot.IsCurrent(stopped) && rig.Slot.State == HelperState.Down && !rig.Slot.Running, "held");
         Check(!rig.Slot.Recovery.Begin("realtime_final") && rig.Recorded.Of<Note.NotBegun>().Single().Word == HelperSlot.Reconnecting);
+        // The run that owns the account still expects the reconnect, though a second was declined.
+        Check(rig.Health == AccountHealth.Reconnecting, "held, with its recovery coming");
         int[] pauses = [15, 30, 60, 120, 300, 300];
         for (var attempt = 1; attempt <= pauses.Length; attempt++)
         {
@@ -184,6 +199,30 @@ internal static class HelperRecoveryChecks
         await Until(() => !rig.Slot.Recovery.IsRunning);
         Check(owned && !rig.Slot.Recovery.IsOwned);
         Console.WriteLine("PASS Google Voice's recovery: held, 15 s to 5 min without limit until connected, one at a time, a refusal handed to the renewal it still owns");
+    }
+
+    // A Voice account whose browser renewal failed waits on a sign-in, yet a later renewal its still-running helper asks
+    // for (Google refused a read again) says reconnecting while it runs, and the sign-in again once it fails.
+    private static async Task VoiceRenewalAsync()
+    {
+        const string number = "+15550194";
+        await using var rig = new VoiceAccountsRig(sid => Task.FromResult(sid));
+        await rig.SaveAsync(number, rig.Profile(), madeAt: DateTimeOffset.UtcNow);
+        Check((await rig.Accounts.RestoreAsync()).Count == 0);
+        var account = rig.Accounts.Accounts.Single();
+        var helper = rig.Helpers.Started[^1];
+        var signIn = AccountHealth.WaitsOnSignIn(AccountHealthReasons.SignedOut);
+        rig.Browser.Refresh = () => new(null, "unavailable");
+        helper.Emit("auth", null);
+        await Until(() => account.NeedsSignIn && account.Health == signIn, "the first renewal failed");
+        using var held = new ManualResetEventSlim();
+        rig.Browser.Refresh = () => { held.Wait(Waits.Patience); return new(null, "unavailable"); };
+        helper.Emit("auth", null);
+        await Until(() => rig.Browser.Refreshes == 2, "the second renewal");
+        Check(account.Health == AccountHealth.Reconnecting, "while the second renewal runs: " + account.Health);
+        held.Set();
+        await Until(() => !account.Helper.Recovery.IsOwned && account.Health == signIn, "the second renewal failed");
+        Console.WriteLine("PASS A Voice account waiting on a sign-in says reconnecting while a later browser renewal runs, and waits on the sign-in again once it fails");
     }
 
     // Held and said, and nothing more: the next read connects it, paced by that connect.
@@ -234,6 +273,47 @@ internal static class HelperRecoveryChecks
             Check(rig.Resumes == 0 && rig.Slot.IsCurrent(replacement!) && rig.Helpers.Started[^1].HasExited == false);
         }
         Console.WriteLine("PASS A recovery stands aside for a helper put in place after the one it recovers, and never closes it");
+    }
+
+    // Only the newest run ends the expected reconnect. A restore that stands aside after a stop's recovery began, or a
+    // recovery that stands aside for a newer stop's, leaves the account reconnecting until the newer one ends.
+    private static async Task NewestRunEndsAsync()
+    {
+        await using (var rig = new Rig(HelperRecoveryPolicy.Messenger))
+        {
+            rig.Recorded.Resume = async attempt =>
+            {
+                if (attempt.Run.Kind != HelperResumeKind.Restore) return await rig.ConnectAsync(attempt);
+                // A person's connect lands under the restore and its helper stops at once: the stop's recovery begins.
+                await rig.ReadyAsync();
+                rig.Kill();
+                await rig.NoteAsync<Note.Waiting>();
+                return HelperResumed.StoodAside;
+            };
+            Check((await rig.Slot.Recovery.RestoreAsync(() => false)).End == HelperRestoredEnd.InPlace);
+            Check(rig.Slot.Recovery.IsRunning && rig.Health == AccountHealth.Reconnecting && rig.Recorded.Of<Note.Abandoned>().Length == 0, "the restore ended the stop's");
+            rig.Clock.Advance(TimeSpan.FromSeconds(3));
+            await Until(() => !rig.Slot.Recovery.IsRunning);
+            Check(rig.Slot.IsReady && rig.Health == AccountHealth.Connected && rig.Recorded.Of<Note.Abandoned>().Length == 0, "recovered");
+        }
+        await using (var rig = new Rig(HelperRecoveryPolicy.Instagram))
+        {
+            rig.Recorded.Resume = rig.ConnectAsync;
+            await rig.ReadyAsync();
+            rig.Kill();
+            var older = await rig.NoteAsync<Note.Waiting>();
+            await rig.ReadyAsync();
+            rig.Kill();
+            var newer = await rig.NoteAsync<Note.Waiting>(2);
+            Check(older.Pause < newer.Pause);
+            rig.Clock.Advance(older.Pause);
+            await rig.NoteAsync<Note.StoodAside>();
+            Check(rig.Health == AccountHealth.Reconnecting && rig.Recorded.Of<Note.Abandoned>().Length == 0, "the older run ended the newer's");
+            rig.Clock.Advance(newer.Pause);
+            await Until(() => !rig.Slot.Recovery.IsRunning);
+            Check(rig.Slot.IsReady && rig.Recorded.Of<Note.Abandoned>().Length == 0, "recovered");
+        }
+        Console.WriteLine("PASS Only the newest run ends the expected reconnect: a restore or recovery that stands aside leaves a newer stop's recovery expected");
     }
 
     // Closed for good while a recovery pauses: it ends at once, gone, with nothing resumed and its ownership let go.
@@ -422,6 +502,8 @@ internal static class HelperRecoveryChecks
             {
                 Check(letGo is [{ } gone] && ReferenceEquals(gone.Helper, before) && rig.Slot.Current is null && rig.Slot.State == HelperState.Down, "let go");
                 await Until(() => rig.Helpers.Started[0].HasExited);
+                // Nothing will reconnect it now: it says so.
+                Check(rig.Health == AccountHealth.GaveUp && rig.Recorded.Of<Note.Abandoned>().Length == 1, "gave up once let go");
             }
             Check(rig.Recorded.Of<Note.Restarted>() is [{ Code: "synthetic" }], "the end heard");
         }
@@ -526,6 +608,8 @@ internal static class HelperRecoveryChecks
         public ManualClock Clock { get; } = new();
         public Recorded Recorded { get; } = new();
         public int Resumes => Volatile.Read(ref resumes);
+        /// <summary>The account's health as a service with a saved session reads it from its slot.</summary>
+        public AccountHealth Health => Slot.Health(Slot.IsReady, () => true, () => null);
 
         // Every helper this rig started, closed when it is put down: an unclosed one stays in HelperConnection's live
         // count for the rest of the process, where a later suite expects none.

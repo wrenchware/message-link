@@ -19,7 +19,7 @@ internal sealed partial class InstagramBackend
     // slot asks itself. A session Instagram refused stops it whatever the budget.
     private HelperRestartFacts RestartFacts() => new(store.HasSession)
     {
-        Recovering = helper is null && reconnectComing,
+        Recovering = helper is null && Helper.Recovery.ReconnectExpected,
         Refused = RefusedWord(RefusedWith()),
     };
 
@@ -46,8 +46,7 @@ internal sealed partial class InstagramBackend
     }
 
     // The account's health beside its helper.
-    internal AccountHealth Health => HelperSlot.Health(IsConnected, () => HasSavedSession, SignInStop,
-        () => InstagramWaiting.Waits(helper is not null, reconnectComing, Helper.IsClosing, null));
+    internal AccountHealth Health => Helper.Health(IsConnected, () => HasSavedSession, SignInStop);
 
     // Why only a new sign-in brings the account back, or null. A refusal kept across runs (HeldCode) still says why after
     // a server restart, though nothing is tried again and so nothing is refused again; a saved session that can't be

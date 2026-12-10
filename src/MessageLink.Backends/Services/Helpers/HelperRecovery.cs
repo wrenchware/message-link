@@ -67,8 +67,7 @@ internal enum HelperResumeKind
     Restart,
 }
 
-/// <summary>One resume run, from its start to its end. A service keeps what it needs for the run's end in
-/// <see cref="State"/>.</summary>
+/// <summary>One resume run, from its start to its end.</summary>
 internal sealed class HelperRecoveryRun(string reason, HelperResumeKind kind = HelperResumeKind.Recovery)
 {
     /// <summary>Why it started: helper_stopped for a stop, launch_restore, or the word the service began it with (a
@@ -77,7 +76,6 @@ internal sealed class HelperRecoveryRun(string reason, HelperResumeKind kind = H
     public HelperResumeKind Kind => kind;
     /// <summary>A restart's: it seals the helper whatever is in flight.</summary>
     public bool Forced { get; init; }
-    public object? State { get; set; }
 }
 
 /// <summary>One attempt a resume run makes, handed to the service's resume.</summary>
@@ -159,7 +157,8 @@ internal abstract record HelperResumed
 
 /// <summary>
 /// What a recovery did, in order, for the service to say in its own log words and act on: a stop and whether it is
-/// recovered, a recovery begun or declined, and each attempt's wait and end.
+/// recovered, a recovery begun or declined, each attempt's wait and end, and the account no longer expected to
+/// reconnect by itself.
 /// </summary>
 internal abstract record HelperRecoveryNote
 {
@@ -188,6 +187,10 @@ internal abstract record HelperRecoveryNote
     /// <summary>A restart ended, having let go of the start lock and the account's recovery: <paramref name="Code"/> is
     /// null once it reconnected. Heard only for a restart that got past its first refusal.</summary>
     public sealed record Restarted(HelperRecoveryRun Run, string? Code) : OfRun(Run);
+    /// <summary>Nothing will reconnect the account by itself any more, and it is not connected
+    /// (<see cref="HelperRecovery.ReconnectExpected"/> ended): the one "gave up" signal every service hears, whichever
+    /// run or decline ended it.</summary>
+    public sealed record Abandoned : HelperRecoveryNote;
 }
 
 /// <summary>What a service gives its slot's resume runs: why only the user can bring the account back now, why it refuses
@@ -229,7 +232,9 @@ internal readonly record struct HelperRecoveryTaken(int Era);
 /// supplies its one resume, its test for a definite refusal (<see cref="HelperResumed.Failed.Final"/>), why only the
 /// user can help, and its log words (<see cref="IHelperRecoverable"/>); its budget and pacing are a
 /// <see cref="HelperRecoveryPolicy"/>. The slot owns it because it already owns the start lock and the helper's
-/// lifetime, which every resume stands aside for or holds.
+/// lifetime, which every resume stands aside for or holds. It also owns whether a reconnect is expected
+/// (<see cref="ReconnectExpected"/>), which the account's health reads, because it is the only module that sees every
+/// run begin and end.
 /// </summary>
 internal sealed class HelperRecovery
 {
@@ -252,10 +257,14 @@ internal sealed class HelperRecovery
     // Counts each time the budget is given back whole, so a refund can tell whether the attempt it hands back is still
     // counted.
     private int era;
-    private bool exhausted;
     private int running;
     private int owned;
     private volatile ReadyAt? ready;
+    // Whether a reconnect is expected, and the number of whoever holds the expectation now: each holder takes the next
+    // number, and only the newest may end it, so a run that ends after a newer one began never says "gave up" over it.
+    private readonly object expectation = new();
+    private long expectedBy;
+    private bool expected;
 
     private sealed record ReadyAt(HelperConnection Helper, DateTimeOffset At);
 
@@ -274,8 +283,47 @@ internal sealed class HelperRecovery
 
     /// <summary>Attempts the budget has spent since it was last given back.</summary>
     public int Used { get { lock (budget) return used; } }
-    /// <summary>A recovery found the budget spent, and nothing has given it back since.</summary>
-    public bool Exhausted { get { lock (budget) return exhausted; } }
+    /// <summary>
+    /// Whether something will reconnect the account by itself: the launch's restore until it ends, a restart from its
+    /// seal until it ends, a recovery from its start until its run ends (a once-per-stop attempt that failed included),
+    /// or a service's own recovery that holds one (<see cref="Expect"/>). Only the newest holder ends it. A stop or a
+    /// recovery declined ends it whoever holds it, unless the helper never became ready (its starter's to end) or another
+    /// recovery owns the account (that one holds it). A helper becoming ready, and the slot closed for good, end it
+    /// without a word; anything else that ends it with nothing connected is heard as
+    /// <see cref="HelperRecoveryNote.Abandoned"/>.
+    /// </summary>
+    public bool ReconnectExpected { get { lock (expectation) return expected; } }
+
+    /// <summary>A reconnect on its way that only its holder ends (<see cref="Unexpect"/>), or a newer one takes over:
+    /// a run's, a saved session the launch's restore will reconnect (expected from the start, so an account read before
+    /// the restore begins says reconnecting), or a service's own recovery beside its runs (Google Voice's browser
+    /// renewal).</summary>
+    public long Expect()
+    {
+        lock (expectation)
+        {
+            expected = true;
+            return ++expectedBy;
+        }
+    }
+
+    /// <summary>The reconnect <paramref name="holder"/> expected is over, connected or not. Nothing changes once a newer
+    /// one has taken over.</summary>
+    public void Unexpect(long holder) => EndExpected(holder, announce: true);
+
+    // Ends the expectation its holder holds, or whichever is held when holder is null. Heard as abandoned only when it
+    // was held, announce asks for it, and nothing is connected.
+    private void EndExpected(long? holder, bool announce)
+    {
+        bool was;
+        lock (expectation)
+        {
+            if (holder is { } held && held != expectedBy) return;
+            was = expected;
+            expected = false;
+        }
+        if (was && announce && !slot.IsReady) service?.Heard(new HelperRecoveryNote.Abandoned());
+    }
     /// <summary>A recovery is waiting or resuming.</summary>
     public bool IsRunning => Volatile.Read(ref running) > 0;
 
@@ -297,9 +345,10 @@ internal sealed class HelperRecovery
         if (declined is not null)
         {
             heard.Heard(new HelperRecoveryNote.NotBegun(declined, reason));
+            Declined(declined);
             return false;
         }
-        Start(heard, new(reason), slot.Adoptions, attempt);
+        Start(heard, new(reason), slot.Adoptions, attempt, Expect());
         return true;
     }
 
@@ -376,6 +425,14 @@ internal sealed class HelperRecovery
         if (service is not { } heard || policy is not { Attempts: { } attempts } rules)
             throw new InvalidOperationException("A restore needs a served recovery with a bounded budget.");
         var run = new HelperRecoveryRun(RestoreReason, HelperResumeKind.Restore);
+        var holder = Expect();
+        try { return await RestoreRunAsync(heard, rules, attempts, run, stopped); }
+        finally { Unexpect(holder); }
+    }
+
+    private async Task<HelperRestored> RestoreRunAsync(IHelperRecoverable heard, HelperRecoveryPolicy rules, int attempts, HelperRecoveryRun run,
+        Func<bool> stopped)
+    {
         HelperResumed.Failed? last = null;
         for (var attempt = 1; attempt <= attempts; attempt++)
         {
@@ -440,21 +497,24 @@ internal sealed class HelperRecovery
         if (rules.OneAtATime && !TryOwn()) return HelperSlot.Reconnecting;
         var run = new HelperRecoveryRun(reason, HelperResumeKind.Restart) { Forced = force };
         Func<Task>? then = null;
+        long? holder = null;
         string? code;
         try
         {
             code = rules.RestartPatience is { } patience
-                ? await slot.RestartHoldingAsync(lease => ReplaceForRestartAsync(heard, rules, run, through, of, lease.Leave, next => then = next), patience)
-                : await ReplaceForRestartAsync(heard, rules, run, through, of, null, next => then = next);
+                ? await slot.RestartHoldingAsync(lease => ReplaceForRestartAsync(heard, rules, run, through, of, lease.Leave, next => then = next, () => holder = Expect()), patience)
+                : await ReplaceForRestartAsync(heard, rules, run, through, of, null, next => then = next, () => holder = Expect());
         }
         finally { if (rules.OneAtATime) Disown(); }
+        // What a failure hands on (a recovery begun) takes the expectation over before this restart's ends.
         if (then is { } handOn) await handOn();
+        if (holder is { } held) Unexpect(held);
         heard.Heard(new HelperRecoveryNote.Restarted(run, code));
         return code;
     }
 
     private async Task<string?> ReplaceForRestartAsync(IHelperRecoverable heard, HelperRecoveryPolicy rules, HelperRecoveryRun run, string? through,
-        HelperConnection? of, Action? leaveStart, Action<Func<Task>> handOn)
+        HelperConnection? of, Action? leaveStart, Action<Func<Task>> handOn, Action expect)
     {
         if (RestartRefusal(self: true) is { } refused) return refused;
         // The helper this restart is for: what the service probes is for it alone. A helper put in place or stopped since
@@ -469,6 +529,8 @@ internal sealed class HelperRecovery
         HelperRecoveryTaken taken = default;
         return await slot.ReplaceAsync(run.Forced, through, async sealedHelper =>
         {
+            // Expected from the seal on.
+            expect();
             heard.Heard(new HelperRecoveryNote.Began(run));
             // Never superseded: a restart replaces whatever is in place, and nothing else starts while it holds the lock.
             var attempt = new HelperRecoveryAttempt(1, () => false, closed.Token, run, sealedHelper, leaveStart);
@@ -505,24 +567,48 @@ internal sealed class HelperRecovery
     internal void NoteReady(HelperConnection started)
     {
         if (!ReferenceEquals(ready?.Helper, started)) ready = new(started, Clock.GetUtcNow());
+        // Connected: nothing is waiting to reconnect. Whether something will once this helper stops is its stop's.
+        EndExpected(null, announce: false);
     }
 
+    // The slot's: put down on purpose, so nothing reconnects it by itself; the service says so in its own words.
+    internal void EndExpectedForClose() => EndExpected(null, announce: false);
+
     // The slot's: closed for good, so a pause under way ends now.
-    internal void Close() => closed.Cancel();
+    internal void Close()
+    {
+        closed.Cancel();
+        EndExpectedForClose();
+    }
 
     // The slot's: a helper it adopted stopped. Only the current one's stop is taken, checked and let go (or held) in one
     // step, so a replacement put in place meanwhile is never taken for the one that stopped.
     internal void HelperStopped(HelperConnection stopped, long adoption)
     {
         if (service is not { } heard || policy is not { } rules) return;
-        if (!(rules.HoldsStopped ? slot.MarkDown(stopped) : slot.Release(stopped))) return;
+        if (!(rules.HoldsStopped ? slot.HoldStopped(stopped) : slot.Release(stopped))) return;
         var at = ready;
         var reached = at is not null && ReferenceEquals(at.Helper, stopped);
         var uptime = reached ? Clock.GetUtcNow() - at!.At : TimeSpan.Zero;
         var declined = Decide(stop: true, reached, uptime, out var attempt);
+        // Expected before the stop is heard: the service tells its clients of the stop then, and the account must say
+        // reconnecting, not stopped, when a recovery follows.
+        long? holder = declined is null ? Expect() : null;
         heard.Heard(new HelperRecoveryNote.Stopped(stopped, uptime, reached, declined));
-        if (declined is not null) heard.Heard(new HelperRecoveryNote.NotBegun(declined, StopReason));
-        else Start(heard, new(StopReason), adoption, attempt);
+        if (declined is not null)
+        {
+            heard.Heard(new HelperRecoveryNote.NotBegun(declined, StopReason));
+            Declined(declined);
+        }
+        else Start(heard, new(StopReason), adoption, attempt, holder!.Value);
+    }
+
+    // A recovery declined ends the expectation for good, whoever held it: nothing else is coming. Unless the helper never
+    // became ready, which its starter (a restore's attempt, a person's connect) ends, or another recovery owns the
+    // account and holds the expectation itself.
+    private void Declined(string word)
+    {
+        if (word is not (NeverReady or HelperSlot.Reconnecting)) EndExpected(null, announce: true);
     }
 
     // Why no recovery begins, in this order, or null with its first attempt taken.
@@ -548,14 +634,16 @@ internal sealed class HelperRecovery
         return null;
     }
 
-    private void Start(IHelperRecoverable heard, HelperRecoveryRun run, long baseline, int attempt)
+    private void Start(IHelperRecoverable heard, HelperRecoveryRun run, long baseline, int attempt, long holder)
     {
         Interlocked.Increment(ref running);
         heard.Heard(new HelperRecoveryNote.Began(run));
-        _ = RunAsync(heard, run, baseline, attempt);
+        _ = RunAsync(heard, run, baseline, attempt, holder);
     }
 
-    private async Task RunAsync(IHelperRecoverable heard, HelperRecoveryRun run, long baseline, int attempt)
+    // Every end of a run ends its expectation, a once-per-stop attempt that failed included: that one waits for the next
+    // stop with nothing coming.
+    private async Task RunAsync(IHelperRecoverable heard, HelperRecoveryRun run, long baseline, int attempt, long holder)
     {
         var rules = policy!;
         try
@@ -591,6 +679,9 @@ internal sealed class HelperRecovery
         }
         finally
         {
+            // Ended before the run stops counting as running, so a run no longer running has said whether anything is
+            // still coming.
+            Unexpect(holder);
             Interlocked.Decrement(ref running);
             if (rules.OneAtATime) Disown();
         }
@@ -602,7 +693,7 @@ internal sealed class HelperRecovery
         if (policy!.Attempts is not { } attempts) return tries;
         lock (budget)
         {
-            if (used >= attempts) { exhausted = true; return 0; }
+            if (used >= attempts) return 0;
             return ++used;
         }
     }
@@ -611,7 +702,6 @@ internal sealed class HelperRecovery
     {
         used = 0;
         era++;
-        exhausted = false;
     }
 
     // Whether the helper ready now has been ready long enough to give the budget back.

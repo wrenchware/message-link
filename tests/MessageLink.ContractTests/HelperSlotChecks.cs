@@ -24,7 +24,7 @@ internal static class HelperSlotChecks
         await AttemptRulesAsync();
         await EventsWhileCurrentAsync();
         await StatesAsync();
-        Health();
+        await HealthAsync();
         await RestartHoldsTheLockAsync();
         await SealsAsync();
         await RollbackAsync();
@@ -264,17 +264,30 @@ internal static class HelperSlotChecks
     }
 
     // An account's health beside its helper, asked in the order the services share; a later question is not asked once
-    // an earlier one answers.
-    private static void Health()
+    // an earlier one answers. Reconnecting while a helper runs or the recovery expects a reconnect, unless closing.
+    private static async Task HealthAsync()
     {
         static string Never() => throw new InvalidOperationException("asked after an earlier answer");
-        Check(HelperSlot.Health(connected: true, saved: () => Never() is null, Never, () => Never() is null) == AccountHealth.Connected);
-        Check(HelperSlot.Health(connected: false, saved: () => false, Never, () => Never() is null) == AccountHealth.NotSetUp);
-        Check(HelperSlot.Health(connected: false, saved: () => true, () => AccountHealthReasons.SignedOut, () => Never() is null)
-            == AccountHealth.WaitsOnSignIn(AccountHealthReasons.SignedOut));
-        Check(HelperSlot.Health(connected: false, saved: () => true, () => null, () => true) == AccountHealth.Reconnecting);
-        Check(HelperSlot.Health(connected: false, saved: () => true, () => null, () => false) == AccountHealth.GaveUp);
-        Console.WriteLine("PASS An account's health is connected, not set up, waiting on a sign-in, reconnecting or gave up, asked in that order");
+        var slot = Messenger(new FakeHelper(Hello(new { protocol = 4 })));
+        slot.Recovery.Serve(HelperRecoveryPolicy.Messenger, new HelperRecoveryChecks.Recorded());
+        AccountHealth Health() => slot.Health(connected: false, saved: () => true, () => null);
+        Check(slot.Health(connected: true, saved: () => Never() is null, Never) == AccountHealth.Connected);
+        Check(slot.Health(connected: false, saved: () => false, Never) == AccountHealth.NotSetUp);
+        Check(slot.Health(connected: false, saved: () => true, () => AccountHealthReasons.SignedOut) == AccountHealth.WaitsOnSignIn(AccountHealthReasons.SignedOut));
+        Check(Health() == AccountHealth.GaveUp, "nothing running or expected");
+        var expected = slot.Recovery.Expect();
+        Check(Health() == AccountHealth.Reconnecting, "expected");
+        slot.Recovery.Unexpect(expected);
+        Check(Health() == AccountHealth.GaveUp, "no longer expected");
+        var started = await slot.StandInAsync("messenger:", default, CancellationToken.None);
+        Check(Health() == AccountHealth.Reconnecting, "a helper running");
+        slot.BeginClosing();
+        Check(Health() == AccountHealth.Reconnecting, "a helper running while closing");
+        Check(slot.Release(started));
+        slot.Recovery.Expect();
+        Check(Health() == AccountHealth.GaveUp, "expected while closing");
+        await started.DisposeAsync();
+        Console.WriteLine("PASS An account's health is connected, not set up, waiting on a sign-in, reconnecting while a helper runs or a reconnect is expected, or gave up, asked in that order");
     }
 
     // A restart holds the start lock from before anything is sealed until it is done, so a start already holding it

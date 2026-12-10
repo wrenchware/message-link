@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using MessageLink.App.Services;
 using MessageLink.App.Services.Backup;
 using MessageLink.App.Services.Messenger;
 using MessageLink.Core.Messaging;
@@ -70,16 +71,16 @@ internal static class PcBackupFixture
         var preferences = new List<ChatPreferenceEntry>();
         foreach (var path in Files(stores.ChatPreferences))
         {
-            if (LocalStateBackup.PreferenceFile.Match(Path.GetFileName(path)) is not { Success: true } match) continue;
+            if (LocalChatPreferenceStore.FileName.Match(Path.GetFileName(path)) is not { Success: true } match) continue;
             var bytes = await File.ReadAllBytesAsync(path);
-            if (bytes.Length <= LocalStateBackup.MaxPreferenceFile && LocalStateBackup.IsPreference(bytes)) preferences.Add(new(Path.GetFileName(path), Name(match.Groups[1].Value), bytes));
+            if (bytes.Length <= LocalChatPreferenceStore.MaxFileBytes && LocalStateBackup.IsPreference(bytes)) preferences.Add(new(Path.GetFileName(path), Name(match.Groups[1].Value), bytes));
             else unreadable++;
         }
 
         var contactNames = new List<ContactNameEntry>();
         foreach (var path in Files(stores.ContactNames))
         {
-            if (LocalStateBackup.NameFile.Match(Path.GetFileName(path)) is not { Success: true } match) continue;
+            if (LocalContactNameStore.FileName.Match(Path.GetFileName(path)) is not { Success: true } match) continue;
             var plain = await stores.Protector.UnprotectAsync(await File.ReadAllBytesAsync(path));
             var name = Encoding.UTF8.GetString(plain);
             CryptographicOperations.ZeroMemory(plain);

@@ -819,7 +819,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         {
             if (files is { } folders)
                 await PreferenceFiles.MoveAsync(this, folders, protector,
-                    await FilesOwedAsync(null, token).ConfigureAwait(false) || await KnownServerProtocolAsync(token).ConfigureAwait(false) < ProtocolVersion.SharedPreferences,
+                    await FilesOwedAsync(null, token).ConfigureAwait(false) || await KnownServerProtocolAsync(token).ConfigureAwait(false) < SharedCategories.ChatPreference.Since,
                     log, token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }

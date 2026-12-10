@@ -83,11 +83,8 @@ internal static class LocalStateBackup
         // Saved Messages: keyed by the account's scope rather than the profile, so their keys hold anywhere.
         [SharedCategories.Saved.Category] = [],
     };
-    internal const int MaxPreferenceFile = 1024;
     private static readonly Regex HashPattern = new("^[0-9A-F]{64}$", RegexOptions.CultureInvariant);
     private static readonly Regex SavedKey = new("^saved:[0-9A-F]{64}:[0-9A-F]{64}$", RegexOptions.CultureInvariant);
-    internal static readonly Regex PreferenceFile = new(@"^([0-9A-F]{64})\.(Pinned|Muted|MarkedUnread|Archived)\.json$", RegexOptions.CultureInvariant);
-    internal static readonly Regex NameFile = new(@"^([0-9A-F]{64})\.name$", RegexOptions.CultureInvariant);
 
     // A backup tagged under the earlier label "messages-backup" restores as another profile's.
     public static string ProfileTag(string profile) => NotificationIdentity.Hash("message-link-backup\n" + profile);
@@ -107,7 +104,7 @@ internal static class LocalStateBackup
         // held the same way (RestoreLabelsAsync).
         var draftsHere = (await stores.State.KeysAsync(SharedCategories.Draft.Prefix, token)).Count > 0;
         var savedHere = (await stores.State.KeysAsync(SharedCategories.Saved.Prefix, token)).Count > 0;
-        var namesHere = Files(stores.ContactNames).Any(path => NameFile.IsMatch(Path.GetFileName(path)));
+        var namesHere = Files(stores.ContactNames).Any(path => LocalContactNameStore.FileName.IsMatch(Path.GetFileName(path)));
         void Count(bool? stored, bool moved)
         {
             if (stored is null) refused++;
@@ -157,8 +154,8 @@ internal static class LocalStateBackup
         foreach (var entry in backup.ChatPreferences ?? [])
         {
             token.ThrowIfCancellationRequested();
-            if (entry.File is null || entry.Value is null || PreferenceFile.Match(entry.File) is not { Success: true } match ||
-                entry.Value.Length > MaxPreferenceFile || !IsPreference(entry.Value) || Place(match.Groups[1].Value, entry.ChatId) is not { } digest)
+            if (entry.File is null || entry.Value is null || LocalChatPreferenceStore.FileName.Match(entry.File) is not { Success: true } match ||
+                entry.Value.Length > LocalChatPreferenceStore.MaxFileBytes || !IsPreference(entry.Value) || Place(match.Groups[1].Value, entry.ChatId) is not { } digest)
             { refused++; continue; }
             var file = digest + "." + match.Groups[2].Value + ".json";
             Count(await AddFileAsync(stores.ChatPreferences, file, entry.Value, token), file != entry.File);
@@ -167,7 +164,7 @@ internal static class LocalStateBackup
         foreach (var entry in backup.ContactNames ?? [])
         {
             token.ThrowIfCancellationRequested();
-            if (entry.File is null || !IsName(entry.Name) || NameFile.Match(entry.File) is not { Success: true } match) { refused++; continue; }
+            if (entry.File is null || !IsName(entry.Name) || LocalContactNameStore.FileName.Match(entry.File) is not { Success: true } match) { refused++; continue; }
             if (namesHere) { held++; continue; }
             if (Place(match.Groups[1].Value, entry.Identity) is not { } digest) { refused++; continue; }
             var file = digest + ".name";

@@ -22,6 +22,10 @@ public sealed class LocalChatPreferenceStore : ILocalChatPreferences
     // A permanent setting's file stays exactly {"Version":1,"Value":true}.
     public static readonly JsonSerializerOptions Writing = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
     public static readonly IReadOnlyList<ChatSetting> Local = [ChatSetting.Pinned, ChatSetting.Muted, ChatSetting.MarkedUnread, ChatSetting.Archived];
+    // A file of this folder by its name: the digest and the setting. Public, with MaxFileBytes, for whatever reads the
+    // files whole: a backup, the server placing one, and a client moving them into its rows (PreferenceFiles).
+    public static readonly System.Text.RegularExpressions.Regex FileName = new(@"^([0-9A-F]{64})\.(Pinned|Muted|MarkedUnread|Archived)\.json$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    public const int MaxFileBytes = 1024;
     public async Task<LocalChatPreferences> GetAsync(string profile, string chatId, CancellationToken cancellationToken = default)
     {
         var pinned = await ReadAsync(PathFor(profile, chatId, ChatSetting.Pinned), cancellationToken);

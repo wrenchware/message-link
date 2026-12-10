@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
+using MessageLink.App.Services;
 using MessageLink.App.Services.Backup;
 using MessageLink.App.Services.Messenger;
 using MessageLink.Core.Services;
@@ -215,10 +216,10 @@ internal static class PendingImports
             foreach (var (key, value) in state.Rows)
                 if (SharedCategories.Match(key, profile) is { HostOwned: false } && IsJson(value)) rows.Add((key, value));
             foreach (var file in Files(stores.ChatPreferences))
-                if (LocalStateBackup.PreferenceFile.Match(Path.GetFileName(file)) is { Success: true } match)
+                if (LocalChatPreferenceStore.FileName.Match(Path.GetFileName(file)) is { Success: true } match)
                     rows.Add((SharedCategories.ChatPreference.Prefix + match.Groups[1].Value + "." + match.Groups[2].Value, await File.ReadAllBytesAsync(file, cancellationToken).ConfigureAwait(false)));
             foreach (var file in Files(stores.ContactNames))
-                if (LocalStateBackup.NameFile.Match(Path.GetFileName(file)) is { Success: true } match)
+                if (LocalContactNameStore.FileName.Match(Path.GetFileName(file)) is { Success: true } match)
                     rows.Add((SharedCategories.ContactName.Prefix + match.Groups[1].Value,
                         SharedRows.Names.Encode(Encoding.UTF8.GetString(await protector.UnprotectAsync(await File.ReadAllBytesAsync(file, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false)))));
             return (rows, placed.Refused);

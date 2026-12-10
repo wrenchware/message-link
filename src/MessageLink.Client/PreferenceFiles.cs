@@ -3,7 +3,6 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using MessageLink.App.Services;
-using MessageLink.App.Services.Backup;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
 using MessageLink.Protocol;
@@ -24,8 +23,8 @@ internal sealed record PreferenceFolders(string Preferences, string Names);
 /// <para>Each file becomes the row its digest already names (<see cref="SharedCategories.ChatPreferenceKey"/>,
 /// <see cref="SharedCategories.ContactName"/>), holding what the replica's stores read: a preference's own JSON, and a
 /// name as a JSON string. An archive whose file has no moment of its own takes the file's time, which is what the file
-/// showed, since a row has no time to fall back on. The files are the ones a backup names
-/// (<see cref="LocalStateBackup.PreferenceFile"/>, <see cref="LocalStateBackup.NameFile"/>).</para>
+/// showed, since a row has no time to fall back on. The files are named as their stores name them
+/// (<see cref="LocalChatPreferenceStore.FileName"/>, <see cref="LocalContactNameStore.FileName"/>).</para>
 /// <para>Only a replica that drew from the files carries them (<paramref name="carry"/>): one whose server, as last
 /// heard, kept none of the preference rows (below protocol 3, or never heard), or one whose move is still under way
 /// (<see cref="ReplicatedStateStore.FilesOwedAsync"/>). One that drew from the rows never showed the files, so they are
@@ -42,8 +41,8 @@ internal static class PreferenceFiles
         CancellationToken cancellationToken)
     {
         if (!Directory.Exists(folders.Preferences) && !Directory.Exists(folders.Names)) return;
-        var preferenceFiles = Files(folders.Preferences, LocalStateBackup.PreferenceFile);
-        var nameFiles = Files(folders.Names, LocalStateBackup.NameFile);
+        var preferenceFiles = Files(folders.Preferences, LocalChatPreferenceStore.FileName);
+        var nameFiles = Files(folders.Names, LocalContactNameStore.FileName);
         int carried = 0, unreadable = 0;
         var gone = new List<string>();
         if (carry)
@@ -52,7 +51,7 @@ internal static class PreferenceFiles
             await replica.FilesOwedAsync(true, cancellationToken).ConfigureAwait(false);
             foreach (var path in preferenceFiles)
             {
-                var match = LocalStateBackup.PreferenceFile.Match(Path.GetFileName(path));
+                var match = LocalChatPreferenceStore.FileName.Match(Path.GetFileName(path));
                 switch (await PreferenceAsync(path, cancellationToken).ConfigureAwait(false))
                 {
                     case Read.Open: continue;
@@ -70,7 +69,7 @@ internal static class PreferenceFiles
                 {
                     case Read.Open: continue;
                     case Read.Parsed { Value: var value }:
-                        if (await CarryAsync(replica, SharedCategories.ContactName.Prefix + LocalStateBackup.NameFile.Match(Path.GetFileName(path)).Groups[1].Value, value,
+                        if (await CarryAsync(replica, SharedCategories.ContactName.Prefix + LocalContactNameStore.FileName.Match(Path.GetFileName(path)).Groups[1].Value, value,
                             cancellationToken).ConfigureAwait(false)) carried++;
                         break;
                     default: unreadable++; break;
@@ -119,7 +118,7 @@ internal static class PreferenceFiles
         try
         {
             info = new FileInfo(path);
-            if (info.Length > LocalStateBackup.MaxPreferenceFile) return Read.Off;
+            if (info.Length > LocalChatPreferenceStore.MaxFileBytes) return Read.Off;
             bytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return Read.Later; }

@@ -21,6 +21,9 @@ public sealed class LocalContactNameStore(string directory, IStateProtector prot
     // Long enough for any name a person would type, short enough that the file cannot become a store of something else.
     public const int MaxNameLength = 128;
 
+    // A file of this folder by its name, the digest; public for the same readers as LocalChatPreferenceStore.FileName.
+    public static readonly System.Text.RegularExpressions.Regex FileName = new(@"^([0-9A-F]{64})\.name$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
     private string PathFor(string profile, string identity) =>
         Path.Combine(directory, NotificationIdentity.Hash(profile + "\n" + identity) + ".name");
 

@@ -223,8 +223,8 @@ internal static partial class HermesReportChecks
         await using var idle = new TestKit.IdleBackends();
         var media = new MessageLink.App.Services.Messenger.MediaRouter(idle.Owners(rig.Backend), null!, null!);
         var host = new ProtocolStateChecks.StateHost();
-        var state = new MessageLink.Protocol.ServerStateBuilder(new(host, host, host, media, host, host, host, host, new ProtocolStateChecks.MessengerFake(),
-            new ProtocolStateChecks.InstagramFake(), new ProtocolStateChecks.GoogleFake(), new ProtocolStateChecks.VoiceFake(), host, Hermes: rig.Backend), 10).Build();
+        var state = new MessageLink.Protocol.ServerStateBuilder(new(host, host, host, media, host, host, host, host, new(),
+            host, Hermes: rig.Backend), 10).Build();
         var cache = new MessageLink.Protocol.ServerStateCache();
         cache.Apply(state);
         Check(state.Scopes.Single(s => s.Scope == MessageLink.Protocol.ProviderScopes.Hermes).CanSave, "the server's state says Hermes's scope saves");

@@ -268,14 +268,12 @@ internal static class ServerCompositionChecks
                     // would be kept in the harness's own data root, which every composed server reads.
                     var key = Guid.NewGuid().ToString("N");
                     var slot = new ProviderAccountSlot(key, Path.Combine(composed.Layout.Root, "ProviderAccounts", key));
-                    var account = service == RemoteSignInServices.Messenger
-                        ? new ProviderAccounts.Account(new(key, service, Pending: true), slot, Messenger: new MessengerBackend(protector, slot))
-                        : new ProviderAccounts.Account(new(key, service, Pending: true), slot, Instagram: new InstagramBackend(protector, composed.Services.GetRequiredService<IAppPresence>(), accountSlot: slot));
+                    var account = composed.Services.GetRequiredService<ProviderAccounts>().SlotKinds.Single(kind => kind.Service == service).Make(new(key, service, Pending: true), slot);
                     try
                     {
                         var ports = composed.SignInPorts(account);
                         Check(ReferenceEquals(ports.SignInLock, account.Lifecycle) && (service == RemoteSignInServices.Messenger
-                            ? ReferenceEquals(Typed<MessengerBackend>(ports.MessengerAccount!), account.Messenger) : ReferenceEquals(Typed<InstagramBackend>(ports.InstagramAccount!), account.Instagram)),
+                            ? ReferenceEquals(Typed<MessengerBackend>(ports.MessengerAccount!), account.MessengerOf()) : ReferenceEquals(Typed<InstagramBackend>(ports.InstagramAccount!), account.InstagramOf())),
                             name + ": " + service + "'s sign-in is not on the account's own port and lock");
                         await account.Lifecycle.WaitAsync();
                         try
@@ -296,8 +294,8 @@ internal static class ServerCompositionChecks
                     }
                     finally
                     {
-                        if (account.Messenger is IAsyncDisposable messenger) await messenger.DisposeAsync();
-                        if (account.Instagram is IAsyncDisposable instagram) await instagram.DisposeAsync();
+                        if (account.MessengerOf() is IAsyncDisposable messenger) await messenger.DisposeAsync();
+                        if (account.InstagramOf() is IAsyncDisposable instagram) await instagram.DisposeAsync();
                     }
                 }
             }
@@ -324,7 +322,7 @@ internal static class ServerCompositionChecks
                 try
                 {
                     using var stop = new CancellationTokenSource();
-                    var restoring = composed.RestoreAsync(stop.Token, null, voice: false);
+                    var restoring = composed.RestoreAsync(stop.Token, null);
                     // Fixed: nothing signals that the restore has begun waiting on the lock.
                     await Task.Delay(30);
                     stop.Cancel();
@@ -362,7 +360,7 @@ internal static class ServerCompositionChecks
                     await (Task)save.Invoke(messenger, [session.RootElement.Clone()])!;
                 Check(composed.Services.GetRequiredService<IMessengerAccount>().State.Saved, name + ": the synthetic session was not saved");
                 lock (lines) lines.Clear();
-                await Within(composed.RestoreAsync(CancellationToken.None, null, voice: false));
+                await Within(composed.RestoreAsync(CancellationToken.None, null));
                 lock (lines) Check(lines.Any(line => line.StartsWith("server restore provider=messenger outcome=", StringComparison.Ordinal))
                     && !lines.Contains("server restore provider=messenger outcome=not_saved") && !lines.Contains("server restore provider=messenger outcome=stopped"),
                     name + ": a saved account was not restored: " + string.Join("|", lines));
@@ -457,7 +455,7 @@ internal static class ServerCompositionChecks
                 // pairing each time it would run (FirstRunChecks, ServerLimitsChecks).
                 var google = Typed<GatedRealtimeFeed>(Typed<IRealtimeFeed>(core.ProviderFeed)!);
                 var firstGoogle = services.GetRequiredService<ProviderAccounts>().Of(ConnectionScope.Parse(ProviderScopes.Google)!)!;
-                var firstGoogleFeed = Typed<Func<ProviderAccounts.Account, IRealtimeFeed, IRealtimeFeed?>>(core.ProviderFeed)!(firstGoogle, firstGoogle.Google!);
+                var firstGoogleFeed = Typed<Func<ProviderAccounts.Account, IRealtimeFeed, IRealtimeFeed?>>(core.ProviderFeed)!(firstGoogle, firstGoogle.GoogleOf()!);
                 Check(composed.FeedScopes.Contains(ProviderScopes.Google) == google is not null
                     && (google is null ? firstGoogleFeed is null : firstGoogleFeed is GatedRealtimeFeed gated && SameGate(gated, google)
                         && Typed<IRealtimeFeed>(gated) == (object)composed.Services.GetRequiredService<GoogleMessagesBackend>()
@@ -626,7 +624,7 @@ internal static class ServerCompositionChecks
                 {
                     stopped.Cancel();
                     var ended = false;
-                    try { await Within(composed.RestoreAsync(stopped.Token, null, voice: true)); }
+                    try { await Within(composed.RestoreAsync(stopped.Token, null)); }
                     catch (OperationCanceledException) { ended = true; }
                     Check(ended, name + ": a stopped restore did not end at the added accounts");
                 }
@@ -637,9 +635,10 @@ internal static class ServerCompositionChecks
                 lock (lines) lines.Clear();
                 using var stopping = new CancellationTokenSource();
                 var keeper = new Keeper(Note(lines), () => Opened(composed), stopping.Cancel);
-                await Within(composed.RestoreAsync(stopping.Token, keeper.Start, voice: true));
+                await Within(composed.RestoreAsync(stopping.Token, keeper.Start));
                 lock (lines)
-                    foreach (var provider in new[] { RestoreOnce.Messenger, RestoreOnce.Instagram, RestoreOnce.Google, ComposedServer.VoiceProvider })
+                    // Each kind that runs on this server: Google Voice only where it does.
+                    foreach (var provider in composed.Restoring)
                         // Without the check, a provider with nothing saved would have said not_saved: the step ran.
                         Check(lines.Count(line => line == $"server restore provider={provider} outcome=stopped") == 1 && !lines.Any(line => line.Contains("not_saved", StringComparison.Ordinal)),
                             name + ": " + provider + " began after the stop: " + string.Join("|", lines));
@@ -679,7 +678,7 @@ internal static class ServerCompositionChecks
                         Directory.CreateDirectory(Path.GetDirectoryName(pairing)!);
                         File.WriteAllBytes(pairing, [0]);
                     }
-                    restoring = composed.RestoreAsync(CancellationToken.None, google ? keeper.Start : null, voice: false);
+                    restoring = composed.RestoreAsync(CancellationToken.None, google ? keeper.Start : null);
                     await Until(() => Opened(composed), name + "'s feed being let go while Messenger's step waits");
                     Check(!restoring.IsCompleted, name + ": the restore ended while Messenger's step waited");
                 }
@@ -772,7 +771,7 @@ internal static class ServerCompositionChecks
                 // Nothing saved: Google is not connected, and Google and Voice run where the platform restores them (the
                 // Linux image without Google has no slot for either).
                 var google = composed.Restores.Owns(RestoreOnce.Google);
-                await Within(composed.RestoreAsync(CancellationToken.None, google ? new Keeper(_ => { }, () => false).Start : null, voice: composed.Restores.Owns(RestoreOnce.Voice)));
+                await Within(composed.RestoreAsync(CancellationToken.None, google ? new Keeper(_ => { }, () => false).Start : null));
                 lock (lines)
                     Check(lines.Contains("server restore provider=messenger outcome=not_saved") && lines.Contains("server restore provider=instagram outcome=not_saved")
                         && lines.Contains("server restore provider=google outcome=not_saved") == google, name + ": " + string.Join("|", lines));
@@ -808,7 +807,7 @@ internal static class ServerCompositionChecks
                     var gate = composed.LoginGate(provider);
                     // A removal holds the lock: the restore waits for it.
                     await gate.WaitAsync();
-                    var restoring = composed.RestoreAsync(CancellationToken.None, null, voice: false);
+                    var restoring = composed.RestoreAsync(CancellationToken.None, null);
                     // Fixed: a restore blocked on the lock gives no signal; it only logs nothing.
                     await Task.Delay(50);
                     lock (lines) Check(!lines.Any(line => line.StartsWith($"server restore provider={provider} ", StringComparison.Ordinal)), name + ": the restore of " + provider + " went past a removal");
@@ -956,7 +955,7 @@ internal static class ServerCompositionChecks
         bool Fed(string scope)
         {
             var account = services.GetRequiredService<ProviderAccounts>().Of(ConnectionScope.Parse(scope)!)!;
-            IRealtimeFeed own = (IRealtimeFeed?)account.Google ?? (IRealtimeFeed?)account.Messenger ?? account.Instagram!;
+            IRealtimeFeed own = (IRealtimeFeed?)account.GoogleOf() ?? (IRealtimeFeed?)account.MessengerOf() ?? account.InstagramOf()!;
             return hold(account, own) is GatedRealtimeFeed gated && ReferenceEquals(Typed<IRealtimeFeed>(gated), own)
                 && (scope == ProviderScopes.Google ? connecting is not null && SameGate(gated, connecting) : SameGate(gated, held));
         }

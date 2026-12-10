@@ -128,7 +128,9 @@ anything made over it.
 
 One backend per service, behind Core's ports, and the helper transport (`HelperSlot`, `HelperConnection`,
 `HelperRequests`). The helper transport is an API boundary: one JSON line per frame over the helper's inherited
-standard input and output, with no listener, no shell and no secrets in arguments.
+standard input and output, with no listener, no shell and no secrets in arguments. `ProviderAccounts` holds every
+account of each account kind (`AccountKind`, one beside each service's backend), and the server reaches an account's
+restore, sign-in, restart, feed and stop only through its kind.
 
 **Invariant:** Instagram's and Messenger's conversation lists live in a `ChatListHolder`, which alone decides when the
 list saved last time stands in: never once a helper has read one or the account signed out. Enforced by

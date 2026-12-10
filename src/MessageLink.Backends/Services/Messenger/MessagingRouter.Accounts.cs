@@ -10,7 +10,7 @@ internal sealed partial class MessagingRouter
     {
         if (Accounts is null) return await LegacyChatsAsync(olderThan, cancellationToken);
         await Accounts.LoadAsync(cancellationToken);
-        var sources = Accounts.Added.Where(a => a.Google?.Files.SessionSaved == true || a.Messenger?.SessionSaved == true || a.Instagram?.HasSavedSession == true).ToArray();
+        var sources = Accounts.Added.Where(a => a.Kind.SessionSaved(a)).ToArray();
         if (olderThan is null ? sources.Length == 0 : !AccountsChatCursor.IsAccounts(olderThan))
             return await LegacyChatsAsync(olderThan, cancellationToken);
         var previous = olderThan is null ? null : AccountsChatCursor.Decode(olderThan);
@@ -28,8 +28,8 @@ internal sealed partial class MessagingRouter
         {
             var key = account.Registration.Key;
             if (cursors is not null && !cursors.ContainsKey(key)) continue;
-            IChatReader reader = (IChatReader?)account.Google ?? (IChatReader?)account.Messenger ?? account.Instagram!;
-            var prefix = (account.Google is not null ? ServiceTags.GoogleMessages : account.Messenger is not null ? ServiceTags.Messenger : ServiceTags.Instagram).Prefix;
+            var reader = account.Kind.Reader(account);
+            var prefix = account.Service.Prefix;
             tasks.Add(Read(key, (cursor, token) => reader.GetChatsAsync(cursor == "retry:first" ? null : cursor, token), account.Slot.Ids.Qualify(prefix), account.Registration.Service));
         }
         var pages = await Task.WhenAll(tasks);

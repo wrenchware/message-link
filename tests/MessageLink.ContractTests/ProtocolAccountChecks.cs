@@ -388,7 +388,7 @@ internal static class ProtocolAccountChecks
         // The harness's server over the account fakes, with the Fake behind its conversations, contacts and search.
         public Rig()
         {
-            var builder = new ServerStateBuilder(new ServerStatePorts(Host, Host, Host, Host, Host, Host, Host, Host, Messenger, Instagram, Google, Voice, Host), AttachmentBatchRules.ItemLimit);
+            var builder = new ServerStateBuilder(new ServerStatePorts(Host, Host, Host, Host, Host, Host, Host, Host, new(Google, Messenger, Instagram, Voice), Host), AttachmentBatchRules.ItemLimit);
             server = new HarnessServer(new HarnessServerOptions
             {
                 Provider = Misc, Feed = EventSource, State = _ => builder.Build, StateInterval = TimeSpan.FromHours(1), Log = Write,

@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
-using MessageLink.App.Services.GoogleVoice;
 using MessageLink.App.Services.Helpers;
 
 namespace MessageLink.App.Services;
@@ -39,20 +38,8 @@ internal static class BackendShutdown
         var settled = sending == 0 || await HelperConnection.WhenMutationsSettledAsync(budget.Sends);
         AppLog.Write($"shutdown sends before={sending} after={HelperConnection.MutationsInFlight} settled={settled} ms={clock.ElapsedMilliseconds}");
 
-        var voice = provider.GetRequiredService<GoogleVoiceAccounts>();
         var hermes = provider.GetRequiredService<MessageLink.App.Services.Hermes.HermesBackend>();
-        (string Name, Func<Task> Stop)[] stops =
-        [
-            .. AccountStops(provider.GetRequiredService<ProviderAccounts>()),
-            ("hermes", hermes.CloseAsync),
-            // Every account at once: one after another, at up to three seconds each, a few accounts would outrun the
-            // bound by themselves. Each finishes its protected cookie save before its close completes.
-            ("voice", async () =>
-            {
-                await Task.WhenAll(voice.Accounts.Select(account => account.DisposeAsync().AsTask()));
-                await voice.DisposeAsync();
-            }),
-        ];
+        (string Name, Func<Task> Stop)[] stops = [.. Stops(provider.GetRequiredService<ProviderAccounts>()), ("hermes", hermes.CloseAsync)];
         var finished = new HashSet<string>();
         async Task Timed(string name, Func<Task> stop)
         {
@@ -74,18 +61,6 @@ internal static class BackendShutdown
         AppLog.Write($"shutdown helpers closed={ended - endedBefore} killed={killed - killedBefore} providers={closed}/{stops.Length} swept={swept} left={HelperConnection.LiveCount} ms={clock.ElapsedMilliseconds}");
     }
 
-    // Every Google Messages, Messenger and Instagram account, the first and each added one, in the providers' bounded
-    // step. Left to the sweep, an added Instagram account's helper would be gone before ProviderAccounts' disposal asked
-    // it to save the session, and the next run would resume from an older one. A first account is named by its service,
-    // an added one also by its slot key, which is also its folder name.
-    internal static IEnumerable<(string Name, Func<Task> Stop)> AccountStops(ProviderAccounts accounts)
-    {
-        foreach (var account in accounts.Live)
-        {
-            var name = account.Slot.Key is { } key ? $"{account.Registration.Service}:{key}" : account.Registration.Service;
-            if (account.Google is { } google) yield return (name, google.StopAsync);
-            if (account.Messenger is { } messenger) yield return (name, messenger.ShutdownAsync);
-            if (account.Instagram is { } instagram) yield return (name, instagram.CloseAsync);
-        }
-    }
+    // Every account of every kind, the first and each added one, and Google Voice's numbers (AccountKind.Stops).
+    internal static IEnumerable<(string Name, Func<Task> Stop)> Stops(ProviderAccounts accounts) => accounts.Kinds.SelectMany(kind => kind.Stops(accounts));
 }

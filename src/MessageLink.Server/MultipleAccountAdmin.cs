@@ -14,7 +14,7 @@ internal sealed class MultipleAccountAdmin(IServerAdmin original, ProviderAccoun
         foreach (var account in accounts.Added)
         {
             var service = account.Registration.Service;
-            result.Add(ServerAccount.Of(Provider(service), health(account.Scope.ToString()), true, account.Registration.Key, account.Google?.OwnNumber ?? account.Messenger?.OwnName ?? account.Instagram?.AccountName));
+            result.Add(ServerAccount.Of(Provider(service), health(account.Scope.ToString()), true, account.Registration.Key, account.Kind.OwnName(account)));
         }
         return result;
     }

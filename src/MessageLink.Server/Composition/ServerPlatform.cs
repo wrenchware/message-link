@@ -85,6 +85,9 @@ internal sealed record ServerFeeds(bool Google, bool Voice)
 {
     public static ServerFeeds All { get; } = new(true, true);
     public static ServerFeeds MetaOnly { get; } = new(false, false);
+
+    /// <summary>Whether an account kind runs on this server: Messenger and Instagram always.</summary>
+    public bool Runs(AccountKind kind) => kind.Service switch { RestoreOnce.Google => Google, RestoreOnce.Voice => Voice, _ => true };
 }
 
 /// <summary>The server's own browser sign-ins: Google Messages, Google Voice and Messenger or Instagram, all through
@@ -113,7 +116,7 @@ internal sealed class ServerBackends(ServiceProvider services, ServerPlatform pl
     public IGoogleVoiceAccounts VoicePort => voicePort ??= new(Voice);
     /// <summary>Each account's health by its scope, as the server's state says it (MessagingRouter).</summary>
     public Func<string, AccountHealth> Health => scope => services.GetRequiredService<MessagingRouter>().Health(scope);
-    /// <summary>Each provider's first account's lifecycle lock (<see cref="ProviderAccounts.FirstLifecycle"/>).</summary>
+    /// <summary>Each kind's first account's lifecycle lock (<see cref="ProviderAccounts.FirstLifecycle"/>).</summary>
     public Func<string, SemaphoreSlim> LoginGate => Accounts.FirstLifecycle;
     /// <summary>The ports in place of the providers this host does not run, once made; null where it runs them
     /// all.</summary>

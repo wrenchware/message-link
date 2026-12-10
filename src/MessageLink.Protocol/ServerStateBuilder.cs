@@ -6,8 +6,8 @@ namespace MessageLink.Protocol;
 /// <summary>The real ports a host builds its state from. Each is the object the Core interface names; the typing port
 /// may be absent.</summary>
 public sealed record ServerStatePorts(IProviderConnectionState Connections, IMessagePeek Peek, IHistoryWindowReader History, IAttachmentBackend Attachments,
-    IAttachmentBatchBackend Batches, IMessageActions Actions, IFirstMessageStarter FirstMessage, IGroupManagement Groups, IMessengerAccount Messenger,
-    IInstagramAccount Instagram, IGoogleMessagesAccount Google, IGoogleVoiceAccounts Voice, ITypingService? Typing = null, IServerIdentity? Identity = null,
+    IAttachmentBatchBackend Batches, IMessageActions Actions, IFirstMessageStarter FirstMessage, IGroupManagement Groups, AccountPorts Accounts,
+    ITypingService? Typing = null, IServerIdentity? Identity = null,
     bool GoogleAbsent = false, bool VoiceAbsent = false, bool InstagramAbsent = false, bool UnarchivesChats = false, bool FiresScheduled = false,
     Func<bool>? ChromeOutOfDate = null, Func<IReadOnlyList<string>>? AdditionalScopes = null,
     IHermesAccount? Hermes = null, bool Repeats = false);
@@ -26,13 +26,16 @@ public sealed class ServerStateBuilder(ServerStatePorts ports, int batchItemLimi
     {
         // Google, Messenger and Instagram always; one scope per Voice account the server knows (listed or saved), in a
         // fixed order.
-        var keys = ports.Voice.KnownAccountKeys.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        var accounts = ports.Accounts;
+        var keys = (accounts.Voice?.KnownAccountKeys ?? []).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
         var scopes = new List<ScopeState> { Scope(ProviderScopes.Google), Scope(ProviderScopes.Messenger), Scope(ProviderScopes.Instagram) };
         // Hermes's scope only where it runs: a client then knows a hermes: id by its own state, not Google's.
         if (ports.Hermes is not null) scopes.Add(Scope(ProviderScopes.Hermes));
         scopes.AddRange((ports.AdditionalScopes?.Invoke() ?? []).Select(Scope));
         scopes.AddRange(keys.Select(key => Scope(ProviderScopes.Voice(key))));
-        return new ServerState(scopes, ports.Messenger.State, ports.Instagram.State, ports.Google.State, [.. ports.Voice.Accounts], keys,
+        // A kind with no port here reads as never set up.
+        return new ServerState(scopes, accounts.Messenger?.State ?? new(false, false, false, MessengerEncryption.Unknown), accounts.Instagram?.State ?? new(false, false, null, null),
+            accounts.Google?.State ?? new(false, false, false, false, null, null, false), [.. accounts.Voice?.Accounts ?? []], keys,
             new ServerLimits(ports.Actions.HasLocalActionOptions, ports.FirstMessage.MaxFirstMessageLength, ports.Groups.GroupNameMaximum, ports.Groups.AddMaximum, batchItemLimit,
                 ports.GoogleAbsent, ports.VoiceAbsent, ports.InstagramAbsent, ports.UnarchivesChats, ports.FiresScheduled, ports.ChromeOutOfDate?.Invoke() == true, ports.Repeats),
             new TypingState(ports.Typing?.CanReceive ?? false, ports.Typing?.CanSend ?? false), new AccountRevisions(), Identity(), ports.Hermes?.State);

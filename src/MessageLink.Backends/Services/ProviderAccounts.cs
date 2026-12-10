@@ -1,5 +1,6 @@
 using System.Text.Json;
 using MessageLink.App.Services.GoogleMessages;
+using MessageLink.App.Services.GoogleVoice;
 using MessageLink.App.Services.Messenger;
 using MessageLink.App.Services.Instagram;
 using MessageLink.Core.Backend;
@@ -10,46 +11,64 @@ using MessageLink.Storage;
 
 namespace MessageLink.App.Services;
 
-// Every Google Messages, Messenger and Instagram account the server has. The first account of each service is an
-// entry like any other, in the original slot (ProviderAccountSlot.Legacy) at the original paths, and is never saved in
-// the registry: it exists whether or not it has a session. Added slots are never reused, including after removal: a
-// draft, scheduled send or cached conversation naming a removed slot must stay unavailable forever.
+// Every Google Messages, Messenger and Instagram account the server has, each made and run by its kind (AccountKind),
+// and the kinds themselves, Google Voice's among them. The first account of each kind is an entry like any other, in the
+// original slot (ProviderAccountSlot.Legacy) at the original paths, and is never saved in the registry: it exists
+// whether or not it has a session. Added slots are never reused, including after removal: a draft, scheduled send or
+// cached conversation naming a removed slot must stay unavailable forever.
 internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPresence presence, IGoogleBrowser browser,
     IPrivateStateStore privateStore, MediaDiskCache mediaCache, GoogleMessagesBackend google, GoogleMediaBackend googleMedia,
-    GoogleSignInKeeper keeper, MessengerBackend messenger, InstagramBackend instagram, string? dataRoot = null) : IAsyncDisposable, IDisposable
+    GoogleSignInKeeper keeper, MessengerBackend messenger, InstagramBackend instagram, GoogleVoiceAccounts voice, string? dataRoot = null) : IAsyncDisposable, IDisposable
 {
     internal sealed record Registration(string Key, string Service, string? Identity = null, bool Removed = false, bool Pending = false);
-    internal sealed record Account(Registration Registration, ProviderAccountSlot Slot, GoogleMessagesBackend? Google = null,
-        GoogleMediaBackend? GoogleMedia = null, GoogleSignInKeeper? Keeper = null, MessengerBackend? Messenger = null,
-        InstagramBackend? Instagram = null, MessageArchive? Archive = null)
+
+    /// <summary>One account, made by its <see cref="Kind"/>; a removed one keeps only its registration, which fences its
+    /// slot.</summary>
+    internal record Account(Registration Registration, ProviderAccountSlot Slot, SlotAccountKind Kind)
     {
         internal CancellationTokenSource Lifetime { get; } = new();
         /// <summary>The account's lifecycle lock: its restore, sign-in, helper restart and removal wait for one
         /// another, so it is never logged in while it is removed. Not reentrant.</summary>
         internal SemaphoreSlim Lifecycle { get; } = new(1, 1);
-        internal ServiceTag Service => Registration.Service switch
-        { "google" => ServiceTags.GoogleMessages, "messenger" => ServiceTags.Messenger, _ => ServiceTags.Instagram };
+        internal ServiceTag Service => Kind.Tag;
         internal ConnectionScope Scope => new(Service, Slot.Key);
+        /// <summary>What the account's kind made for it (its backend); for its kind's own code.</summary>
+        internal T Own<T>() where T : class => ((Account<T>)this).Backend;
+        /// <summary>Whether its kind made a backend for it: false for a removed account.</summary>
+        internal virtual bool Made => false;
+    }
+
+    /// <summary>A live account and what its kind made for it.</summary>
+    internal sealed record Account<T>(Registration Registration, ProviderAccountSlot Slot, SlotAccountKind Kind, T Backend)
+        : Account(Registration, Slot, Kind) where T : class
+    {
+        internal override bool Made => true;
     }
 
     // The word the server page and the search cursor already name the first account by.
     internal const string FirstKey = "legacy";
-    private readonly Account[] first =
+    private readonly SlotAccountKind[] slotKinds =
     [
-        new(new(FirstKey, "google"), ProviderAccountSlot.Legacy, google, googleMedia, keeper),
-        new(new(FirstKey, "messenger"), ProviderAccountSlot.Legacy, Messenger: messenger),
-        new(new(FirstKey, "instagram"), ProviderAccountSlot.Legacy, Instagram: instagram),
+        new GoogleMessagesKind(protector, browser, privateStore, mediaCache, google, googleMedia, keeper),
+        new MessengerKind(protector, messenger),
+        new InstagramKind(protector, presence, instagram),
     ];
+    private readonly GoogleVoiceKind voiceKind = new(voice);
     private readonly SemaphoreSlim gate = new(1);
     private Account[] accounts = [];
     private bool loaded;
     // When an account joins or leaves the set, or one of them changes what it shows.
     internal event Action? Changed;
+
+    /// <summary>Every account kind, in the order services are shown: Google Messages, Messenger, Instagram, Google
+    /// Voice.</summary>
+    internal IReadOnlyList<AccountKind> Kinds => [.. slotKinds, voiceKind];
+    internal IReadOnlyList<SlotAccountKind> SlotKinds => slotKinds;
     internal bool RequiresAccountProtocol => Volatile.Read(ref accounts).Any(a => !a.Registration.Pending);
     internal IReadOnlyList<Account> Available => Volatile.Read(ref accounts).Where(a => !a.Registration.Removed).ToArray();
     internal IReadOnlyList<Account> Added => Available.Where(a => !a.Registration.Pending).ToArray();
-    /// <summary>Every live account: each service's first, then each added one that finished signing in.</summary>
-    internal IReadOnlyList<Account> Live => [.. first, .. Added];
+    /// <summary>Every live account: each kind's first, then each added one that finished signing in.</summary>
+    internal IReadOnlyList<Account> Live => [.. slotKinds.Select(kind => kind.First), .. Added];
     private string Root => dataRoot ?? AppPaths.DataRoot;
     private string RegistryPath => Path.Combine(Root, "ProviderAccounts", "registry.protected");
 
@@ -66,33 +85,32 @@ internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPr
                 try { rows = JsonSerializer.Deserialize<Registration[]>(plain) ?? throw new InvalidDataException("Invalid account registry."); }
                 finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(plain); }
             }
-            if (rows.Length > 256 || rows.Any(row => !AccountNamespace.ValidKey(row.Key) || !Supported(row.Service) || row.Identity is { } id && (id.Length != 64 || !id.All(char.IsAsciiHexDigitLower))) || rows.Select(r => r.Key).Distinct().Count() != rows.Length)
+            if (rows.Length > 256 || rows.Any(row => !AccountNamespace.ValidKey(row.Key) || KindOf(row.Service) is null || row.Identity is { } id && (id.Length != 64 || !id.All(char.IsAsciiHexDigitLower))) || rows.Select(r => r.Key).Distinct().Count() != rows.Length)
                 throw new InvalidDataException("Invalid account registry.");
             // Recover a saved session even if the process ended before publishing it. An abandoned attempt has never
             // reached a client.
             var recovered = rows.Where(r => !r.Pending || SessionSaved(r)).Select(r => r with { Pending = false }).ToArray();
             accounts = recovered.Select(Make).ToArray();
             if (!rows.SequenceEqual(recovered)) await SaveAsync(accounts, token);
-            google.ValidateAccount = (id, ct) => BindAsync(null, "google", id, ct);
-            messenger.ValidateAccount = (id, ct) => BindAsync(null, "messenger", id, ct);
-            instagram.ValidateAccount = (id, ct) => BindAsync(null, "instagram", id, ct);
+            foreach (var kind in slotKinds) kind.Attach(kind.First, (id, ct) => BindAsync(null, kind.Service, id, ct), null, null);
             loaded = true;
         }
         finally { gate.Release(); }
     }
 
-    private static bool Supported(string service) => service is "google" or "messenger" or "instagram";
+    private SlotAccountKind? KindOf(string service) => slotKinds.FirstOrDefault(kind => kind.Service == service);
+    private SlotAccountKind Kind(string service) => KindOf(service) ?? throw new ArgumentException("Choose an account on the server page.");
     private async Task<Account> SelectForSignInAsync(string service, string? key, CancellationToken token)
     {
-        if (!Supported(service) || string.IsNullOrEmpty(key)) throw new ArgumentException("Choose an account on the server page.");
+        if (KindOf(service) is not { } kind || string.IsNullOrEmpty(key)) throw new ArgumentException("Choose an account on the server page.");
         await LoadAsync(token);
-        if (key == "new" && service == "google" && google.Files.SessionSaved && await google.SavedIdentityAsync() is null)
-            throw new AccountRefusedException(AccountRefusal.GoogleNoIdentity);
-        return key switch { FirstKey => First(service), "new" => await AddAsync(service, token, pending: true), _ => ByKey(key, service) };
+        if (key == "new" && kind.RefusesUntoldFirstAtOpen && kind.SessionSaved(kind.First) && await kind.SavedIdentityAsync(kind.First) is null)
+            throw new AccountRefusedException(kind.UntoldFirst);
+        return key switch { FirstKey => kind.First, "new" => await AddAsync(service, token, pending: true), _ => ByKey(key, service) };
     }
     internal async Task<Account> AddAsync(string service, CancellationToken token = default, bool pending = false)
     {
-        if (!Supported(service)) throw new NotSupportedException();
+        if (KindOf(service) is null) throw new NotSupportedException();
         await LoadAsync(token);
         Account made;
         await gate.WaitAsync(token);
@@ -104,22 +122,13 @@ internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPr
             var next = accounts.Append(made).ToArray();
             await SaveAsync(next, token);
             Volatile.Write(ref accounts, next);
-            }
+        }
         finally { gate.Release(); }
         Changed?.Invoke();
         return made;
     }
 
-    private bool SessionSaved(Registration row)
-    {
-        var root = Path.Combine(Root, "ProviderAccounts", row.Key);
-        return row.Service switch
-        {
-            "google" => File.Exists(Path.Combine(root, "GoogleMessagesSpike", "session.protected")),
-            "messenger" => File.Exists(Path.Combine(root, "Messenger", "session.protected")),
-            _ => InstagramSessionStore.Exists(Path.Combine(root, "Instagram"))
-        };
-    }
+    private bool SessionSaved(Registration row) => Kind(row.Service).SessionSavedAt(Path.Combine(Root, "ProviderAccounts", row.Key));
 
     // End of both successful and cancelled attempts. Binding alone is not a session and must not disconnect older
     // clients.
@@ -149,28 +158,12 @@ internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPr
 
     private Account Make(Registration row)
     {
+        var kind = KindOf(row.Service) ?? throw new InvalidDataException("Unknown account service.");
         var slot = new ProviderAccountSlot(row.Key, Path.Combine(Root, "ProviderAccounts", row.Key));
-        if (row.Removed) return new(row, slot);
-        Account made = row.Service switch
-        {
-            "google" => MakeGoogle(row, slot),
-            "messenger" => new(row, slot, Messenger: new(protector, slot)),
-            "instagram" => new(row, slot, Instagram: new(protector, presence, accountSlot: slot)),
-            _ => throw new InvalidDataException("Unknown account service.")
-        };
-        if (made.Google is { } g) { g.ValidateAccount = (id, ct) => BindAsync(row.Key, row.Service, id, ct); g.Helper.MayStart = () => Available.Any(a => a.Registration.Key == row.Key); }
-        if (made.Messenger is { } m) { m.ValidateAccount = (id, ct) => BindAsync(row.Key, row.Service, id, ct); m.Helper.MayStart = () => Available.Any(a => a.Registration.Key == row.Key); }
-        if (made.Instagram is { } i) { i.ValidateAccount = (id, ct) => BindAsync(row.Key, row.Service, id, ct); i.Helper.MayStart = () => Available.Any(a => a.Registration.Key == row.Key); }
-        if (made.Messenger is { } changedMessenger) changedMessenger.ChatsChanged += (_, _) => NotifyChanged();
-        if (made.Instagram is { } changedInstagram) changedInstagram.ChatsChanged += (_, _) => NotifyChanged();
+        if (row.Removed) return new(row, slot, kind);
+        var made = kind.Make(row, slot);
+        kind.Attach(made, (id, ct) => BindAsync(row.Key, row.Service, id, ct), () => Available.Any(a => a.Registration.Key == row.Key), NotifyChanged);
         return made;
-    }
-    private Account MakeGoogle(Registration row, ProviderAccountSlot slot)
-    {
-        var tokens = new GoogleSessionProfile(protector, slot);
-        var archive = new MessageArchive(slot.PathFor("archive.db"), protector);
-        var backend = new GoogleMessagesBackend(new GoogleArchive(archive), tokens, new PrivateState(privateStore, tokens), protector, slot);
-        return new(row, slot, backend, new GoogleMediaBackend(backend, tokens, mediaCache), new GoogleSignInKeeper(backend, browser, tokens), Archive: archive);
     }
     private async Task SaveAsync(Account[] next, CancellationToken token)
     {
@@ -194,25 +187,24 @@ internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPr
         if (account.Registration.Pending) throw new BackendException(BackendFailure.Unavailable, $"This account has not finished signing in.");
         return account;
     }
-    private Account First(string service) => first.First(a => a.Registration.Service == service);
-    /// <summary>The first Messenger account's lifecycle lock for "messenger", the first Instagram account's for any
-    /// other word (the provider words the server's ports and its page name them by).</summary>
-    internal SemaphoreSlim FirstLifecycle(string provider) => First(provider == "messenger" ? "messenger" : "instagram").Lifecycle;
+    /// <summary>The first account's lifecycle lock for a kind's word (<see cref="AccountKind.Service"/>), which the host's
+    /// own Messenger and Instagram ports take.</summary>
+    internal SemaphoreSlim FirstLifecycle(string service) => Kind(service).First.Lifecycle;
     // The account an id names: its slot key's, refused once removed or while signing in; the first account's for an id
     // with none.
-    private Account For(string service, string id) => AccountNamespace.KeyOf(id) is { } key ? Published(key, service) : First(service);
+    private Account For(string service, string id) => AccountNamespace.KeyOf(id) is { } key ? Published(key, service) : Kind(service).First;
     /// <summary>The account a scope names, a sign-in still open on it included; null for none, or for a removed
     /// one.</summary>
     internal Account? Of(ConnectionScope scope) => scope.Account is null
-        ? first.FirstOrDefault(a => a.Service == scope.Service)
+        ? slotKinds.FirstOrDefault(kind => kind.Tag == scope.Service)?.First
         : Available.FirstOrDefault(a => a.Registration.Key == scope.Account && a.Service == scope.Service);
-    internal GoogleMessagesBackend Google(string id) => For("google", id).Google!;
-    internal GoogleMediaBackend GoogleMedia(string id) => For("google", id).GoogleMedia!;
-    internal MessengerBackend Messenger(string id) => For("messenger", id).Messenger!;
-    internal InstagramBackend Instagram(string id) => For("instagram", id).Instagram!;
-    internal IEnumerable<GoogleMessagesBackend> Googles => Live.Where(a => a.Google is not null).Select(a => a.Google!);
-    internal IEnumerable<MessengerBackend> Messengers => Live.Where(a => a.Messenger is not null).Select(a => a.Messenger!);
-    internal IEnumerable<InstagramBackend> Instagrams => Live.Where(a => a.Instagram is not null).Select(a => a.Instagram!);
+    internal GoogleMessagesBackend Google(string id) => GoogleMessagesKind.Of(For("google", id)).Backend;
+    internal GoogleMediaBackend GoogleMedia(string id) => GoogleMessagesKind.Of(For("google", id)).Media;
+    internal MessengerBackend Messenger(string id) => MessengerKind.Of(For("messenger", id));
+    internal InstagramBackend Instagram(string id) => InstagramKind.Of(For("instagram", id));
+    internal IEnumerable<GoogleMessagesBackend> Googles => Live.OfType<Account<GoogleAccountParts>>().Select(a => a.Backend.Backend);
+    internal IEnumerable<MessengerBackend> Messengers => Live.OfType<Account<MessengerBackend>>().Select(a => a.Backend);
+    internal IEnumerable<InstagramBackend> Instagrams => Live.OfType<Account<InstagramBackend>>().Select(a => a.Backend);
 
     private readonly HashSet<string> authenticating = [];
     private async Task<IDisposable> HoldSignInAsync(Account account, CancellationToken token)
@@ -249,7 +241,7 @@ internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPr
             account = ByKey(key);
             if (authenticating.Contains(key)) throw new BackendException(BackendFailure.Unavailable, $"Close sign-in before removing this account.");
             // Fence routing durably before closing the connection. An in-flight mutation is never resent.
-            var next = accounts.Select(a => a == account ? a with { Registration = a.Registration with { Removed = true }, Google = null, GoogleMedia = null, Keeper = null, Messenger = null, Instagram = null, Archive = null } : a).ToArray();
+            var next = accounts.Select(a => a == account ? new Account(a.Registration with { Removed = true }, a.Slot, a.Kind) : a).ToArray();
             await SaveAsync(next, token);
             Volatile.Write(ref accounts, next);
         }
@@ -257,18 +249,7 @@ internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPr
         // Under its lifecycle lock, as the first account's removal on the server's page: a restore under way ends
         // before the sign-out.
         await account.Lifecycle.WaitAsync(CancellationToken.None);
-        try
-        {
-            if (account.Messenger is { } m) await m.SignOutAsync();
-            if (account.Instagram is { } i) await i.SignOutAsync();
-            // As the first account's removal: the phone is asked to drop the server, and the pairing, its sign-in and
-            // the archive go (GoogleMessagesBackend.RemoveAsync).
-            if (account.Google is { } g)
-                try { await g.RemoveAsync(token); }
-                catch (BackendException) { /* a sign-in was open on it; the slot is fenced, and its session goes below */ }
-            await CloseAsync(account);
-            if (account.Google is { } google && File.Exists(google.Files.SessionFile)) File.Delete(google.Files.SessionFile);
-        }
+        try { await account.Kind.RemoveAsync(account, () => CloseAsync(account), token); }
         finally
         {
             account.Lifecycle.Release();
@@ -278,10 +259,7 @@ internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPr
     private static async Task CloseAsync(Account account)
     {
         await account.Lifetime.CancelAsync();
-        account.Keeper?.Dispose();
-        account.Google?.Dispose();
-        if (account.Messenger is { } messenger) await messenger.DisposeAsync();
-        if (account.Instagram is { } instagram) await instagram.DisposeAsync();
+        if (account.Made) await account.Kind.CloseAsync(account);
     }
     public void Dispose() => DisposeAsync().AsTask().GetAwaiter().GetResult();
     public async ValueTask DisposeAsync()

@@ -13,7 +13,7 @@ internal sealed class ProviderAccountSearch(ProviderAccounts accounts, ISearchBa
         if (request.ChatId is { } other && !other.StartsWith("google-direct:", StringComparison.Ordinal)) return new([], false, null, null);
         if (request.ChatId is { } chat) return await accounts.Google(chat).SearchAsync(request, cursor, cancellationToken);
         var sources = new List<(string Key, ISearchBackend Search)> { ("legacy", legacy) };
-        sources.AddRange(accounts.Added.Where(a => a.Google is not null && a.Google.Files.SessionSaved).Select(a => (a.Registration.Key, (ISearchBackend)a.Google!)));
+        sources.AddRange(accounts.Added.OfType<ProviderAccounts.Account<GoogleMessages.GoogleAccountParts>>().Where(a => a.Backend.Backend.Files.SessionSaved).Select(a => (a.Registration.Key, (ISearchBackend)a.Backend.Backend)));
         var position = new Position("legacy", null);
         if (cursor is not null)
         {
@@ -42,7 +42,7 @@ internal sealed class ProviderAccountKeptHistory(ProviderAccounts accounts, IKep
     {
         lock (readers)
         {
-            var active = accounts.Added.Where(a => a.Messenger is not null).ToArray();
+            var active = accounts.Added.OfType<ProviderAccounts.Account<MessengerBackend>>().ToArray();
             foreach (var key in readers.Keys.Except(active.Select(a => a.Registration.Key)).ToArray()) readers.Remove(key);
             var result = new List<(AccountNamespace, IKeptHistorySearch)>();
             if (legacy is not null) result.Add((new(), legacy));
@@ -52,7 +52,7 @@ internal sealed class ProviderAccountKeptHistory(ProviderAccounts accounts, IKep
                 {
                     reader = new MessengerKeptHistory(() =>
                     {
-                        if (!accounts.Added.Any(a => a.Registration.Key == account.Registration.Key) || account.Messenger!.SelfId is not { } self) return null;
+                        if (!accounts.Added.Any(a => a.Registration.Key == account.Registration.Key) || account.Backend.SelfId is not { } self) return null;
                         var privateRoot = account.Slot.HelperEnvironment.GetValueOrDefault(MessengerKeptAccount.PrivateRootVariable);
                         return privateRoot is not null ? MessengerKeptAccount.In(privateRoot, self) :
                             new(self, account.Slot.PathFor("Messenger", "accounts", MessengerKeptAccount.StoreKey(self), "messages.db"), MessengerKeptAccount.StoreKey(self));

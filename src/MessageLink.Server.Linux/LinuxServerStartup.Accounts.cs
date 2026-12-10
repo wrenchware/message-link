@@ -21,14 +21,12 @@ internal static partial class LinuxServerStartup
             return accounts.OpenSignInAsync(service, key, signIn =>
             {
                 var account = signIn.Account;
-                var selected = server.SignInPorts(account);
-                if (account.Google is { } g)
-                {
-                    var port = new GoogleMessagesAccountPort(g, account.GoogleMedia!);
-                    selected = selected with { GoogleAccount = port, RemoteSignIn = browser.SignIn(port, log, google.Guard, g.Files.BrowserProfile),
-                        GoogleSignedIn = () => { account.Keeper!.SignedIn(); accounts.NotifyChanged(); } };
-                }
-                return selected with { AccountSignInEnded = () => signIn.EndAsync().GetAwaiter().GetResult() };
+                var selected = server.SignInPorts(account) with { AccountSignInEnded = () => signIn.EndAsync().GetAwaiter().GetResult() };
+                // A kind that keeps a browser profile (Google Messages) signs in in the server's own Chrome, on that
+                // profile; Messenger and Instagram on the host's own Meta sign-in.
+                if (account.Kind.ProfileService is null) return selected;
+                return selected with { RemoteSignIn = browser.SignIn(selected.GoogleAccount!, log, google.Guard, GoogleMessagesKind.Of(account).Backend.Files.BrowserProfile),
+                    GoogleSignedIn = () => { account.Kind.SignedIn(account); accounts.NotifyChanged(); } };
             }, ct);
         });
     }

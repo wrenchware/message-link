@@ -1,6 +1,3 @@
-using MessageLink.App.Services.GoogleMessages;
-using MessageLink.App.Services.Instagram;
-using MessageLink.App.Services.Messenger;
 using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services;
@@ -15,16 +12,12 @@ namespace MessageLink.App.Services;
 internal sealed class BackendCaughtUp : ICaughtUpFeed, IDisposable
 {
     private readonly ProviderAccounts accounts;
-    private readonly Action<string, IReadOnlyList<string>> fromInstagram, fromMessenger, fromGoogle;
-    // The live accounts' backends, heard now. A removed account's backend is let go as the set changes.
-    private readonly HashSet<object> heard = new(ReferenceEqualityComparer.Instance);
+    // The live accounts, heard now, each until it leaves the set (AccountKind.HearCaughtUp).
+    private readonly Dictionary<ProviderAccounts.Account, IDisposable> heard = new(ReferenceEqualityComparer.Instance);
 
     public BackendCaughtUp(ProviderAccounts accounts)
     {
         this.accounts = accounts;
-        fromInstagram = (chat, ids) => Raise(chat, ids, announced: false);
-        fromMessenger = (chat, ids) => Raise(chat, ids, announced: true);
-        fromGoogle = (chat, ids) => Raise(chat, ids, announced: false);
         accounts.Changed += Refresh;
         Refresh();
     }
@@ -35,40 +28,32 @@ internal sealed class BackendCaughtUp : ICaughtUpFeed, IDisposable
     {
         lock (heard)
         {
-            var live = accounts.Live;
-            var backends = live.SelectMany(a => new object?[] { a.Google, a.Messenger, a.Instagram }).OfType<object>().ToHashSet(ReferenceEqualityComparer.Instance);
-            foreach (var gone in heard.Where(backend => !backends.Contains(backend)).ToArray()) Leave(gone);
-            foreach (var account in live)
+            var live = accounts.Live.ToHashSet(ReferenceEqualityComparer.Instance);
+            foreach (var gone in heard.Keys.Where(account => !live.Contains(account)).ToArray())
             {
-                if (account.Google is { } g && heard.Add(g)) g.CaughtUp += fromGoogle;
-                if (account.Messenger is { } m && heard.Add(m)) m.CaughtUp += fromMessenger;
-                if (account.Instagram is { } i && heard.Add(i)) i.CaughtUp += fromInstagram;
+                heard[gone].Dispose();
+                heard.Remove(gone);
             }
+            foreach (var account in accounts.Live.Where(account => !heard.ContainsKey(account)))
+                heard.Add(account, account.Kind.HearCaughtUp(account, Raise));
         }
-    }
-
-    private void Leave(object backend)
-    {
-        switch (backend)
-        {
-            case GoogleMessagesBackend g: g.CaughtUp -= fromGoogle; break;
-            case MessengerBackend m: m.CaughtUp -= fromMessenger; break;
-            case InstagramBackend i: i.CaughtUp -= fromInstagram; break;
-        }
-        heard.Remove(backend);
     }
 
     internal int Heard { get { lock (heard) return heard.Count; } }
 
-    private void Raise(string chat, IReadOnlyList<string> ids, bool announced)
+    private void Raise(CaughtUpNotice notice)
     {
-        if (ids.Count == 0) return;
-        CaughtUp?.Invoke(new CaughtUpNotice(chat, ids, announced));
+        if (notice.Ids.Count == 0) return;
+        CaughtUp?.Invoke(notice);
     }
 
     public void Dispose()
     {
         accounts.Changed -= Refresh;
-        lock (heard) foreach (var backend in heard.ToArray()) Leave(backend);
+        lock (heard)
+        {
+            foreach (var hearing in heard.Values) hearing.Dispose();
+            heard.Clear();
+        }
     }
 }

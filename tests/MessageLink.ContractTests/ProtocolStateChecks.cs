@@ -227,7 +227,7 @@ internal static class ProtocolStateChecks
             options = new HarnessServerOptions
             {
                 Feed = Source, Identity = identity, StateInterval = interval ?? TimeSpan.FromHours(1), Log = Write,
-                State = parts => new ServerStateBuilder(new ServerStatePorts(Host, Host, Host, Host, Host, Host, Host, Host, Messenger, Instagram, Google, Voice, Host,
+                State = parts => new ServerStateBuilder(new ServerStatePorts(Host, Host, Host, Host, Host, Host, Host, Host, new(Google, Messenger, Instagram, Voice), Host,
                     identity is null ? null : parts.Identity), AttachmentBatchRules.ItemLimit).Build,
             };
             server = new HarnessServer(options);
@@ -500,7 +500,7 @@ internal static class ProtocolStateChecks
         var media = new MediaRouter(owners, null!, null!);
         host.Connect(VoiceScope, true);
         host.Configure(VoiceScope, true);
-        var ports = new ServerStatePorts(host, messaging, messaging, host, media, host, host, host, new MessengerFake(), new InstagramFake(), new GoogleFake(), new VoiceFake { KnownAccountKeys = [VoiceKey] }, host);
+        var ports = new ServerStatePorts(host, messaging, messaging, host, media, host, host, host, new(Voice: new VoiceFake { KnownAccountKeys = [VoiceKey] }), host);
         var state = new ServerStateBuilder(ports, AttachmentBatchRules.ItemLimit).Build();
         var cache = new ServerStateCache();
         cache.Apply(state);
@@ -541,7 +541,7 @@ internal static class ProtocolStateChecks
         var google = new GoogleFake { State = new(false, true, false, false, "pairing_failed", "Not the default SMS app", true) };
         var instagram = new InstagramFake { State = new(true, true, "acct-1", "A Name") };
         host.Connect(VoiceScope, true);
-        var state = new ServerStateBuilder(new ServerStatePorts(host, host, host, host, host, host, host, host, messenger, instagram, google, voice, host), 10).Build();
+        var state = new ServerStateBuilder(new ServerStatePorts(host, host, host, host, host, host, host, host, new(google, messenger, instagram, voice), host), 10).Build();
 
         Check(state.Scopes.Select(scope => scope.Scope).SequenceEqual([ProviderScopes.Google, ProviderScopes.Messenger, ProviderScopes.Instagram, ProviderScopes.Voice(VoiceKey), ProviderScopes.Voice(OtherVoiceKey)]),
             "scopes: Google, Messenger and Instagram, then one per known Voice account in key order, each once: " + string.Join(",", state.Scopes.Select(scope => scope.Scope)));
@@ -554,13 +554,13 @@ internal static class ProtocolStateChecks
         // And whether its own Chrome is out of date (protocol 14) is asked each time a state is built, not once: the
         // same ports answer differently as the age passes.
         var chromeOld = false;
-        var liveBuilder = new ServerStateBuilder(new ServerStatePorts(host, host, host, host, host, host, host, host, messenger, instagram, google, voice, host, ChromeOutOfDate: () => chromeOld), 10);
+        var liveBuilder = new ServerStateBuilder(new ServerStatePorts(host, host, host, host, host, host, host, host, new(google, messenger, instagram, voice), host, ChromeOutOfDate: () => chromeOld), 10);
         Check(!state.Limits.ChromeOutOfDate && !liveBuilder.Build().Limits.ChromeOutOfDate);
         chromeOld = true;
         Check(liveBuilder.Build().Limits.ChromeOutOfDate, "the Chrome flag was read once");
         host.Connect(ProviderScopes.Messenger, false);
         host.Connect(VoiceScope, false);
-        Check(new ServerStateBuilder(new ServerStatePorts(host, host, host, host, host, host, host, host, messenger, instagram, google, voice, null), 10).Build().Typing == new TypingState(false, false), "no typing port is no typing");
+        Check(new ServerStateBuilder(new ServerStatePorts(host, host, host, host, host, host, host, host, new(google, messenger, instagram, voice), null), 10).Build().Typing == new TypingState(false, false), "no typing port is no typing");
 
         // The JSON of one state, with synthetic values: this is what travels.
         var json = JsonSerializer.Serialize(Sample(messenger: true), ProtocolJson.Options);
@@ -596,7 +596,7 @@ internal static class ProtocolStateChecks
         // either.
         var host = new StateHost();
         var messenger = new MessengerFake();
-        var state = new ServerStateBuilder(new ServerStatePorts(host, host, host, host, host, host, host, host, messenger, new InstagramFake(), new GoogleFake(), new VoiceFake { KnownAccountKeys = [VoiceKey] }, host), 10).Build();
+        var state = new ServerStateBuilder(new ServerStatePorts(host, host, host, host, host, host, host, host, new(Messenger: messenger, Voice: new VoiceFake { KnownAccountKeys = [VoiceKey] }), host), 10).Build();
         var text = JsonSerializer.Serialize(state, ProtocolJson.Options);
         Check(!text.Contains("probe", StringComparison.Ordinal), "the made-up ids the builder probes with are in the state");
         Check(!Regex.IsMatch(text, "google-direct:[^\"]|messenger:[^\"]|instagram:[^\"]"), "a conversation id is in the state");

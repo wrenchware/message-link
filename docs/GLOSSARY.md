@@ -18,6 +18,11 @@ order.
   a session is saved, whether a sign-in is under way, and the refusal code the service gave. The account's health, a
   send's answer, a read's failure and a Restart's refusal all come from it. Google Messages' health is the exception:
   it shows the link to the phone (`GoogleLinks`).
+- **Account kind** (`AccountKind` in Backends) is one kind of helper account: Google Messages, Messenger, Instagram or
+  Google Voice. Each kind owns how its accounts restore at the server's start, sign in, take a helper restart and stop,
+  how their feed is held, whether the restore ledger counts them, and what is different about its first account. The
+  server's composition, its restore and both hosts go through the kinds rather than naming a service. Google Voice has
+  no first account and adds its numbers itself; Hermes is not a helper account and has no kind.
 - **Catch-up** is what happens when the server's copy of a shared row arrives and replaces what this device had. Each
   unconfirmed change is applied again to the server's row. A change that no longer applies is either dropped or kept
   for later, as the row's rules say. Labels and merges drop it and tell the user. Read-here marks keep it. The

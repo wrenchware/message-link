@@ -97,10 +97,14 @@ internal static class ConnectionRowChecks
         var down = AccountHealth.Reconnecting;
         Rows(ConnectionRows.Messenger(AccountHealth.NotSetUp, Named(null), [], Healths()), "No account|Not connected|-|");
         Rows(ConnectionRows.Messenger(AccountHealth.NotSetUp, Named("Sal"), [], Healths()), "No account|Not connected|-|");
-        Rows(ConnectionRows.Messenger(down, Named(null), [], Healths()), "Facebook account|Reconnecting…|!|");
+        Rows(ConnectionRows.Messenger(down, Named(null), [], Healths()), "Messenger account|Reconnecting…|!|");
         Rows(ConnectionRows.Messenger(down, Named("Sal"), [], Healths()), "Sal|Reconnecting…|!|");
         Rows(ConnectionRows.Messenger(AccountHealth.Connected, Named("Sal"), [], Healths()), "Sal|Connected|-|");
-        Rows(ConnectionRows.Messenger(AccountHealth.Connected, Named(null), [], Healths()), "Facebook account|Connected|-|");
+        Rows(ConnectionRows.Messenger(AccountHealth.Connected, Named(null), [], Healths()), "Messenger account|Connected|-|");
+        // The first account's row is an ordinary one: unnamed, it has the fallback name an added one has (the server's
+        // catalog, ProviderAccounts.CatalogAsync).
+        Check(ConnectionRows.Messenger(AccountHealth.Connected, Named(null), [], Healths())[0].Identity == ConnectionRows.FallbackName("Messenger")
+            && ConnectionRows.Instagram(AccountHealth.Connected, new(false, false, null, null), [], Healths())[0].Identity == ConnectionRows.FallbackName("Instagram"));
         // Each reason in its own words.
         Rows(ConnectionRows.Messenger(AccountHealth.GaveUp, Named("Sal"), [], Healths()), "Sal|Not connected|!|");
         Rows(ConnectionRows.Messenger(AccountHealth.WaitsOnSignIn(AccountHealthReasons.SignedOut), Named("Sal"), [], Healths()), "Sal|Signed out|!|");

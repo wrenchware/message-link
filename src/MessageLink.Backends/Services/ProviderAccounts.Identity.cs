@@ -27,21 +27,17 @@ internal sealed partial class ProviderAccounts
             var account = key is null ? null : ByKey(key, service);
             if (account?.Registration.Identity is { } kept && kept != identity)
                 throw new AccountRefusedException(AccountRefusal.SameAccount);
-            var legacy = service switch
-            {
-                "google" => await google.SavedIdentityAsync(),
-                "messenger" => await messenger.SavedIdentityAsync(),
-                _ => await instagram.SavedIdentityAsync()
-            };
-            var legacySaved = service switch { "google" => google.Files.SessionSaved, "messenger" => messenger.SessionSaved, _ => instagram.HasSavedSession };
+            var kind = Kind(service);
+            var legacy = await kind.SavedIdentityAsync(kind.First);
+            var legacySaved = kind.SessionSaved(kind.First);
             // A saved Messenger or Instagram session whose account can't be told, even by its second witness
             // (Messenger's saved list, Instagram's account folder), keeps the original slot for that account: another
             // one signing in would take over its server history and scheduled sends. Removing the account frees the
             // slot. Google's older pairings, which never named an account, still pair again here.
-            if (key is null && service is "messenger" or "instagram" && legacySaved && legacy is null)
+            if (key is null && kind.UntoldFirstKeepsSlot && legacySaved && legacy is null)
                 throw new AccountRefusedException(AccountRefusal.SameAccount);
             if (key is not null && legacySaved && legacy is null)
-                throw new AccountRefusedException(service == "google" ? AccountRefusal.GoogleNoIdentity : AccountRefusal.ReconnectFirst);
+                throw new AccountRefusedException(kind.UntoldFirst);
             if (key is null && legacy is not null && legacy != identity)
                 throw new AccountRefusedException(AccountRefusal.SameAccount);
             if (key is not null && legacy == identity || accounts.Any(a => a.Registration.Service == service && a.Registration.Key != key

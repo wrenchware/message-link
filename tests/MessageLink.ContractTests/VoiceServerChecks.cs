@@ -610,7 +610,7 @@ internal static class VoiceServerChecks
             Check(host.Services.GetService(typeof(IPhotoReencoder)) is SkiaPhotoReencoder);
             Check(services.VoiceAccounts is ServerSignInVoiceAccounts && services.VoiceRemoteSignIn is not null && services.RemoteSignIn is not null && services.Restores is { } owned && owned.Owns(RestoreOnce.Voice) && owned.Owns(RestoreOnce.Google),
                 "the composed host does not run Voice");
-            Check(host.Restoring.SequenceEqual(["messenger", "instagram", "google", ComposedServer.VoiceProvider]), string.Join(",", host.Restoring));
+            Check(host.Restoring.SequenceEqual(["google", "messenger", "instagram", ComposedServer.VoiceProvider]), string.Join(",", host.Restoring));
             // Its feed carries Voice's beside the others (left out, no Voice arrival reaches a client, a push or the
             // whole history), the Meta sign-in is the same window's on the throwaway profiles beside Google's, the
             // Chrome's age is asked each time, and the Google port refuses a client's hand-over.
@@ -652,7 +652,7 @@ internal static class VoiceServerChecks
             Check(ServerCompositionChecks.FeedsAre(plain, ProviderScopes.Google, ProviderScopes.Messenger, ProviderScopes.Instagram, ProviderScopes.Hermes) && plainServices.MetaRemoteSignIn is null
                 && ServerCompositionChecks.Typed<ServerPlatform>(plain)!.BrowserOutOfDate is null, "the QR-only Google host: " + string.Join(",", plain.FeedScopes));
             Check(plainServices.VoiceAccounts is UnavailableVoiceAccounts && plainServices.VoiceRemoteSignIn is null && plainServices.Restores is { } plainOwned && !plainOwned.Owns(RestoreOnce.Voice)
-                && plain.Host.StatePublisher.Latest!.Value.State.Limits is { VoiceAbsent: true } && plain.Restoring.SequenceEqual(["messenger", "instagram", "google"]), "Voice runs without the server's Chrome");
+                && plain.Host.StatePublisher.Latest!.Value.State.Limits is { VoiceAbsent: true } && plain.Restoring.SequenceEqual(["google", "messenger", "instagram"]), "Voice runs without the server's Chrome");
             plain.EndRestores();
         }
         finally

@@ -418,9 +418,11 @@ internal static class ProtocolIncomingChecks
         // The servers serve the preparer and the cards from their own router and requester, and announce catch-ups:
         // asked of the composed servers (ServerCompositionChecks).
         // Messenger announces its messages (their own events follow); the others' are page reads that nothing follows.
-        var caught = Read("src/MessageLink.Backends/Services/BackendCaughtUp.cs");
-        Check(Regex.IsMatch(caught, "fromInstagram = \\(chat, ids\\) => Raise\\(chat, ids, announced: false\\);") && Regex.IsMatch(caught, "fromMessenger = \\(chat, ids\\) => Raise\\(chat, ids, announced: true\\);")
-            && Regex.IsMatch(caught, "fromGoogle = \\(chat, ids\\) => Raise\\(chat, ids, announced: false\\);"), "a provider's catch-up is announced the wrong way");
+        // Each account kind hears its own (AccountKind.HearCaughtUp).
+        bool Announces(string kind, bool announced) =>
+            Read($"src/MessageLink.Backends/Services/{kind}Kind.cs").Contains($"(chat, ids) => heard(new(chat, ids, {(announced ? "true" : "false")}));", StringComparison.Ordinal);
+        Check(Announces("Instagram/Instagram", false) && Announces("Messenger/Messenger", true) && Announces("GoogleMessages/GoogleMessages", false),
+            "a provider's catch-up is announced the wrong way");
 
         // Log lines stay fixed words: the card line is the server's, with its text, and the port code writes no line
         // of its own.

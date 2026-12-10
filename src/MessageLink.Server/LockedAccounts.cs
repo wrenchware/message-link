@@ -48,23 +48,21 @@ internal sealed class LockedInstagramAccount(IInstagramAccount inner, Func<Semap
     public bool AnswersFromMemory(string chatId, string messageId) => inner.AnswersFromMemory(chatId, messageId);
 }
 
-/// <summary>A helper restart reconnects from the saved session, so a Messenger or Instagram account's takes that
-/// account's lifecycle lock too (<paramref name="locks"/> answers null for a scope with none); every other scope is the
-/// inner restarter's own. The first account's waits for its lock. An added account's takes it only if it is free and is
+/// <summary>A helper restart reconnects from the saved session, so an account whose kind names a lock (a Messenger or
+/// Instagram account's lifecycle lock) takes it too (<paramref name="locks"/> answers null for a scope with none); every
+/// other scope is the inner restarter's own. The first account's and an added one's take it only if it is free and are
 /// otherwise answered busy at once, as the helper's own refusal answered it while a restore or sign-in held the helper:
 /// waiting, it would stop the helper that restore just started and sign in again.</summary>
-internal sealed class LockedHelperRestarter(IHelperRestarter inner, Func<string, (SemaphoreSlim Lock, bool Waits)?> locks) : IHelperRestarter
+internal sealed class LockedHelperRestarter(IHelperRestarter inner, Func<string, SemaphoreSlim?> locks) : IHelperRestarter
 {
     public async Task<HelperRestartResult> RestartAsync(string scope, bool signingIn, bool force, string? token = null, bool settle = false)
     {
         if (locks(scope) is not { } held) return await inner.RestartAsync(scope, signingIn, force, token, settle).ConfigureAwait(false);
-        if (held.Waits) await held.Lock.WaitAsync().ConfigureAwait(false);
-        else if (!held.Lock.Wait(0)) return new HelperRestartResult("refused", MessageLink.App.Services.HelperRestarts.Busy, 0);
+        if (!held.Wait(0)) return new HelperRestartResult("refused", MessageLink.App.Services.HelperRestarts.Busy, 0);
         try { return await inner.RestartAsync(scope, signingIn, force, token, settle).ConfigureAwait(false); }
-        finally { held.Lock.Release(); }
+        finally { held.Release(); }
     }
 }
-
 internal static class AccountLock
 {
     public static async Task<T> Under<T>(Func<SemaphoreSlim> lifecycle, Func<Task<T>> call, CancellationToken cancellationToken = default)

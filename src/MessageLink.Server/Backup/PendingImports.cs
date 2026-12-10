@@ -26,7 +26,7 @@ internal interface IServerBackupMessenger
 /// <summary>The server's Messenger backend as <see cref="IServerBackupMessenger"/>.</summary>
 internal sealed class BackendBackupMessenger(MessengerBackend messenger, MessageLink.App.Services.ProviderAccounts? accounts = null) : IServerBackupMessenger
 {
-    public IReadOnlyDictionary<string, IServerBackupMessenger> AdditionalAccounts => accounts?.Added.Where(a => a.Messenger is not null).ToDictionary(a => a.Registration.Key, a => (IServerBackupMessenger)new BackendBackupMessenger(a.Messenger!)) ?? [];
+    public IReadOnlyDictionary<string, IServerBackupMessenger> AdditionalAccounts => accounts?.Added.OfType<MessageLink.App.Services.ProviderAccounts.Account<MessageLink.App.Services.Messenger.MessengerBackend>>().ToDictionary(a => a.Registration.Key, a => (IServerBackupMessenger)new BackendBackupMessenger(a.Backend)) ?? [];
     public bool Saved => messenger.SessionSaved;
     public bool Connected => messenger.IsConnected;
     public string? AccountKey => messenger.HistoryAccountKey;

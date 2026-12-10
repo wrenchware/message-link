@@ -72,7 +72,7 @@ internal static class ServerComposition
         step.Took("backends");
         // Each account's step of the start's restore, and whether it has ended, which an Instagram account's feed waits
         // for.
-        var restores = new AccountRestores(backends.Accounts, platform.Restores, services.GetRequiredService<IChatBackend>, log);
+        var restores = new AccountRestores(backends.Accounts, platform.Restores, services.GetRequiredService<IChatBackend>, log, platform.Feeds.Runs);
         var (gate, feed, scopes) = Feed(platform.Feeds, backends.Accounts, restores, services.GetRequiredService<GoogleVoiceBackend>(), hermes);
         backends.Unavailable = platform.Unavailable?.Invoke(backends);
         var remoteSignIn = platform.RemoteSignIn?.Invoke(backends) ?? new RemoteSignIns(null, null, null);
@@ -118,7 +118,7 @@ internal static class ServerComposition
             InstagramAccount: new LockedInstagramAccount(instagramAccount, () => locks(RestoreOnce.Instagram)),
             GoogleAccount: googleAccount, VoiceAccounts: voiceAccounts, Typing: new PrivateReadingServerTyping(typing), ComposerActivity: typing,
             Diagnostics: services.GetRequiredService<ServerDiagnosticsSource>(),
-            HelperRestarts: LockRestarts(unavailable?.HelperRestarts ?? new ServerHelperRestarter(accounts, voice, log), locks, accounts),
+            HelperRestarts: LockRestarts(unavailable?.HelperRestarts ?? new ServerHelperRestarter(accounts, log), accounts),
             KeptHistory: new ProviderAccountKeptHistory(accounts, kept ?? new MessengerKeptHistory(() => messenger.SelfId is { } self ? MessengerKeptAccount.For(self) : null,
                 messenger.KnownChat, log, platform.HelperCells), platform.HelperCells, log),
             MediaPreparer: media, IncomingCards: incomingCards, ClientState: services.GetRequiredService<ServerClientState>(),
@@ -153,8 +153,8 @@ internal static class ServerComposition
             // media router.
             services.GetRequiredService<SavedPhotos>(),
             hermes,
-            parts => new ServerStateBuilder(new ServerStatePorts(messaging, messaging, messaging, media, media, messaging, directory, directory, messengerAccount,
-                instagramAccount, googleAccount, voiceAccounts, typing, parts.Identity,
+            parts => new ServerStateBuilder(new ServerStatePorts(messaging, messaging, messaging, media, media, messaging, directory, directory,
+                new AccountPorts(googleAccount, messengerAccount, instagramAccount, voiceAccounts), typing, parts.Identity,
                 GoogleAbsent: unavailable?.GoogleAbsent == true, VoiceAbsent: unavailable?.VoiceAbsent == true, InstagramAbsent: unavailable?.Instagram is not null,
                 UnarchivesChats: true, FiresScheduled: true,
                 // Asked each time the state is built, of the Chrome itself, whether or not the sign-in in it is offered.
@@ -191,18 +191,17 @@ internal static class ServerComposition
         // (the whole history's copies).
         admin.Ended = host.Services.AccountEnded;
         var server = new ComposedServer(layout, services, host, gate, scopes, backup, shared, admin, core, platform, restores);
-        // Each added Google Messages account's keeper starts as its account begins: in the start's restore, or as it is
-        // added.
-        backends.Accounts.StartGoogleKeeper = server.StartKeeper;
+        // Each added account's sign-in keeper (Google Messages') starts as its account begins: in the start's restore, or
+        // as it is added.
+        backends.Accounts.StartKeeper = server.StartKeeper;
         step.Took("host");
         return server;
     }
 
-    // The first Messenger and Instagram accounts' restarts wait for their provider's lock; each added one's takes its own
-    // only when it is free (LockedHelperRestarter).
-    internal static IHelperRestarter LockRestarts(IHelperRestarter restarter, Func<string, SemaphoreSlim> locks, ProviderAccounts accounts) =>
-        new LockedHelperRestarter(restarter, scope => scope == ProviderScopes.Messenger ? (locks(RestoreOnce.Messenger), true) : scope == ProviderScopes.Instagram ? (locks(RestoreOnce.Instagram), true)
-            : ConnectionScope.Parse(scope) is { Account: not null } added && accounts.Of(added) is { } account && (account.Messenger ?? (object?)account.Instagram) is not null ? (account.Lifecycle, false) : null);
+    // Each account's restart takes the lock its kind names (a Messenger or Instagram account's lifecycle lock), the first
+    // account's as an added one's, only when it is free (LockedHelperRestarter).
+    internal static IHelperRestarter LockRestarts(IHelperRestarter restarter, ProviderAccounts accounts) =>
+        new LockedHelperRestarter(restarter, scope => ConnectionScope.Parse(scope) is { } parsed && accounts.Of(parsed) is { } account ? account.Kind.Lock(account) : null);
 
     // Every account's feed, the first of each service and each added one (ProviderAccounts.Over), and Hermes' always.
     // Each Google Messages account's, when Google runs here, is held by Google's gate and runs once its own pairing is
@@ -224,19 +223,15 @@ internal static class ServerComposition
     }
 
     /// <summary>
-    /// How the server holds one account's feed (ProviderAccounts.Over), whichever slot it is in: Messenger's by the
-    /// providers' <paramref name="gate"/>; Instagram's by it too, and then until the start's restore has no step left for
-    /// the account (<see cref="AccountRestores.Settled"/>), since its feed starts the inbox poll, which reads Instagram;
-    /// Google Messages' by Google's own gate (<paramref name="connecting"/>, null where Google doesn't run here, and then
-    /// not at all), once the account's own pairing is saved.
+    /// How the server holds one account's feed (ProviderAccounts.Over), whichever slot it is in, as its kind says: by the
+    /// providers' <paramref name="gate"/>, or by Google's own (<paramref name="connecting"/>, null where Google doesn't run
+    /// here, and then not at all); and then until what its kind waits for (<see cref="SlotAccountKind.FeedRuns"/>):
+    /// Instagram's until the start's restore has no step left for the account (<see cref="AccountRestores.Settled"/>),
+    /// Google Messages' until its own pairing is saved.
     /// </summary>
     internal static IRealtimeFeed? Hold(AccountRestores restores, GatedRealtimeFeed gate, GatedRealtimeFeed? connecting, ProviderAccounts.Account account,
-        IRealtimeFeed own) => account switch
-    {
-        { Google: { } google } => connecting?.Holding(own, () => google.Files.SessionSaved),
-        { Instagram: not null } => gate.Holding(own, () => restores.Settled(account)),
-        _ => gate.Holding(own),
-    };
+        IRealtimeFeed own) =>
+        (account.Kind.FeedOnGoogleGate ? connecting : gate)?.Holding(own, account.Kind.FeedRuns(account, () => restores.Settled(account)));
 }
 
 
@@ -277,12 +272,16 @@ internal sealed class ComposedServer(ServerLayout layout, ServiceProvider servic
     /// (<see cref="RemoteSignInFinish"/>), as the start's restore, a helper restart and a removal hold it, so none of
     /// them runs in the middle of the sign-in. Any other account signs in on the host's own ports.
     /// </summary>
-    public ProtocolServices SignInPorts(ProviderAccounts.Account account) => account switch
+    public ProtocolServices SignInPorts(ProviderAccounts.Account account)
     {
-        { Messenger: { } messenger } => host.Services with { MessengerAccount = new MessengerAccount(messenger), SignInLock = account.Lifecycle },
-        { Instagram: { } instagram } => host.Services with { InstagramAccount = new InstagramAccountLifecycle(instagram), SignInLock = account.Lifecycle },
-        _ => host.Services,
-    };
+        var own = account.Kind.SignInPorts(account);
+        var services = host.Services;
+        return services with
+        {
+            GoogleAccount = own.Google ?? services.GoogleAccount, MessengerAccount = own.Messenger ?? services.MessengerAccount,
+            InstagramAccount = own.Instagram ?? services.InstagramAccount, SignInLock = account.Kind.Lock(account) ?? services.SignInLock,
+        };
+    }
 
     /// <summary>
     /// Begins the run beside the doors, once they are open, so a client sees the state change as the restore goes: the
@@ -352,7 +351,7 @@ internal sealed class ComposedServer(ServerLayout layout, ServiceProvider servic
             Pass();
             return;
         }
-        try { await RestoreAsync(stop, platform.Feeds.Google ? () => StartKeeper(stop) : null, platform.Feeds.Voice).ConfigureAwait(false); }
+        try { await RestoreAsync(stop, platform.Feeds.Google ? () => StartKeeper(stop) : null).ConfigureAwait(false); }
         // A stop is not a failed start: logged as the restore's outcome.
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { LogStopped(); }
     }
@@ -371,10 +370,10 @@ internal sealed class ComposedServer(ServerLayout layout, ServiceProvider servic
         foreach (var provider in Restoring) log($"server restore provider={provider} outcome=stopped");
     }
 
-    /// <summary>The providers the start's restore reaches, by the words its log names them with: Messenger and
-    /// Instagram, and Google Messages and Google Voice where they run here.</summary>
+    /// <summary>The account kinds the start's restore reaches, by the words its log names them with: those that run
+    /// here.</summary>
     public IReadOnlyList<string> Restoring =>
-        [RestoreOnce.Messenger, RestoreOnce.Instagram, .. platform.Feeds.Google ? new[] { RestoreOnce.Google } : [], .. platform.Feeds.Voice ? new[] { VoiceProvider } : []];
+        [.. services.GetRequiredService<ProviderAccounts>().Kinds.Where(platform.Feeds.Runs).Select(kind => kind.Logged)];
 
     /// <summary>The server's restore will not run, or has ended: a client waiting on it is answered skipped rather than
     /// left waiting, no account's feed waits on a step of it, and a saved account it would have reconnected says it
@@ -393,28 +392,23 @@ internal sealed class ComposedServer(ServerLayout layout, ServiceProvider servic
     /// counts only those (<see cref="RestoreLedger.StartAsync"/>); a start that restores only Google, or nothing, does
     /// not spend the hour.
     /// </summary>
-    public bool RestoresAccounts => services.GetRequiredService<ProviderAccounts>().Live.Any(a => a.Messenger?.SessionSaved == true || a.Instagram?.HasSavedSession == true);
+    public bool RestoresAccounts => services.GetRequiredService<ProviderAccounts>().Live.Any(a => a.Kind.CountsTowardLedger(a));
 
     /// <summary>
-    /// The start's restore, the same on both servers (<see cref="AccountRestores.RestoreAsync(CancellationToken, Func{IStartupSignIn}?, Func{Task}, Action)"/>):
+    /// The start's restore, the same on both servers (<see cref="AccountRestores.RestoreAsync(CancellationToken, Func{IStartupSignIn}?, Action)"/>):
     /// every account's saved session, added ones first, then Google's sign-in keeper (<paramref name="startKeeper"/>,
-    /// null where Google Messages doesn't run here), then the first accounts with Google Voice's beside them where
-    /// <paramref name="voice"/>, then the feed. Instagram's is its own restore, unchanged: at most three tries, none after
-    /// an answer only the user can change. However it ends, a client waiting on it is answered.
+    /// null where Google Messages doesn't run here), then the first accounts with Google Voice's beside them where it runs
+    /// here, then the feed. Instagram's is its own restore, unchanged: at most three tries, none after an answer only the
+    /// user can change. However it ends, a client waiting on it is answered.
     /// </summary>
-    public async Task RestoreAsync(CancellationToken stop, Func<IStartupSignIn>? startKeeper, bool voice)
+    public async Task RestoreAsync(CancellationToken stop, Func<IStartupSignIn>? startKeeper)
     {
-        try { await accounts.RestoreAsync(stop, startKeeper, voice ? () => RestoreVoiceAsync(stop) : () => Task.CompletedTask, feed.Open).ConfigureAwait(false); }
+        try { await accounts.RestoreAsync(stop, startKeeper, feed.Open).ConfigureAwait(false); }
         finally { EndRestores(); }
     }
 
     /// <summary>The word Google Voice's restore is logged with.</summary>
-    public const string VoiceProvider = "gvoice";
-
-    // Google Voice's saved accounts, each through its own helper, a stale sign-in first renewed from its own browser
-    // profile.
-    private Task RestoreVoiceAsync(CancellationToken stop) =>
-        accounts.StepAsync(VoiceProvider, stop, async () => $"failed={(await platform.Restores.RunAsync(RestoreOnce.Voice, () => services.GetRequiredService<GoogleVoiceAccounts>().RestoreAsync(stop)).ConfigureAwait(false)).Count}");
+    public const string VoiceProvider = GoogleVoiceKind.LogWord;
 
     // Google's sign-in renewal for the first account: the keeper (age timer, early renewal, the checks after two hours,
     // the refusal-driven refresh) with the server as its host. Started once, by the start's restore, so a server that
@@ -446,10 +440,10 @@ internal sealed class ComposedServer(ServerLayout layout, ServiceProvider servic
     internal void StartKeeper(ProviderAccounts.Account account, CancellationToken stop)
     {
         var signIn = new ServerSignInHost(platform.Keepers.PostAdded, services.GetRequiredService<ServerClientState>(),
-            async ct => { await account.Google!.DiscoverAsync(ct); }, stop, log,
+            async ct => { await GoogleMessagesKind.Of(account).Backend.DiscoverAsync(ct); }, stop, log,
             () => host.EventLog.Append(new RealtimeEvent(RealtimeKind.ResyncRequired, Scope: account.Scope.ToString())));
         platform.Keepers.AddedStarting(account, stop);
-        account.Keeper!.Start(signIn);
+        GoogleMessagesKind.Of(account).Keeper.Start(signIn);
         signIn.EndStartupLoad();
     }
 

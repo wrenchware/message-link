@@ -31,7 +31,7 @@ internal static partial class LinuxServerStartup
     // behind a port that refuses the hand-over of cookies from a client.
     private static ServerUnavailablePorts GooglePorts(LinuxGoogle withGoogle, IGoogleMessagesAccount account,
         GoogleVoiceAccounts voice, IGoogleVoiceAccounts voicePort, Action<string> log, ProviderAccounts accounts) =>
-        UnavailableProviders.PortsWithGoogle(new ServerHelperRestarter(accounts, voice, log),
+        UnavailableProviders.PortsWithGoogle(new ServerHelperRestarter(accounts, log),
             new ProfileKeepingGoogleAccount(account, withGoogle.Browser, withGoogle.Guard, refuseHandOver: withGoogle.RefusesHandOver), withGoogle.VoiceRuns ? voicePort : null);
 
     // A sign-in in the server's own browser, only with a headed browser: it pairs through the backend's own account,
@@ -92,8 +92,9 @@ internal static partial class LinuxServerStartup
         public void AddedStarting(ProviderAccounts.Account account, CancellationToken stop)
         {
             if (google?.Chrome is not { } chrome) return;
-            account.Google!.Files.BrowserProfile.BeforeChange = () => chrome.Chrome.StopAsync();
-            _ = Task.Run(() => new ChromeRenewalLoop(chrome.Browser, new BackendRenewalTarget(account.Google), log).RunAsync(stop));
+            var backend = GoogleMessagesKind.Of(account).Backend;
+            backend.Files.BrowserProfile.BeforeChange = () => chrome.Chrome.StopAsync();
+            _ = Task.Run(() => new ChromeRenewalLoop(chrome.Browser, new BackendRenewalTarget(backend), log).RunAsync(stop));
         }
 
         // Stops the reload loop; bounded. Safe when Chrome was never started.

@@ -311,8 +311,8 @@ internal static class ProtocolSpaceKeyChecks
         using var server = new HarnessServer(new HarnessServerOptions
         {
             Identity = live, StateInterval = TimeSpan.FromHours(1),
-            State = parts => new ServerStateBuilder(new ServerStatePorts(host, host, host, host, host, host, host, host, new ProtocolStateChecks.MessengerFake(),
-                new ProtocolStateChecks.InstagramFake(), new ProtocolStateChecks.GoogleFake(), new ProtocolStateChecks.VoiceFake(), host, parts.Identity),
+            State = parts => new ServerStateBuilder(new ServerStatePorts(host, host, host, host, host, host, host, host, new(),
+                host, parts.Identity),
                 AttachmentBatchRules.ItemLimit).Build,
         });
         var space = Path.Combine(server.Folder, "Server", SharedSpace.FileName);

@@ -324,11 +324,11 @@ internal static class RestartCaseChecks
             await using var instagram = new InstagramBackend(protector, new Present(), accountSlot: slot);
             var browser = new VoiceAccountsRig.VoiceBrowser();
             using var keeper = new GoogleSignInKeeper(google, browser, tokens);
-            await using var pool = new ProviderAccounts(protector, new Present(), browser, state, disk, google, new(google, tokens, disk), keeper, messenger, instagram, root);
-            await pool.LoadAsync();
             await using var voice = new GoogleVoiceAccounts(browser, protector);
-            var server = new ServerHelperRestarter(pool, voice, _ => { });
-            var withoutGoogle = new ServerHelperRestarter(pool, voice, _ => { }, firstGoogle: false);
+            await using var pool = new ProviderAccounts(protector, new Present(), browser, state, disk, google, new(google, tokens, disk), keeper, messenger, instagram, voice, root);
+            await pool.LoadAsync();
+            var server = new ServerHelperRestarter(pool, _ => { });
+            var withoutGoogle = new ServerHelperRestarter(pool, _ => { }, firstGoogle: false);
             var voiceScope = GoogleVoiceModels.Qualify(GoogleVoiceAccounts.KeyFor("+15550181"), "");
             // Two Messenger accounts, the first signed in and an added one not: each scope is answered by its own. The first
             // waits on the launch restore this pool never runs, so it is reconnecting by itself.
@@ -381,10 +381,10 @@ internal static class RestartCaseChecks
         await using var messenger = new MessengerBackend(protector, slot);
         await using var instagram = new InstagramBackend(protector, new Present(), accountSlot: slot);
         var browser = new VoiceAccountsRig.VoiceBrowser();
-        await using var pool = new ProviderAccounts(protector, new Present(), browser, state, disk, rig.Google, new(rig.Google, rig.Google.Files, disk), keeper, messenger, instagram, root);
-        await pool.LoadAsync();
         await using var voice = new GoogleVoiceAccounts(browser, protector);
-        var server = new ServerHelperRestarter(pool, voice, _ => { });
+        await using var pool = new ProviderAccounts(protector, new Present(), browser, state, disk, rig.Google, new(rig.Google, rig.Google.Files, disk), keeper, messenger, instagram, voice, root);
+        await pool.LoadAsync();
+        var server = new ServerHelperRestarter(pool, _ => { });
 
         clock.Advance(TimeSpan.FromSeconds(15));
         await Within(refreshing, "the early renewal");

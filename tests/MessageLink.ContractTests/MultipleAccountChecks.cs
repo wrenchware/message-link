@@ -1,3 +1,4 @@
+using MessageLink.App.Services.GoogleVoice;
 using MessageLink.App;
 using System.Text.Json;
 using MessageLink.App.Services;
@@ -29,13 +30,13 @@ internal static class MultipleAccountChecks
         // The first account of each service is an entry like an added one, in the original slot, with no session and
         // nothing saved for it.
         Check(pool.Live.Count == 3 && pool.Live.All(account => account.Slot.Key is null) && pool.Added.Count == 0
-            && ReferenceEquals(pool.Live[0].Google, google) && ReferenceEquals(pool.Live[0].Keeper, keeper)
-            && ReferenceEquals(pool.Live[1].Messenger, messenger) && ReferenceEquals(pool.Live[2].Instagram, instagram)
+            && ReferenceEquals(pool.Live[0].GoogleOf(), google) && ReferenceEquals(pool.Live[0].KeeperOf(), keeper)
+            && ReferenceEquals(pool.Live[1].MessengerOf(), messenger) && ReferenceEquals(pool.Live[2].InstagramOf(), instagram)
             && pool.Live.Select(account => account.Scope.ToString()).SequenceEqual(["google-direct:", "messenger:", "instagram:"])
             && pool.Googles.Single() == google && pool.Messengers.Single() == messenger && pool.Instagrams.Single() == instagram
             && ReferenceEquals(pool.Messenger("messenger:1"), messenger) && ReferenceEquals(pool.Instagram("instagram:1"), instagram)
             && !File.Exists(Path.Combine(root, "ProviderAccounts", "registry.protected")));
-        Check(BackendShutdown.AccountStops(pool).Select(stop => stop.Name).SequenceEqual(["google", "messenger", "instagram"]));
+        Check(BackendShutdown.Stops(pool).Select(stop => stop.Name).SequenceEqual(["google", "messenger", "instagram", "voice"]));
         using var caughtUp = new BackendCaughtUp(pool);
         Check(caughtUp.Heard == 3, "catch-ups are not heard from the first accounts");
         Console.WriteLine("PASS The first account of each service is an entry of the account set, in the original slot, and is never saved");
@@ -52,7 +53,7 @@ internal static class MultipleAccountChecks
             Check(ConnectionScope.Parse(refused) is null, "scope " + refused + " was parsed");
         Check(ConnectionScope.Of($"messenger:account:{keyed}:42") == new ConnectionScope(ServiceTags.Messenger, keyed)
             && ConnectionScope.Of("gvoice:k1:t.1") == new ConnectionScope(ServiceTags.GoogleVoice, "k1") && ConnectionScope.Of("messenger:account:bad:1") is null);
-        Check(pool.Of(ConnectionScope.Parse($"messenger:account:{keyed}:")!) is null && ReferenceEquals(pool.Of(new(ServiceTags.Instagram))!.Instagram, instagram)
+        Check(pool.Of(ConnectionScope.Parse($"messenger:account:{keyed}:")!) is null && ReferenceEquals(pool.Of(new(ServiceTags.Instagram))!.InstagramOf(), instagram)
             && pool.Of(new(ServiceTags.GoogleVoice, "k1")) is null);
         Console.WriteLine("PASS Connection scopes parse to their service and account and print back the same; anything else is refused");
         await UnknownMessengerSlotAsync(root, protector, messenger);
@@ -65,7 +66,7 @@ internal static class MultipleAccountChecks
             var signIn = await pool.OpenSignInAsync(service, "new", opened => opened, default);
             var pending = signIn.Account;
             Check(ReferenceEquals(pool.Of(pending.Scope), pending) && !pool.Live.Contains(pending), "a restart does not find an account still signing in");
-            var guard = pending.Google?.ValidateAccount ?? pending.Messenger?.ValidateAccount ?? pending.Instagram!.ValidateAccount!;
+            var guard = pending.GoogleOf()?.ValidateAccount ?? pending.MessengerOf()?.ValidateAccount ?? pending.InstagramOf()!.ValidateAccount!;
             await guard(ProviderAccounts.Identity(service, "cancelled"), default);
             Check(!pool.RequiresAccountProtocol && pool.Added.Count == 0);
             using (var payload = new MemoryStream())
@@ -96,9 +97,9 @@ internal static class MultipleAccountChecks
             if (service == "google")
             {
                 var quiet = TimeSpan.FromSeconds(15);
-                Check(!google.RecentlyActive(quiet) && !a.Google!.RecentlyActive(quiet) && !b.Google!.RecentlyActive(quiet));
+                Check(!google.RecentlyActive(quiet) && !a.GoogleOf()!.RecentlyActive(quiet) && !b.GoogleOf()!.RecentlyActive(quiet));
                 new TypingRouter(new MessageLink.App.Services.ConversationOwners(google, null!, messenger, idle.Voice, instagram), new ComposerActivity()) { Accounts = pool }.NoteComposerActivity("messenger:synthetic");
-                Check(google.RecentlyActive(quiet) && a.Google!.RecentlyActive(quiet) && b.Google!.RecentlyActive(quiet));
+                Check(google.RecentlyActive(quiet) && a.GoogleOf()!.RecentlyActive(quiet) && b.GoogleOf()!.RecentlyActive(quiet));
             }
             var prefix = service == "google" ? "google-direct:" : service + ":";
             var one = a.Slot.Ids.Qualify(prefix + "same");
@@ -107,7 +108,7 @@ internal static class MultipleAccountChecks
             Check(new AccountNamespace().Qualify(prefix + "same") == prefix + "same");
             await Refused(() => Task.FromResult(a.Slot.Ids.Native(two)));
             await Refused(() => Task.FromResult(new AccountNamespace().Native(one)));
-            Func<string?, CancellationToken, Task> Guard(ProviderAccounts.Account account) => account.Google?.ValidateAccount ?? account.Messenger?.ValidateAccount ?? account.Instagram!.ValidateAccount!;
+            Func<string?, CancellationToken, Task> Guard(ProviderAccounts.Account account) => account.GoogleOf()?.ValidateAccount ?? account.MessengerOf()?.ValidateAccount ?? account.InstagramOf()!.ValidateAccount!;
             var identity = ProviderAccounts.Identity(service, "101");
             await Guard(a)(identity, default);
             await Guard(a)(identity, default);
@@ -117,15 +118,15 @@ internal static class MultipleAccountChecks
             await Guard(b)(ProviderAccounts.Identity(service, "202"), default);
             await Refused(() => pool.OpenSignInAsync<object>(service, b.Registration.Key, _ => throw new BackendException(BackendFailure.Unavailable, $"synthetic factory refusal"), default));
             await SignedInAsync(pool, service, b.Registration.Key);
-            if (service == "google") Check(ReferenceEquals(pool.Google(one), a.Google));
-            if (service == "messenger") Check(ReferenceEquals(pool.Messenger(two), b.Messenger));
+            if (service == "google") Check(ReferenceEquals(pool.Google(one), a.GoogleOf()));
+            if (service == "messenger") Check(ReferenceEquals(pool.Messenger(two), b.MessengerOf()));
             if (service == "instagram")
             {
-                Check(ReferenceEquals(pool.Instagram(two), b.Instagram));
+                Check(ReferenceEquals(pool.Instagram(two), b.InstagramOf()));
                 await ReadKeptByAccountAsync(pool, google, messenger, idle.Voice, instagram, b);
             }
             // A restart finds the account its scope names, the first included, a sign-in still open on it too.
-            Check(pool.Of(b.Scope)?.Registration.Key == b.Registration.Key && ReferenceEquals(pool.Of(b.Scope)!.Messenger ?? (object?)pool.Of(b.Scope)!.Instagram ?? pool.Of(b.Scope)!.Google, b.Messenger ?? (object?)b.Instagram ?? b.Google) && ReferenceEquals(pool.Of(ConnectionScope.Parse(prefix)!), pool.Live.First(account => account.Registration.Service == service))
+            Check(pool.Of(b.Scope)?.Registration.Key == b.Registration.Key && ReferenceEquals(pool.Of(b.Scope)!.MessengerOf() ?? (object?)pool.Of(b.Scope)!.InstagramOf() ?? pool.Of(b.Scope)!.GoogleOf(), b.MessengerOf() ?? (object?)b.InstagramOf() ?? b.GoogleOf()) && ReferenceEquals(pool.Of(ConnectionScope.Parse(prefix)!), pool.Live.First(account => account.Registration.Service == service))
                 && pool.Live.Count(account => account.Registration.Service == service) == 1 + pool.Added.Count(account => account.Registration.Service == service));
             var open = await pool.OpenSignInAsync(service, a.Registration.Key, opened => opened, default);
             await Refused(() => pool.RemoveAsync(a.Registration.Key));
@@ -155,8 +156,8 @@ internal static class MultipleAccountChecks
         // and under the account's own scope (which gate holds each is asked of the composed servers in
         // ServerCompositionChecks). Here Messenger's go and Instagram's and Google's stay held: nothing runs that would
         // poll or connect.
-        var heardAccount = pool.Added.First(account => account.Messenger is not null);
-        var instagramAccount = pool.Added.First(account => account.Instagram is not null);
+        var heardAccount = pool.Added.First(account => account.MessengerOf() is not null);
+        var instagramAccount = pool.Added.First(account => account.InstagramOf() is not null);
         var heard = new System.Collections.Concurrent.ConcurrentQueue<RealtimeEvent>();
         var shut = new GatedRealtimeFeed(new IdleFeed());
         var going = new GatedRealtimeFeed(new IdleFeed());
@@ -165,16 +166,16 @@ internal static class MultipleAccountChecks
         IRealtimeFeed? Hold(ProviderAccounts.Account account, IRealtimeFeed own)
         {
             asked.Add(account.Scope.ToString());
-            return account.Messenger is not null ? going.Holding(own) : shut.Holding(own);
+            return account.MessengerOf() is not null ? going.Holding(own) : shut.Holding(own);
         }
         using (var feedStop = new CancellationTokenSource())
         {
             var running = pool.Over(new IdleFeed(), Hold, TimeSpan.FromMilliseconds(50)).RunAsync((change, _) => { heard.Enqueue(change); return Task.CompletedTask; }, feedStop.Token);
             try
             {
-                heardAccount.Messenger!.Announce(new(RealtimeKind.ChatChanged, "messenger:synthetic"));
+                heardAccount.MessengerOf()!.Announce(new(RealtimeKind.ChatChanged, "messenger:synthetic"));
                 messenger.Announce(new(RealtimeKind.ChatChanged, "messenger:first-synthetic"));
-                instagramAccount.Instagram!.Announce(new(RealtimeKind.ChatChanged, "instagram:synthetic"));
+                instagramAccount.InstagramOf()!.Announce(new(RealtimeKind.ChatChanged, "instagram:synthetic"));
                 await Until(() => heard.Any(change => change.ChatId == "messenger:synthetic" && change.Scope == heardAccount.Scope.ToString())
                     && heard.Any(change => change.ChatId == "messenger:first-synthetic" && change.Scope == "messenger:"),
                     "a Messenger account's event, the first's or an added one's, being heard under its scope");
@@ -192,7 +193,7 @@ internal static class MultipleAccountChecks
         }
         Console.WriteLine("PASS Every live account's feed, the first and each added one, runs once under its own scope as the server's gates hold it");
         // An added account's feed that fails is said under its own scope and run again, as the first account's is.
-        var failing = pool.Added.First(account => account.Messenger is not null);
+        var failing = pool.Added.First(account => account.MessengerOf() is not null);
         var failingScope = failing.Scope.ToString();
         var told = new System.Collections.Concurrent.ConcurrentQueue<RealtimeEvent>();
         var thrown = 0;
@@ -205,8 +206,8 @@ internal static class MultipleAccountChecks
         using (var feedStop = new CancellationTokenSource())
         {
             var running = pool.Over(new IdleFeed(), Hold, TimeSpan.FromMilliseconds(50)).RunAsync(Receive, feedStop.Token);
-            failing.Messenger!.Announce(new(RealtimeKind.ChatChanged, "messenger:fails"));
-            failing.Messenger!.Announce(new(RealtimeKind.ChatChanged, "messenger:after"));
+            failing.MessengerOf()!.Announce(new(RealtimeKind.ChatChanged, "messenger:fails"));
+            failing.MessengerOf()!.Announce(new(RealtimeKind.ChatChanged, "messenger:after"));
             try
             {
                 await Until(() => told.Any(change => change.Kind == RealtimeKind.Disconnected && change.Scope == failingScope)
@@ -231,7 +232,7 @@ internal static class MultipleAccountChecks
             MessageLink.Protocol.RestoreOnce.Google]), NoConnect, restoreLog.Enqueue);
         // A start whose restore is held or skipped: no step of it runs before the feeds are let go.
         var held = new AccountRestores(pool, new MessageLink.Protocol.RestoreOnce([MessageLink.Protocol.RestoreOnce.Instagram]), NoConnect, _ => { });
-        var firstInstagram = pool.Live.Single(account => account.Slot.Key is null && account.Instagram is not null);
+        var firstInstagram = pool.Live.Single(account => account.Slot.Key is null && account.InstagramOf() is not null);
         var instagramRan = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var firstInstagramRan = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var heldInstagramRan = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -300,7 +301,7 @@ internal static class MultipleAccountChecks
         await File.WriteAllBytesAsync(instagramPointer, [1, 2, 3]);
         try
         {
-            Check(instagramAccount.Instagram!.HasSavedSession && !InstagramBackend.AnySavedSession, "the fixture's saved session is not the added slot's alone");
+            Check(instagramAccount.InstagramOf()!.HasSavedSession && !InstagramBackend.AnySavedSession, "the fixture's saved session is not the added slot's alone");
             var ownSlot = new AccountRestores(pool, new MessageLink.Protocol.RestoreOnce([MessageLink.Protocol.RestoreOnce.Instagram]), NoConnect, restoreLog.Enqueue);
             restoreLog.Clear();
             await Within(ownSlot.RestoreAsync(instagramAccount, CancellationToken.None));
@@ -309,12 +310,12 @@ internal static class MultipleAccountChecks
         }
         finally { File.Delete(instagramPointer); }
         // The first account the same way: from its own slot's saved session, by the same step.
-        var firstPointer = firstInstagram.Instagram!.Slot.PathFor("Instagram", "active.protected");
+        var firstPointer = firstInstagram.InstagramOf()!.Slot.PathFor("Instagram", "active.protected");
         Directory.CreateDirectory(Path.GetDirectoryName(firstPointer)!);
         await File.WriteAllBytesAsync(firstPointer, [1, 2, 3]);
         try
         {
-            Check(firstInstagram.Instagram!.HasSavedSession && !InstagramBackend.AnySavedSession, "the fixture's saved session is not the first slot's alone");
+            Check(firstInstagram.InstagramOf()!.HasSavedSession && !InstagramBackend.AnySavedSession, "the fixture's saved session is not the first slot's alone");
             var firstSlot = new AccountRestores(pool, new MessageLink.Protocol.RestoreOnce([MessageLink.Protocol.RestoreOnce.Instagram]), NoConnect, restoreLog.Enqueue);
             restoreLog.Clear();
             await Within(firstSlot.RestoreAsync(firstInstagram, CancellationToken.None));
@@ -327,7 +328,7 @@ internal static class MultipleAccountChecks
         // once, as the helper's own refusal answered it before the lock: waiting, it would stop the helper the restore
         // just started and sign in again. A free one goes through holding the lock. The first account's still waits.
         var restarter = new CountingRestarter();
-        var restarts = ServerComposition.LockRestarts(restarter, pool.FirstLifecycle, pool);
+        var restarts = ServerComposition.LockRestarts(restarter, pool);
         await heardAccount.Lifecycle.WaitAsync();
         try
         {
@@ -338,19 +339,23 @@ internal static class MultipleAccountChecks
         restarter.Held = heardAccount.Lifecycle;
         Check((await Within(restarts.RestartAsync(heardAccount.Scope.ToString(), false, false))).Outcome == "reconnected"
             && restarter.Calls == 1 && restarter.HeldWhileCalled && heardAccount.Lifecycle.CurrentCount == 1, "a free added account's restart did not hold its lock");
-        var firstLock = pool.FirstLifecycle("messenger");
-        await firstLock.WaitAsync();
-        Task<HelperRestartResult> waiting;
-        try
+        // The first Messenger and Instagram accounts are answered the same way: waiting would stop the helper the
+        // start's restore just started, as for an added one.
+        foreach (var first in pool.Live.Where(account => account.Slot.Key is null && account.Registration.Service is "messenger" or "instagram"))
         {
-            waiting = restarts.RestartAsync("messenger:", false, false);
-            // Fixed: a restart blocked on the lifecycle lock gives no signal; it only does not finish.
-            await Task.Delay(100);
-            Check(!waiting.IsCompleted, "the first account's restart no longer waits for its lifecycle");
+            var calls = restarter.Calls;
+            await first.Lifecycle.WaitAsync();
+            try
+            {
+                var refused = await Within(restarts.RestartAsync(first.Scope.ToString(), false, false));
+                Check(refused is { Outcome: "refused", Code: "busy" } && restarter.Calls == calls, $"the first {first.Registration.Service} account's restart waited for its lifecycle, or went past it");
+            }
+            finally { first.Lifecycle.Release(); }
+            restarter.Held = first.Lifecycle;
+            Check((await Within(restarts.RestartAsync(first.Scope.ToString(), false, false))).Outcome == "reconnected"
+                && restarter.Calls == calls + 1 && restarter.HeldWhileCalled && first.Lifecycle.CurrentCount == 1, $"a free first {first.Registration.Service} account's restart did not hold its lock");
         }
-        finally { firstLock.Release(); }
-        await Within(waiting);
-        Console.WriteLine("PASS A restart of an added account is answered busy while its lifecycle is held, and holds the lock when it runs");
+        Console.WriteLine("PASS A restart of a first or added account is answered busy while its lifecycle is held, and holds the lock when it runs");
         await BackupAsync(root, protector, pool);
         var recoveryRoot = Path.Combine(root, "pending-recovery");
         var recoverable = new ProviderAccounts.Registration(new string('a', 32), "messenger", ProviderAccounts.Identity("messenger", "404"), Pending: true);
@@ -362,7 +367,7 @@ internal static class MultipleAccountChecks
         Directory.CreateDirectory(Path.GetDirectoryName(session)!);
         var saved = await protector.ProtectAsync("{}"u8.ToArray());
         await File.WriteAllBytesAsync(session, saved);
-        await using var recovered = new ProviderAccounts(protector, presence, new Browser(), state, disk, google, new(google, tokens, disk), keeper, messenger, instagram, recoveryRoot);
+        await using var recovered = new ProviderAccounts(protector, presence, new Browser(), state, disk, google, new(google, tokens, disk), keeper, messenger, instagram, new GoogleVoiceAccounts(new Browser(), protector), recoveryRoot);
         await recovered.LoadAsync();
         Check(recovered.RequiresAccountProtocol && recovered.Added.Count == 1 && recovered.Added[0].Registration == recoverable with { Pending = false });
         Check((await File.ReadAllBytesAsync(session)).SequenceEqual(saved));
@@ -385,10 +390,10 @@ internal static class MultipleAccountChecks
         var launchSession = Path.Combine(launchRoot, "ProviderAccounts", added.Key, "Messenger", "session.protected");
         Directory.CreateDirectory(Path.GetDirectoryName(launchSession)!);
         await File.WriteAllBytesAsync(launchSession, saved);
-        await using (var launched = new ProviderAccounts(protector, presence, new Browser(), state, disk, google, new(google, tokens, disk), keeper, messenger, instagram, launchRoot))
+        await using (var launched = new ProviderAccounts(protector, presence, new Browser(), state, disk, google, new(google, tokens, disk), keeper, messenger, instagram, new GoogleVoiceAccounts(new Browser(), protector), launchRoot))
         {
             await launched.LoadAsync();
-            var addedMessenger = launched.Added.Single().Messenger!;
+            var addedMessenger = launched.Added.Single().MessengerOf()!;
             Check(addedMessenger.Health == AccountHealth.Reconnecting, "an added account's saved session did not wait on the start's restore: " + addedMessenger.Health);
             launched.EndLaunch();
             Check(addedMessenger.Health == AccountHealth.GaveUp, "an added account still says it reconnects after the start's restore ended: " + addedMessenger.Health);
@@ -396,20 +401,21 @@ internal static class MultipleAccountChecks
         Console.WriteLine("PASS An added account's saved session says Reconnecting until the start's restore has ended or will not run, then that it stopped");
         await RemovedTypingAsync(pool, new MessageLink.App.Services.ConversationOwners(google, null!, messenger, idle.Voice, instagram));
 
-        // Every account is one of the shutdown's own stops, the first named by its service and each added one also by its
-        // key. Reached only by the final sweep, an added Instagram account's helper would be gone and its session could
-        // not be saved.
-        var stops = BackendShutdown.AccountStops(pool).ToArray();
-        string[] expected = ["google", "messenger", "instagram", .. pool.Added.Select(account => $"{account.Registration.Service}:{account.Registration.Key}")];
+        // Every account is one of the shutdown's own stops, kind by kind, the first named by its service and each added
+        // one also by its key, then Google Voice's numbers. Reached only by the final sweep, an added Instagram account's
+        // helper would be gone and its session could not be saved.
+        var stops = BackendShutdown.Stops(pool).ToArray();
+        string[] expected = [.. new[] { "google", "messenger", "instagram" }.SelectMany(service => pool.Added.Where(account => account.Registration.Service == service)
+            .Select(account => $"{service}:{account.Registration.Key}").Prepend(service)), "voice"];
         Check(new[] { "google:", "messenger:", "instagram:" }.All(service => expected.Any(name => name.StartsWith(service, StringComparison.Ordinal))) && stops.Select(stop => stop.Name).SequenceEqual(expected), $"an account has no stop of its own at shutdown: {expected.Length} accounts, {stops.Length} stops");
-        Check(BackendShutdown.AccountStops(recovered).Select(stop => stop.Name).SequenceEqual(new[] { "google", "messenger", "instagram", $"messenger:{recoverable.Key}" }));
+        Check(BackendShutdown.Stops(recovered).Select(stop => stop.Name).SequenceEqual(new[] { "google", "messenger", $"messenger:{recoverable.Key}", "instagram", "voice" }));
         // With no helper running, each stop finishes at once and leaves nothing open.
         var stopping = System.Diagnostics.Stopwatch.StartNew();
         await Within(Task.WhenAll(stops.Select(stop => stop.Stop())));
-        Check(stopping.Elapsed < TimeSpan.FromSeconds(1) && pool.Added.All(account => account.Instagram?.IsConnected != true), "an added account's stop waited with no helper running");
+        Check(stopping.Elapsed < TimeSpan.FromSeconds(1) && pool.Added.All(account => account.InstagramOf()?.IsConnected != true), "an added account's stop waited with no helper running");
         var shutdown = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "MessageLink.Backends", "Services", "BackendShutdown.cs"));
-        Check(shutdown.Contains(".. AccountStops(provider.GetRequiredService<ProviderAccounts>()),", StringComparison.Ordinal)
-            && shutdown.IndexOf(".. AccountStops(", StringComparison.Ordinal) < shutdown.IndexOf("HelperConnection.WithinAsync(", StringComparison.Ordinal)
+        Check(shutdown.Contains("[.. Stops(provider.GetRequiredService<ProviderAccounts>()),", StringComparison.Ordinal)
+            && shutdown.IndexOf("[.. Stops(", StringComparison.Ordinal) < shutdown.IndexOf("HelperConnection.WithinAsync(", StringComparison.Ordinal)
             && shutdown.IndexOf("HelperConnection.WithinAsync(", StringComparison.Ordinal) < shutdown.IndexOf("HelperConnection.StopAllAsync(", StringComparison.Ordinal),
             "added accounts are not stopped in the providers' bounded step, before the sweep");
         Console.WriteLine("PASS Shutdown stops every Google Messages, Messenger and Instagram account, the first and each added one, in the providers' bounded step, before the sweep");
@@ -473,7 +479,7 @@ internal static class MultipleAccountChecks
     private static async Task ReadKeptByAccountAsync(ProviderAccounts pool, GoogleMessagesBackend google, MessengerBackend messenger,
         MessageLink.App.Services.GoogleVoice.GoogleVoiceBackend voice, InstagramBackend first, ProviderAccounts.Account added)
     {
-        var backend = added.Instagram!;
+        var backend = added.InstagramOf()!;
         // The added account is the one its slot was bound to above; the first is any other.
         var addedKey = ProviderAccounts.Identity("instagram", "202");
         var firstKey = new string('d', 64);
@@ -586,7 +592,7 @@ internal static class MultipleAccountChecks
     // a second sign-in on a held account is refused, and the account is let go however the sign-in ends.
     private static async Task SignInHoldsAsync(ProviderAccounts pool)
     {
-        var added = pool.Added.First(account => account.Messenger is not null);
+        var added = pool.Added.First(account => account.MessengerOf() is not null);
         var available = pool.Available.Count;
         foreach (var (service, key) in new[] { ("messenger", added.Registration.Key), ("google", ProviderAccounts.FirstKey), ("messenger", ProviderAccounts.FirstKey), ("instagram", ProviderAccounts.FirstKey) })
         {
@@ -664,7 +670,7 @@ internal static class MultipleAccountChecks
     {
         var added = await pool.AddAsync("messenger");
         var clock = new CountingClock();
-        added.Messenger!.Typing.Clock = clock;
+        added.MessengerOf()!.Typing.Clock = clock;
         using var stop = new CancellationTokenSource();
         var watching = DrainAsync(new TypingRouter(owners, new ComposerActivity()) { Accounts = pool }.WatchAsync(stop.Token));
         try
@@ -763,7 +769,7 @@ internal static class MultipleAccountChecks
             var presence = new Presence();
             var instagram = new InstagramBackend(protector, presence, accountSlot: slot);
             var keeper = new GoogleSignInKeeper(google, new Browser(), tokens);
-            var pool = new ProviderAccounts(protector, presence, new Browser(), state, disk, google, new(google, tokens, disk), keeper, messenger, instagram, root);
+            var pool = new ProviderAccounts(protector, presence, new Browser(), state, disk, google, new(google, tokens, disk), keeper, messenger, instagram, new GoogleVoiceAccounts(new Browser(), protector), root);
             var set = new AccountSet
             {
                 Root = root, Protector = protector, Tokens = tokens, State = state, Disk = disk, Google = google, Messenger = messenger, Presence = presence,

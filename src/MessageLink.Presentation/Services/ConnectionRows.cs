@@ -47,6 +47,10 @@ public static class ConnectionRows
 
     public static ConnectionRow NoAccount { get; } = new(NoAccountWord, ServiceState.NotConnected, "Not connected", IsAccount: false);
 
+    /// <summary>The name a Messenger or Instagram account's row has until its own name is known, the first account's and
+    /// an added one's alike (the server's catalog names an added one by it).</summary>
+    public static string FallbackName(string network) => network + " account";
+
     /// <summary>
     /// Google Messages is paired with a phone, not signed in to an account, so its amber state says why the link to the phone is down, in the words the
     /// server's page and a conversation's phone link status use (<see cref="GoogleLinkWords"/>); a pairing the phone removed is no longer a paired phone. The
@@ -61,7 +65,7 @@ public static class ConnectionRows
     public static bool GoogleStatusLineShown(AccountHealth health, bool windowConnected) => health.IsDown && !windowConnected;
 
     public static IReadOnlyList<ConnectionRow> Messenger(AccountHealth health, Func<string?> identity, IEnumerable<ChatAccount> loaded, Func<string, AccountHealth> healthOf) =>
-        WithAdded(Row(health, "Messenger", () => identity() ?? "Facebook account"), "Messenger", loaded, healthOf);
+        WithAdded(Row(health, "Messenger", () => identity() ?? FallbackName("Messenger")), "Messenger", loaded, healthOf);
 
     /// <summary>
     /// On is not the same as working: the pill and the line under it follow what the helper last said about the encrypted connection, so a dropped one is not
@@ -89,7 +93,7 @@ public static class ConnectionRows
     /// the account from its own viewer record instead.
     /// </summary>
     public static IReadOnlyList<ConnectionRow> Instagram(AccountHealth health, InstagramAccountState state, IEnumerable<ChatAccount> loaded, Func<string, AccountHealth> healthOf) =>
-        WithAdded(Row(health, "Instagram", () => string.IsNullOrWhiteSpace(state.AccountName) ? "Instagram account" : state.AccountName), "Instagram", loaded, healthOf);
+        WithAdded(Row(health, "Instagram", () => string.IsNullOrWhiteSpace(state.AccountName) ? FallbackName("Instagram") : state.AccountName), "Instagram", loaded, healthOf);
 
     /// <summary>One row a profile, in the words <see cref="HermesThreads.StatusWord"/> gives its state.</summary>
     public static IReadOnlyList<ConnectionRow> Hermes(HermesAccountState state) => state.Agents.Count == 0 ? [NoAccount]

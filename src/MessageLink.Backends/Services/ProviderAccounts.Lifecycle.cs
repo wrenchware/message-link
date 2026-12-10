@@ -7,7 +7,7 @@ namespace MessageLink.App.Services;
 
 internal sealed partial class ProviderAccounts
 {
-    internal Action<Account, CancellationToken>? StartGoogleKeeper { get; set; }
+    internal Action<Account, CancellationToken>? StartKeeper { get; set; }
     private readonly HashSet<string> keeperStarted = [];
     private CancellationToken lifetime;
 
@@ -18,15 +18,7 @@ internal sealed partial class ProviderAccounts
     {
         await LoadAsync(token);
         var result = new List<ChatAccount>();
-        foreach (var account in Added)
-        {
-            if (account.Google is { } g && g.Files.SessionSaved)
-                result.Add(new(g.Models.Account, "Google Messages", g.OwnNumber ?? "Google Messages account", g.CanReceive ? "Connected" : "Signed in", "", "direct"));
-            if (account.Messenger is { } m && m.SessionSaved)
-                result.Add(new(m.Models.Account, "Messenger", m.OwnName ?? "Messenger account", m.IsConnected ? "Connected" : "Signed in", "", "messenger"));
-            if (account.Instagram is { HasSavedSession: true } i)
-                foreach (var entry in await i.GetAccountsAsync(token)) result.Add(entry with { DisplayName = i.AccountName ?? "Instagram account" });
-        }
+        foreach (var account in Added) result.AddRange(await account.Kind.CatalogAsync(account, token));
         return result;
     }
 
@@ -34,12 +26,12 @@ internal sealed partial class ProviderAccounts
     internal void BeginAccount(Account account)
     {
         if (account.Registration.Pending) return;
-        if (account.Google is not null)
+        if (account.Kind.KeepsSignIn)
             lock (keeperStarted)
-                if (StartGoogleKeeper is not null && keeperStarted.Add(account.Registration.Key))
+                if (StartKeeper is not null && keeperStarted.Add(account.Registration.Key))
                 {
                     lifetime.Register(() => account.Lifetime.Cancel());
-                    StartGoogleKeeper(account, account.Lifetime.Token);
+                    StartKeeper(account, account.Lifetime.Token);
                 }
         Changed?.Invoke();
     }
@@ -60,11 +52,7 @@ internal sealed partial class ProviderAccounts
     /// </summary>
     internal void EndLaunch()
     {
-        foreach (var account in Live)
-        {
-            account.Messenger?.Helper.Recovery.EndLaunch();
-            account.Instagram?.Helper.Recovery.EndLaunch();
-        }
+        foreach (var account in Live) account.Kind.EndLaunch(account);
     }
 
     /// <summary>
@@ -109,8 +97,7 @@ internal sealed partial class ProviderAccounts
                     }
                     foreach (var account in accounts.Where(a => !pumps.ContainsKey(a.Scope.ToString())))
                     {
-                        IRealtimeFeed own = (IRealtimeFeed?)account.Google ?? (IRealtimeFeed?)account.Messenger ?? account.Instagram!;
-                        if (hold(account, own) is not { } held) continue;
+                        if (hold(account, account.Kind.Feed(account)) is not { } held) continue;
                         var ownStop = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
                         var scope = account.Scope.ToString();
                         pumps.Add(scope, (ownStop, CompositeRealtimeFeed.KeepRunningAsync(scope, held, Deliver, ownStop.Token, rerun)));

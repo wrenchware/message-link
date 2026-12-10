@@ -14,7 +14,7 @@ internal static class MultipleAccountBackupChecks
         foreach (var id in new[] { "202", "303" })
         {
             var added = await set.Pool.AddAsync("messenger");
-            await added.Messenger!.ValidateAccount!(ProviderAccounts.Identity("messenger", id), default);
+            await added.MessengerOf()!.ValidateAccount!(ProviderAccounts.Identity("messenger", id), default);
         }
         await RunAsync(set.Root, set.Protector, set.Pool);
     }
@@ -44,7 +44,7 @@ internal static class MultipleAccountBackupChecks
             old.Verify(default);
             Check(old.Manifest.Version == 1 && old.Manifest.Accounts is null && old.Manifest.MessengerPageCount == 1 && old.ReadMessengerPages().Count() == 1);
         }
-        var sources = accounts.Added.Where(a => a.Messenger is not null).ToDictionary(a => a.Registration.Key,
+        var sources = accounts.Added.Where(a => a.MessengerOf() is not null).ToDictionary(a => a.Registration.Key,
             a => new Exporter(a.Registration.Identity![..32]));
         var parent = new Exporter(new string('f', 32)) { Additional = sources.ToDictionary(p => p.Key, p => (IServerBackupMessenger)p.Value) };
         var folder = Path.Combine(root, "exports");

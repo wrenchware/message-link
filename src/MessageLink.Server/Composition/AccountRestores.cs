@@ -1,63 +1,49 @@
 using MessageLink.App.Services;
-using MessageLink.App.Services.Instagram;
-using MessageLink.App.Services.Messenger;
+using MessageLink.App.Services.GoogleVoice;
 using MessageLink.Core.Backend;
 using MessageLink.Core.Services;
 using MessageLink.Protocol;
 
 namespace MessageLink.Server;
 
-/// <summary>
-/// Google's sign-in keeper as the start's restore sees it, where Google Messages runs: started after the added accounts
-/// and ahead of the first ones, its mark held for the first Google Messages account's connect, and told when that
-/// connect has ended, however it ended.
-/// </summary>
-internal interface IStartupSignIn
-{
-    /// <summary>Marks the Google connect as running; null when one already is.</summary>
-    IDisposable? BeginConnect();
-
-    /// <summary>The launch's own Google connect has ended, or never began.</summary>
-    void EndStartupLoad();
-}
 
 /// <summary>
-/// The start's restore of the Google Messages, Messenger and Instagram accounts, one step for every account, the first of
-/// each service and each added one alike. A step runs once (its own <see cref="RestoreOnce"/> slot: the provider word
-/// for a first account, so a client's restore joins it, and the word and slot key for an added one), Messenger's and
-/// Instagram's under the account's lifecycle lock (<see cref="ProviderAccounts.Account.Lifecycle"/>, shared with its
-/// sign-in, a helper restart and a removal), and is logged as words and counts, never a name. Each service supplies only
-/// its own part: Google's pairing check and, for the first account, the keeper's mark around its connect; Messenger's
-/// and Instagram's lock.
+/// The start's restore of every account kind's accounts, one step for every account, the first of each kind and each
+/// added one alike, and the kinds with no slots (Google Voice) beside the first accounts. A step runs once (its own
+/// <see cref="RestoreOnce"/> slot: the kind's word for a first account, so a client's restore joins it, and the word and
+/// slot key for an added one) and is logged as words and counts, never a name. Each kind supplies its own step
+/// (<see cref="SlotAccountKind.RestoreAsync"/>): which accounts can restore, the lock it holds and its outcome words.
 /// <para>
 /// It also says when the start's restore has no step left for an account (<see cref="Settled"/>): its own step has
 /// ended, or the restore is over (held, skipped or done, <see cref="End"/>). An Instagram account's feed waits for that,
 /// since its inbox poll reads Instagram and would otherwise begin beside the restore's own reads.
 /// </para>
 /// </summary>
-internal sealed class AccountRestores(ProviderAccounts accounts, RestoreOnce restores, Func<IChatBackend> connectPort, Action<string> log)
+internal sealed class AccountRestores(ProviderAccounts accounts, RestoreOnce restores, Func<IChatBackend> connectPort, Action<string> log, Func<AccountKind, bool>? runs = null)
 {
     // The slots whose step has ended, by the same word as their RestoreOnce slot.
     private readonly HashSet<string> ended = new(StringComparer.Ordinal);
     private volatile bool over;
 
     /// <summary>
-    /// The whole start's restore, in one order on both servers: each added account in turn (each started, its Google
-    /// keeper, just before its own step); then Google's sign-in keeper (<paramref name="startKeeper"/>, null where Google
-    /// Messages doesn't run here); then the first Messenger and Instagram accounts and <paramref name="beside"/> (Google
-    /// Voice's) side by side, not awaited before the first Google Messages account, whose connect holds the keeper's
-    /// mark, so a stale Google sign-in never holds them up; then <paramref name="openFeed"/>, unless the stop has begun,
-    /// since a feed let go connects Google's saved pairing by itself. However it ends, the restore is over
+    /// The whole start's restore, in one order on both servers: each added account in turn (each started, its sign-in
+    /// keeper, just before its own step); then the first account's sign-in keeper (<paramref name="startKeeper"/>, null
+    /// where the kind that keeps one, Google Messages, doesn't run here); then the other first accounts and Google
+    /// Voice's numbers where it runs here side by side, not awaited before the first account whose connect holds the
+    /// keeper's mark, so a stale Google sign-in never holds them up; then <paramref name="openFeed"/>, unless the stop has
+    /// begun, since a feed let go connects Google's saved pairing by itself. However it ends, the restore is over
     /// (<see cref="End"/>).
     /// </summary>
-    public async Task RestoreAsync(CancellationToken stop, Func<IStartupSignIn>? startKeeper, Func<Task> beside, Action openFeed)
+    public async Task RestoreAsync(CancellationToken stop, Func<IStartupSignIn>? startKeeper, Action openFeed)
     {
         await RestoreAddedAsync(stop).ConfigureAwait(false);
         var signIn = startKeeper?.Invoke();
-        var first = accounts.Live.Where(account => account.Slot.Key is null).ToArray();
-        var others = Task.WhenAll([.. first.Where(account => account.Google is null).Select(account => RestoreAsync(account, stop)), beside()]);
+        var first = accounts.SlotKinds.Select(kind => kind.First).ToArray();
+        var voice = accounts.Kinds.OfType<GoogleVoiceKind>().Where(kind => runs?.Invoke(kind) == true)
+            .Select(kind => StepAsync(kind.Logged, stop, () => kind.RestoreAsync(new Slot(restores, kind.Service, kind.Service), stop)));
+        var others = Task.WhenAll([.. first.Where(account => !account.Kind.KeepsSignIn).Select(account => RestoreAsync(account, stop)), .. voice]);
         if (signIn is not null)
-            try { await RestoreAsync(first.Single(account => account.Google is not null), stop, signIn).ConfigureAwait(false); }
+            try { await RestoreAsync(first.Single(account => account.Kind.KeepsSignIn), stop, signIn).ConfigureAwait(false); }
             // However it ended, or never began: a renewal that waited for the launch's connect goes on.
             finally { signIn.EndStartupLoad(); }
         if (!stop.IsCancellationRequested) openFeed();
@@ -81,12 +67,16 @@ internal sealed class AccountRestores(ProviderAccounts accounts, RestoreOnce res
         accounts.NotifyChanged();
     }
 
-    /// <summary>One account's step. <paramref name="signIn"/> is the keeper the first Google Messages account's connect
-    /// holds the mark of.</summary>
+    /// <summary>One account's step, as its kind runs it. <paramref name="signIn"/> is the keeper the first Google
+    /// Messages account's connect holds the mark of.</summary>
     public async Task RestoreAsync(ProviderAccounts.Account account, CancellationToken stop, IStartupSignIn? signIn = null)
     {
-        var slot = Slot(account);
-        try { await StepAsync(Logged(account), stop, () => RunAsync(account, slot, stop, signIn)).ConfigureAwait(false); }
+        var slot = SlotOf(account);
+        try
+        {
+            await StepAsync(Logged(account), stop, () => account.Kind.RestoreAsync(account,
+                new AccountRestoreStep(new Slot(restores, slot, account.Kind.Service), stop, signIn, connectPort))).ConfigureAwait(false);
+        }
         finally { lock (ended) ended.Add(slot); }
     }
 
@@ -95,7 +85,7 @@ internal sealed class AccountRestores(ProviderAccounts accounts, RestoreOnce res
     public bool Settled(ProviderAccounts.Account account)
     {
         if (over) return true;
-        lock (ended) return ended.Contains(Slot(account));
+        lock (ended) return ended.Contains(SlotOf(account));
     }
 
     /// <summary>The start's restore is over, however it ended, or will not run now (held or skipped): no account waits on
@@ -118,70 +108,16 @@ internal sealed class AccountRestores(ProviderAccounts accounts, RestoreOnce res
         catch (Exception failure) { log($"server restore provider={provider} outcome=error type={failure.GetType().Name}"); }
     }
 
-    private static string Slot(ProviderAccounts.Account account) =>
+    private static string SlotOf(ProviderAccounts.Account account) =>
         account.Slot.Key is { } key ? $"{account.Registration.Service}:{key}" : account.Registration.Service;
 
     private static string Logged(ProviderAccounts.Account account) =>
         account.Slot.Key is { } key ? $"{account.Registration.Service} account={ProviderAccounts.Tag(key)}" : account.Registration.Service;
 
-    private Task<string> RunAsync(ProviderAccounts.Account account, string slot, CancellationToken stop, IStartupSignIn? signIn)
+    // An account's slot of the server's RestoreOnce, under its own word; whether its kind runs here is its kind's word's.
+    private sealed class Slot(RestoreOnce restores, string word, string kind) : IAccountRestoreSlot
     {
-        Func<bool> stopped = () => stop.IsCancellationRequested;
-        if (account.Google is { } google)
-            return restores.RunAsync(slot, async () =>
-            {
-                // A server that doesn't run Google Messages (its feed held for good) never connects a pairing.
-                if (!restores.Owns(RestoreOnce.Google)) return "not_run";
-                if (!google.Files.SessionSaved) return "not_saved";
-                if (account.Slot.Key is not null)
-                {
-                    await google.DiscoverAsync(stop).ConfigureAwait(false);
-                    return "discovered";
-                }
-                // The first account's connect is the window's Connect command's: its pairing found and its accounts
-                // listed through the connect port, under the keeper's mark, so a renewal that ends meanwhile does not
-                // connect again beside it.
-                using var connecting = signIn?.BeginConnect();
-                var port = connectPort();
-                await port.DiscoverAsync(stop).ConfigureAwait(false);
-                return $"accounts={(await port.GetAccountsAsync(stop).ConfigureAwait(false)).Count}";
-            });
-        if (account.Messenger is { } messenger)
-        {
-            var port = new MessengerAccount(messenger);
-            return UnderLockAsync(slot, account.Lifecycle, () => port.State is { Saved: true, Connected: false }, () => port.RestoreAsync(stopped), stop);
-        }
-        var backend = account.Instagram!;
-        // Saved in the account's own slot, the first account's too: the port's state reads only the default place
-        // (InstagramBackend.AnySavedSession).
-        var instagram = new InstagramAccountLifecycle(backend);
-        return UnderLockAsync(slot, account.Lifecycle, () => backend.HasSavedSession && !backend.IsConnected, () => instagram.RestoreAsync(stopped), stop);
+        public bool KindRuns => restores.Owns(kind);
+        public Task<T> RunAsync<T>(Func<Task<T>> restore) => restores.RunAsync(word, restore);
     }
-
-    // An account with no saved session, or already connected, is not restored: the answer a client gets for it is
-    // "skipped", as the app's own restore says.
-    private async Task<string> UnderLockAsync(string slot, SemaphoreSlim gate, Func<bool> restorable, Func<Task<AccountRestore>> restore, CancellationToken stop)
-    {
-        var outcome = "not_saved";
-        await restores.RunAsync(slot, async () =>
-        {
-            // The same lock as a removal: whichever comes second finds the account already connected, or gone. A stop
-            // while it waits, or by the time it has it, ends the step there (its slot answers skipped): a removal or
-            // restart holding the lock never holds up the stop.
-            await gate.WaitAsync(stop).ConfigureAwait(false);
-            try
-            {
-                stop.ThrowIfCancellationRequested();
-                if (!restorable()) return new AccountRestore(null, Skipped: true);
-                var restored = await restore().ConfigureAwait(false);
-                outcome = Describe(restored);
-                return restored;
-            }
-            finally { gate.Release(); }
-        }).ConfigureAwait(false);
-        return outcome;
-    }
-
-    private static string Describe(AccountRestore restored) =>
-        restored.Skipped ? "skipped" : restored.Refusal is not null ? "refused" : restored.Conversations is { } count ? $"connected chats={count}" : "failed";
 }

@@ -165,7 +165,7 @@ internal class RowDrawing {
                 messages = messages,
                 sendNotes = parts.notes(ids, view),
                 pinRank = order.indexOf(merge.id).takeIf { it >= 0 } ?: Int.MAX_VALUE,
-                canArchive = true,
+                offers = ConversationActions.offers(merge.id),
                 threadLeavesOut = copy.drawn.leftOut,
                 loaded = copy.drawn.loaded,
                 fresh = copy.drawn.fresh,
@@ -228,8 +228,7 @@ internal class RowDrawing {
                 sendNotes = parts.notes(listOf(chat.id), view),
                 spam = chat.isSpam,
                 pinRank = order.indexOf(chat.id).takeIf { it >= 0 } ?: Int.MAX_VALUE,
-                // Instagram archives on the person's devices' shared row; Hermes is never archived.
-                canArchive = ConversationPreferences.canArchive(chat.id),
+                offers = ConversationActions.offers(chat),
                 // Worked out here, once for the whole list (a merge picker asking for each row would be seconds of work).
                 canMerge = MergeEdits.canMerge(chat),
                 searchNames = MergeSuggestions.others(chat).flatMap { listOfNotNull(it.displayName, it.username) },

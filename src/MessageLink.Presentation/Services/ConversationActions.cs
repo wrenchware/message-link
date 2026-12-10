@@ -68,7 +68,8 @@ public sealed class ConversationActions(IChatSettingsBackend settings, IChatDele
     /// <summary>
     /// Hermes and an id no service owns get none of them. A merged row and Instagram (whose helper changes nothing about a conversation) are
     /// archived in Message Link and offer nothing else. The other services archive and delete on the service; one person's Google Messages
-    /// conversation blocks its number; Google Messages and Google Voice take a conversation out of spam.
+    /// conversation blocks its number; Google Messages and Google Voice take a conversation out of spam. The rule is the table of cases in
+    /// tests/MessageLink.ContractTests/Fixtures/conversation-offers-cases.json, which the phone's ConversationActions.offers is held to as well.
     /// </summary>
     public static ConversationOffers Offers(ChatSummary chat)
     {

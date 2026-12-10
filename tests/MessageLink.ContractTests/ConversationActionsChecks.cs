@@ -22,54 +22,38 @@ internal static class ConversationActionsChecks
 
     // ---- What is offered ----
 
-    private static readonly (string Name, string Id, string Network)[] Services =
-    [
-        ("google", "google-direct:conv", "Google Messages"),
-        ("messenger", "messenger:conv", "Messenger"),
-        ("voice", "gvoice:0123456789abcdef:t.1", "Google Voice"),
-        ("instagram", "instagram:acct:chat:conv", "Instagram"),
-        ("hermes", "hermes:agent:thread", "Hermes"),
-        ("merged", "merged:person", ""),
-        ("unknown", "synthetic:conv", "Google Messages"),
-    ];
-
-    private static readonly string[] Kinds = ["single", "group", "spam", "archived", "call"];
-
-    // Archive (s on the service, h kept here, - none), Delete, Block, Not spam: one row per service, one cell per kind.
-    private static readonly Dictionary<string, string[]> Expected = new()
-    {
-        ["google"] = ["sDB-", "sD--", "sD-N", "sDB-", "sD--"],
-        ["messenger"] = ["sD--", "sD--", "sD--", "sD--", "sD--"],
-        ["voice"] = ["sD--", "sD--", "sD-N", "sD--", "sD--"],
-        ["instagram"] = ["h---", "h---", "h---", "h---", "h---"],
-        ["hermes"] = ["----", "----", "----", "----", "----"],
-        ["merged"] = ["h---", "h---", "h---", "h---", "h---"],
-        ["unknown"] = ["----", "----", "----", "----", "----"],
-    };
-
     private static ChatSummary Chat(string id, string network, string kind) =>
         new(id, "account", "Alex", network, kind == "group" ? "group" : "single", DateTimeOffset.UnixEpoch, 0, false, false, kind == "archived", false,
             null, null, [], null, null, ChatCapabilities.Unknown, [new("me", "Me", IsSelf: true), new("alex", "Alex")], 2)
         { IsSpam = kind == "spam", IsCallHistory = kind == "call" };
 
-    private static string Cell(ConversationOffers offers) =>
-        (offers.Archive switch { ArchivePlace.OnService => "s", ArchivePlace.KeptHere => "h", _ => "-" }) +
-        (offers.Delete ? "D" : "-") + (offers.Block ? "B" : "-") + (offers.NotSpam ? "N" : "-");
-
+    // The table of cases in Fixtures/conversation-offers-cases.json, which the phone's ConversationActionsTest holds its own rule to.
     private static void Offers()
     {
-        foreach (var (name, id, network) in Services)
-            for (var k = 0; k < Kinds.Length; k++)
+        var path = Path.Combine(RepositoryRoot(), "tests", "MessageLink.ContractTests", "Fixtures", "conversation-offers-cases.json");
+        using var file = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+        var cases = file.RootElement.GetProperty("cases").EnumerateArray().ToArray();
+        Check(cases.Length >= 30, "the table is there");
+        foreach (var item in cases)
+        {
+            var name = item.GetProperty("name").GetString()!;
+            var row = item.GetProperty("chat");
+            bool Flag(string key) => row.TryGetProperty(key, out var value) && value.GetBoolean();
+            var chat = Chat(row.GetProperty("id").GetString()!, row.GetProperty("network").GetString()!, row.TryGetProperty("type", out var type) ? type.GetString()! : "single")
+                with { IsSpam = Flag("spam"), IsArchived = Flag("archived"), IsCallHistory = Flag("callHistory") };
+            var expect = item.GetProperty("expect");
+            var archive = expect.GetProperty("archive").GetString() switch
             {
-                var chat = Chat(id, network, Kinds[k]);
-                var cell = Cell(ConversationActions.Offers(chat));
-                Check(cell == Expected[name][k], $"{name} {Kinds[k]}: {cell}, expected {Expected[name][k]}");
-                // Delete asks exactly where it is offered.
-                Check((ConversationActions.DeleteQuestion(chat) is not null) == cell.Contains('D'), $"{name} {Kinds[k]} delete question");
-            }
-        // A Hermes thread is known by its network too, whatever its id.
-        Check(Cell(ConversationActions.Offers(Chat("google-direct:x", "Hermes", "single"))) == "----");
-        Console.WriteLine("PASS Conversation actions: one table of archive, delete, block and not spam for every service and kind; none for Hermes or an id no service owns");
+                "onService" => ArchivePlace.OnService, "keptHere" => ArchivePlace.KeptHere, "none" => ArchivePlace.None,
+                var other => throw new Exception($"\"{name}\" names no archive place {other}"),
+            };
+            var wanted = new ConversationOffers(archive, expect.GetProperty("delete").GetBoolean(), expect.GetProperty("block").GetBoolean(), expect.GetProperty("notSpam").GetBoolean());
+            var offers = ConversationActions.Offers(chat);
+            Check(offers == wanted, $"\"{name}\" offered {offers}");
+            // Delete asks exactly where it is offered.
+            Check((ConversationActions.DeleteQuestion(chat) is not null) == offers.Delete, $"\"{name}\" delete question");
+        }
+        Console.WriteLine($"PASS Conversation actions: {cases.Length} cases of archive, delete, block and not spam for every service and kind; none for Hermes or an id no service owns (the phone holds the same table)");
     }
 
     private static void Words()

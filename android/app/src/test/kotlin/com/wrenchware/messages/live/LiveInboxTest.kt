@@ -191,10 +191,9 @@ class LiveInboxTest {
         first.until("Tommy marked unread") { l -> l.single { it.id == "messenger:tommy" }.markedUnread }
         first.setMarkedUnread("messenger:tommy", false)
         first.until("Tommy read again") { l -> !l.single { it.id == "messenger:tommy" }.markedUnread }
-        assertTrue(first.setSpam("google-direct:book", true))
-        first.until("Book club in spam") { l -> l.single { it.id == "google-direct:book" }.spam }
-        assertTrue(first.setSpam("google-direct:book", false))
-        assertTrue("Instagram deletes nothing from here", !first.canDelete(instagram) && !first.canDelete(becca))
+        assertTrue(first.setSpam("google-direct:pharmacy", true))
+        first.until("the pharmacy in spam") { l -> l.single { it.id == "google-direct:pharmacy" }.spam }
+        assertTrue(first.setSpam("google-direct:pharmacy", false))
         assertTrue(first.deleteChat("google-direct:landlord"))
         first.until("Landlord gone") { l -> l.none { it.id == "google-direct:landlord" } }
         // The shared rows on their way before this run lets go.
@@ -206,9 +205,9 @@ class LiveInboxTest {
         val again = second.until("the actions, read back") { l ->
             val byId = l.associateBy { it.id }
             archived.filter { it != "google-direct:dad" }.all { byId[it]?.archived == true } && byId["google-direct:dad"]?.archived == false &&
-                byId["messenger:tommy"]?.markedUnread == false && byId["google-direct:book"]?.spam == false && "google-direct:landlord" !in byId
+                byId["messenger:tommy"]?.markedUnread == false && byId["google-direct:pharmacy"]?.spam == false && "google-direct:landlord" !in byId
         }
-        assertTrue(again.single { it.id == "google-direct:book" }.spam.not())
+        assertTrue(again.single { it.id == "google-direct:pharmacy" }.spam.not())
         // Someone writes in the archived merge: the server returns it to the inbox, and the phone shows it.
         say("Becca Back in the inbox?")
         second.until("Becca back on her message") { l -> !l.single { it.id == becca }.archived }

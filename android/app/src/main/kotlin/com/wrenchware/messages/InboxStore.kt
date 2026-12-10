@@ -1184,12 +1184,6 @@ class InboxStore(application: Application) : AndroidViewModel(application), com.
         } finally { bitmap.recycle() }
     }
 
-    /** Whether Delete… is offered: not a merged conversation, and not Instagram, which deletes nothing from here (the PC's OffersDelete). */
-    fun canDelete(chat: Chat) = !chat.merged && chat.members.singleOrNull()?.service.let { it != Service.Instagram && it != Service.Hermes }
-
-    /** One person's Google Messages conversation: Google blocks a number, and its action reports it at the same time (the PC's OffersBlock). */
-    fun canBlock(chat: Chat) = !chat.spam && !chat.merged && !chat.group && chat.members.singleOrNull()?.service == Service.GoogleMessages
-
     /** Deletes [id] from its service, once; false, with words said why, when it was refused or its outcome is unknown. */
     suspend fun deleteChat(id: String): Boolean = live?.deleteChat(id) ?: false
 

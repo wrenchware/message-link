@@ -67,7 +67,6 @@ import com.wrenchware.messages.protocol.MessagesPageParams
 import com.wrenchware.messages.protocol.Methods
 import com.wrenchware.messages.protocol.OpState
 import com.wrenchware.messages.protocol.OpStatus
-import com.wrenchware.messages.protocol.OutcomeUnknown
 import com.wrenchware.messages.protocol.AttachmentCaptionSupport
 import com.wrenchware.messages.protocol.AttachmentFileParams
 import com.wrenchware.messages.protocol.AttachmentMeta
@@ -353,6 +352,18 @@ class LiveInbox(
         },
         log,
     )
+
+    /** The changes a person makes to a conversation or a message (ConversationActions), each asked once through the session. */
+    private val actions = ConversationActions(object : ActionPort {
+        override suspend fun <T> change(operationId: String, method: String, params: kotlinx.serialization.json.JsonObject, answer: kotlinx.serialization.DeserializationStrategy<T>): T =
+            session.change(operationId, method, params, answer)
+    }) { log(it) }
+
+    /** Says what a person is told of [this] (nothing for one made), and gives it back. */
+    private fun <T> ActionOutcome<T>.said(): ActionOutcome<T> = also { outcome -> outcome.words?.let { noticeFlow.tryEmit(it) } }
+
+    /** What [id] offers, by its row where the list holds one. */
+    private fun offersOf(id: String) = summaries[id]?.let { ConversationActions.offers(it) } ?: ConversationActions.offers(id)
 
     /** Each send from Send until it is settled (Sends), through the session, the kept sends and this inbox's drafts and rows. */
     private val lifecycle = Sends(
@@ -1812,18 +1823,13 @@ class LiveInbox(
             session.read(Methods.ContactsFindDirect, paramsOf(FindDirectParams(listOf(contact))), FindDirectResult.serializer()).chats.firstOrNull()
         }.getOrNull()
         if (known != null) return opened(known)
-        val operation = ProtocolSession.newOperationId()
-        return try {
-            opened(session.change(operation, Methods.ContactsStartDirect, paramsOf(StartDirectParams(operation, contact, allowInvite = false)), ChatSummary.serializer()))
-        } catch (e: ServerRefused) {
-            if (e.error.code == ErrorCodes.FirstMessageRequired) Started.NeedsFirstMessage(e.error.message)
-            else Started.Failed(e.error.message.ifBlank { COULD_NOT_START })
-        } catch (e: OutcomeUnknown) {
-            Started.Failed(START_UNKNOWN)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Started.Failed(COULD_NOT_START)
+        val params = { operation: String -> paramsOf(StartDirectParams(operation, contact, allowInvite = false)) }
+        return when (val outcome = actions.run(ConversationActions.StartDirect, Methods.ContactsStartDirect, params, ChatSummary.serializer())) {
+            // Opened with no answer to say which conversation: it is in the list.
+            is ActionOutcome.Done -> outcome.answer?.let { opened(it) } ?: Started.Unsure(START_UNKNOWN)
+            is ActionOutcome.Refused ->
+                if (outcome.error?.code == ErrorCodes.FirstMessageRequired) Started.NeedsFirstMessage(outcome.error.message) else Started.Failed(outcome.words)
+            is ActionOutcome.Unknown -> Started.Failed(outcome.words)
         }
     }
 
@@ -1832,39 +1838,21 @@ class LiveInbox(
      * went, so it is reported and never sent again.
      */
     suspend fun startWithMessage(contact: ContactPerson, text: String): Started = lasting("first:" + contact.id) {
-        val operation = ProtocolSession.newOperationId()
-        try {
-            opened(session.change(operation, Methods.ContactsStartWithMessage, paramsOf(StartWithMessageParams(operation, contact, text.trim())), ChatSummary.serializer()))
-        } catch (e: ServerRefused) {
-            if (e.error.done) Started.Unsure(FIRST_MESSAGE_WENT) else Started.Failed(e.error.message.ifBlank { COULD_NOT_START })
-        } catch (e: OutcomeUnknown) {
-            Started.Unsure(FIRST_MESSAGE_UNKNOWN)
-        } catch (e: kotlinx.serialization.SerializationException) {
-            Started.Unsure(FIRST_MESSAGE_WENT)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            // Whether it left is not known: the same as a lost answer.
-            Started.Unsure(FIRST_MESSAGE_UNKNOWN)
-        }
+        val params = { operation: String -> paramsOf(StartWithMessageParams(operation, contact, text.trim())) }
+        created(actions.run(ConversationActions.FirstMessage, Methods.ContactsStartWithMessage, params, ChatSummary.serializer()), FIRST_MESSAGE_WENT)
     }
 
     /** Makes a group, seen by everyone in it at once; made once, never asked again: a lost answer may mean it was made. */
     suspend fun createGroup(accountId: String, people: List<ContactPerson>, title: String): Started = lasting("group:$accountId:" + people.map { it.id }.sorted().joinToString(",")) {
-        val operation = ProtocolSession.newOperationId()
-        try {
-            opened(session.change(operation, Methods.GroupsCreate, paramsOf(GroupCreateParams(operation, accountId, people, title.trim())), ChatSummary.serializer()))
-        } catch (e: ServerRefused) {
-            if (e.error.done) Started.Unsure(GROUP_MADE) else Started.Failed(e.error.message.ifBlank { COULD_NOT_CREATE_GROUP })
-        } catch (e: OutcomeUnknown) {
-            Started.Unsure(GROUP_UNKNOWN)
-        } catch (e: kotlinx.serialization.SerializationException) {
-            Started.Unsure(GROUP_MADE)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Started.Unsure(GROUP_UNKNOWN)
-        }
+        val params = { operation: String -> paramsOf(GroupCreateParams(operation, accountId, people, title.trim())) }
+        created(actions.run(ConversationActions.CreateGroup, Methods.GroupsCreate, params, ChatSummary.serializer()), GROUP_MADE)
+    }
+
+    // What a first message or a group came to: made with no answer to open, it is said ([made]) and never asked again; one that may have been made too.
+    private suspend fun created(outcome: ActionOutcome<ChatSummary>, made: String): Started = when (outcome) {
+        is ActionOutcome.Done -> outcome.answer?.let { opened(it) } ?: Started.Unsure(made)
+        is ActionOutcome.Refused -> Started.Failed(outcome.words)
+        is ActionOutcome.Unknown -> Started.Unsure(outcome.words)
     }
 
     /**
@@ -1973,23 +1961,8 @@ class LiveInbox(
      */
     fun newHermesConversation(chatId: String) = scope.launch {
         if (!isHermes(chatId)) return@launch
-        val operation = ProtocolSession.newOperationId()
-        try {
-            session.change(operation, Methods.HermesNewConversation, paramsOf(HermesChatParams(operation, chatId)), kotlinx.serialization.json.JsonElement.serializer())
-            log("live hermes new conversation outcome=done")
-        } catch (e: ServerRefused) {
-            log("live hermes new conversation outcome=refused code=${e.error.code}")
-            if (!e.error.done) noticeFlow.tryEmit(e.error.message.ifBlank { COULD_NOT_START_OVER })
-        } catch (e: OutcomeUnknown) {
-            log("live hermes new conversation outcome=unknown")
-            noticeFlow.tryEmit(START_OVER_UNKNOWN)
-        } catch (e: kotlinx.serialization.SerializationException) {
-            // Done; only its answer could not be read.
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            noticeFlow.tryEmit(COULD_NOT_START_OVER)
-        }
+        val params = { operation: String -> paramsOf(HermesChatParams(operation, chatId)) }
+        actions.run(ConversationActions.HermesStartOver, Methods.HermesNewConversation, params, kotlinx.serialization.json.JsonElement.serializer()).said()
     }
 
     /**
@@ -1999,28 +1972,11 @@ class LiveInbox(
      */
     suspend fun answerHermesApproval(chatId: String, messageId: String, approve: Boolean): String? = withContext(scope.coroutineContext) {
         if (!isHermes(chatId)) return@withContext null
-        val operation = ProtocolSession.newOperationId()
-        val choice = if (approve) "once" else "deny"
-        try {
-            val answer = session.change(operation, Methods.HermesAnswerApproval, paramsOf(HermesApprovalParams(operation, chatId, messageId, approve)), HermesApprovalAnswer.serializer())
-            log("live hermes approval choice=$choice outcome=done state=${answer.state.takeIf { s -> s.all { it in 'a'..'z' } } ?: "none"}")
-            answer.state
-        } catch (e: ServerRefused) {
-            log("live hermes approval choice=$choice outcome=refused code=${e.error.code}")
-            if (!e.error.done) noticeFlow.tryEmit(e.error.message.ifBlank { COULD_NOT_ANSWER })
-            null
-        } catch (e: OutcomeUnknown) {
-            log("live hermes approval choice=$choice outcome=unknown")
-            noticeFlow.tryEmit(ANSWER_UNKNOWN)
-            null
-        } catch (e: kotlinx.serialization.SerializationException) {
-            null
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            noticeFlow.tryEmit(COULD_NOT_ANSWER)
-            null
-        }
+        val params = { operation: String -> paramsOf(HermesApprovalParams(operation, chatId, messageId, approve)) }
+        val outcome = actions.run(ConversationActions.HermesApproval, Methods.HermesAnswerApproval, params, HermesApprovalAnswer.serializer()).said()
+        val state = (outcome as? ActionOutcome.Done)?.answer?.state
+        log("live hermes approval choice=${if (approve) "once" else "deny"} state=${state?.takeIf { s -> s.all { it in 'a'..'z' } } ?: "none"}")
+        state
     }
 
     /**
@@ -2028,40 +1984,24 @@ class LiveInbox(
      * row, which every device draws, follows. Refused, the server's words are shown; an answer lost is said, and never asked again (the row tells).
      */
     suspend fun createRepeat(chatId: String, text: String, days: Int, minute: Int): Boolean = withContext(scope.coroutineContext) {
-        val operation = ProtocolSession.newOperationId()
-        repeatChange(Methods.RepeatsCreate, operation, paramsOf(RepeatCreateParams(operation, chatId, text, days, minute)), REPEAT_NOT_MADE, REPEAT_CREATE_UNKNOWN)
+        repeatChange(ConversationActions.RepeatCreate, Methods.RepeatsCreate) { operation -> paramsOf(RepeatCreateParams(operation, chatId, text, days, minute)) }
     }
 
     /** Stops the repeat [id]; true when the server took it off. */
     suspend fun cancelRepeat(id: String): Boolean = withContext(scope.coroutineContext) {
-        val operation = ProtocolSession.newOperationId()
-        repeatChange(Methods.RepeatsCancel, operation, paramsOf(RepeatCancelParams(operation, id)), REPEAT_NOT_CANCELLED, REPEAT_CANCEL_UNKNOWN)
+        repeatChange(ConversationActions.RepeatCancel, Methods.RepeatsCancel) { operation -> paramsOf(RepeatCancelParams(operation, id)) }
     }
 
-    private suspend fun repeatChange(method: String, operation: String, params: kotlinx.serialization.json.JsonObject, failed: String, unknown: String): Boolean {
-        val kind = method.substringAfter('.')
-        return try {
-            val answer = session.change(operation, method, params, RepeatAnswer.serializer())
-            log("live repeat $kind outcome=${if (answer.status == RepeatStatus.Done) "done" else "refused"}")
-            if (answer.status != RepeatStatus.Done) noticeFlow.tryEmit(answer.message?.ifBlank { null } ?: failed)
-            answer.status == RepeatStatus.Done
-        } catch (e: ServerRefused) {
-            log("live repeat $kind outcome=refused code=${e.error.code}")
-            if (!e.error.done) noticeFlow.tryEmit(e.error.message.ifBlank { failed })
-            e.error.done
-        } catch (e: OutcomeUnknown) {
-            log("live repeat $kind outcome=unknown")
-            noticeFlow.tryEmit(unknown)
-            false
-        } catch (e: kotlinx.serialization.SerializationException) {
-            noticeFlow.tryEmit(unknown)
-            false
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            noticeFlow.tryEmit(failed)
-            false
-        }
+    // The answer is read here, not by the run: a repeat's answer can itself say refused, so one that came and could not be read is unknown, not done.
+    private suspend fun repeatChange(action: Action, method: String, params: (String) -> kotlinx.serialization.json.JsonObject): Boolean {
+        val outcome = actions.run(action, method, params, kotlinx.serialization.json.JsonElement.serializer()).said() as? ActionOutcome.Done ?: return false
+        // Done with no answer: the server said it went through.
+        val came = outcome.answer ?: return true
+        val answer = runCatching { WireJson.decodeFromJsonElement(RepeatAnswer.serializer(), came) }.getOrNull()
+        if (answer == null) noticeFlow.tryEmit(action.unknown)
+        else if (answer.status != RepeatStatus.Done) noticeFlow.tryEmit(answer.message?.ifBlank { null } ?: action.refused)
+        log("live repeat ${action.kind} answer=${answer?.status?.let { if (it == RepeatStatus.Done) "done" else "refused" } ?: "unreadable"}")
+        return answer?.status == RepeatStatus.Done
     }
 
     /**
@@ -2095,33 +2035,16 @@ class LiveInbox(
         val chatId = membersOf(id).firstOrNull { member -> heldMessages(member).any { it.id == real } }
         log("live edit found=${chatId != null}")
         chatId ?: return@withContext Edited.Refused.also { noticeFlow.tryEmit(COULD_NOT_EDIT) }
-        val operation = ProtocolSession.newOperationId()
-        try {
-            session.change(operation, Methods.MessagesEdit, paramsOf(EditParams(operation, chatId, real, original, text)), kotlinx.serialization.json.JsonElement.serializer())
-            edited(chatId, real, text)
-        } catch (e: ServerRefused) {
-            if (e.error.done) edited(chatId, real, text) else {
-                log("live edit outcome=refused code=${e.error.code}")
-                noticeFlow.tryEmit(e.error.message.ifBlank { COULD_NOT_EDIT })
-                Edited.Refused
+        val params = { operation: String -> paramsOf(EditParams(operation, chatId, real, original, text)) }
+        when (actions.run(ConversationActions.Edit, Methods.MessagesEdit, params, kotlinx.serialization.json.JsonElement.serializer()).said()) {
+            is ActionOutcome.Done -> {
+                threadCopy.edit(chatId) { messages -> messages.map { if (it.id == real) it.copy(text = text, editedAt = Instant.now()) else it } }
+                publish("edit")
+                Edited.Done
             }
-        } catch (e: OutcomeUnknown) {
-            log("live edit outcome=unknown")
-            noticeFlow.tryEmit((e.cause as? ServerRefused)?.error?.message?.ifBlank { null } ?: EDIT_UNKNOWN)
-            Edited.Unknown
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            noticeFlow.tryEmit(COULD_NOT_EDIT)
-            Edited.Refused
+            is ActionOutcome.Refused -> Edited.Refused
+            is ActionOutcome.Unknown -> Edited.Unknown
         }
-    }
-
-    private fun edited(chatId: String, messageId: String, text: String): Edited {
-        log("live edit outcome=done")
-        threadCopy.edit(chatId) { messages -> messages.map { if (it.id == messageId) it.copy(text = text, editedAt = Instant.now()) else it } }
-        publish("edit")
-        return Edited.Done
     }
 
     suspend fun deleteMessage(id: String, messageId: String, forEveryone: Boolean): Boolean = withContext(confined) {
@@ -2129,48 +2052,29 @@ class LiveInbox(
         val chatId = membersOf(id).firstOrNull { member -> heldMessages(member).any { it.id == real } }
         log("live delete everyone=$forEveryone found=${chatId != null}")
         chatId ?: return@withContext false
-        val operation = ProtocolSession.newOperationId()
-        // Shown at once: gone for this account, or drawn deleted for everyone as a service that keeps the row draws it. A refusal, or no answer, puts the message back as it was, and the server's copy says from there.
+        // Shown at once: gone for this account, or drawn deleted for everyone as a service that keeps the row draws it. A refusal, no answer or a cut-short
+        // call puts the message back as it was, and the server's copy says from there; one with no answer is never asked again.
         val before = threadCopy.messagesOf(chatId)?.firstOrNull { it.id == real }
-        threadCopy.edit(chatId) { messages ->
-            if (forEveryone) messages.map { if (it.id == real) it.copy(isDeleted = true) else it } else messages.filter { it.id != real }
-        }
+        val shown = ShownAhead(
+            show = {
+                threadCopy.edit(chatId) { messages ->
+                    if (forEveryone) messages.map { if (it.id == real) it.copy(isDeleted = true) else it } else messages.filter { it.id != real }
+                }
+                publish("delete")
+            },
+            putBack = {
+                if (before != null) {
+                    threadCopy.edit(chatId) { messages -> Pages.with(messages.filter { it.id != real }, before, WholeHistory.order) }
+                    publish("delete_undone")
+                }
+            },
+        )
+        val params = { operation: String -> paramsOf(DeleteParams(operation, chatId, real, forEveryone)) }
+        val outcome = actions.run(ConversationActions.DeleteMessage, Methods.MessagesDelete, params, kotlinx.serialization.json.JsonElement.serializer(), shown).said()
+        if (outcome !is ActionOutcome.Done) return@withContext false
+        if (!forEveryone) threadCopy.edit(chatId) { messages -> messages.filter { it.id != real } }
         publish("delete")
-        fun gone() {
-            log("live delete outcome=done")
-            if (!forEveryone) threadCopy.edit(chatId) { messages -> messages.filter { it.id != real } }
-            publish("delete")
-        }
-        fun undo() {
-            val was = before ?: return
-            threadCopy.edit(chatId) { messages -> Pages.with(messages.filter { it.id != real }, was, WholeHistory.order) }
-            publish("delete_undone")
-        }
-        try {
-            session.change(operation, Methods.MessagesDelete, paramsOf(DeleteParams(operation, chatId, real, forEveryone)), kotlinx.serialization.json.JsonElement.serializer())
-            gone()
-            true
-        } catch (e: ServerRefused) {
-            if (e.error.done) { gone(); true } else {
-                log("live delete outcome=refused code=${e.error.code}")
-                undo()
-                noticeFlow.tryEmit(e.error.message.ifBlank { COULD_NOT_DELETE })
-                false
-            }
-        } catch (e: OutcomeUnknown) {
-            // Never sent again: whether it went shows in the conversation, as the server's copy says it.
-            log("live delete outcome=unknown")
-            undo()
-            noticeFlow.tryEmit((e.cause as? ServerRefused)?.error?.message?.ifBlank { null } ?: DELETE_UNKNOWN)
-            false
-        } catch (e: CancellationException) {
-            undo()
-            throw e
-        } catch (e: Exception) {
-            undo()
-            noticeFlow.tryEmit(COULD_NOT_DELETE)
-            false
-        }
+        true
     }
 
     suspend fun actionOptions(id: String, messageId: String): MessageActionOptions? = withContext(confined) {
@@ -2207,29 +2111,18 @@ class LiveInbox(
         if (!remove && !options.canAdd(emoji)) return@launch
         val before = heldMessages(chatId).firstOrNull { it.id == real }?.reactions?.map { it.key }.orEmpty()
         val asked = Reacting(key, remove, before)
-        reacting[real] = asked
-        publish(listOf(chatId), "react")
-        val operationId = ProtocolSession.newOperationId()
-        val went = try {
-            session.change(operationId, Methods.MessagesReact, paramsOf(ReactParams(operationId, chatId, real, key, remove)), kotlinx.serialization.json.JsonElement.serializer())
-            true
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: ServerRefused) {
-            if (!e.error.done) noticeFlow.tryEmit(e.error.message.ifBlank { COULD_NOT_REACT })
-            e.error.done
-        } catch (e: Exception) {
-            // Lost on the way (OutcomeUnknown among them): the service's copy says whether it went.
-            null
-        }
-        if (went == false) {
-            log("live react outcome=refused")
-            if (reacting.remove(real, asked)) publish(listOf(chatId), "react")
+        fun drawnOver() { if (reacting.remove(real, asked)) publish(listOf(chatId), "react") }
+        // Lost on the way, it stays drawn: the service's copy says whether it went.
+        val shown = ShownAhead(show = { reacting[real] = asked; publish(listOf(chatId), "react") }, putBack = ::drawnOver, heldWhileUnknown = true)
+        val params = { operation: String -> paramsOf(ReactParams(operation, chatId, real, key, remove)) }
+        val outcome = actions.run(ConversationActions.React, Methods.MessagesReact, params, kotlinx.serialization.json.JsonElement.serializer(), shown)
+        if (outcome is ActionOutcome.Refused) {
+            noticeFlow.tryEmit(outcome.words)
             return@launch
         }
         // Its copy normally follows within a second; one that never changes stops being drawn over.
         delay(REACTING_MS)
-        if (reacting.remove(real, asked)) publish(listOf(chatId), "react")
+        drawnOver()
     }
 
     // ---- The person's own settings, shared with every device (ConversationPreferences, the merges, labels, names and photos) ----
@@ -2271,34 +2164,23 @@ class LiveInbox(
      * not (a Messenger chat shown back in the inbox while it stays in Messenger's archive).
      */
     suspend fun archive(id: String, archived: Boolean): Boolean = withContext(scope.coroutineContext) {
-        if (isMerge(id)) return@withContext writeShared("archive") { setMergeFields(id, mapOf("Archived" to JsonPrimitive(archived))) }
-        if (!ConversationPreferences.canArchive(id)) return@withContext false
-        if (ConversationPreferences.archivesHere(id)) {
-            return@withContext writeShared("archive") { apply(id, ConversationPreferences.archiveHere(profile!!, id, archived, Instant.now())) }
-        }
-        val operationId = ProtocolSession.newOperationId()
-        try {
-            val chat = session.change(operationId, Methods.ChatsSet, paramsOf(ChatSetParams(operationId, id, ChatSetting.Archived, archived)), ChatSummary.serializer())
-            summaries.changedHere(id, chat)
-            publish("archive")
-            true
-        } catch (e: ServerRefused) {
-            noticeFlow.tryEmit(e.error.message.ifBlank { COULD_NOT_ARCHIVE })
-            false
-        } catch (e: OutcomeUnknown) {
-            // The server's own words where it gave some ("Messenger didn't confirm the move").
-            noticeFlow.tryEmit((e.cause as? ServerRefused)?.error?.message?.ifBlank { null } ?: ARCHIVE_UNKNOWN)
-            false
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            noticeFlow.tryEmit(COULD_NOT_ARCHIVE)
-            false
+        when (offersOf(id).archive) {
+            ArchivePlace.None -> false
+            ArchivePlace.KeptHere ->
+                if (isMerge(id)) writeShared("archive") { setMergeFields(id, mapOf("Archived" to JsonPrimitive(archived))) }
+                else writeShared("archive") { apply(id, ConversationPreferences.archiveHere(profile!!, id, archived, Instant.now())) }
+            ArchivePlace.OnService -> chatSet(ConversationActions.Archive, id, ChatSetting.Archived, archived, "archive") { it.copy(isArchived = archived) }
         }
     }
 
-    /** Whether [id] can be deleted from here, as the PC offers Delete…: not a merge, and not Instagram, whose helper deletes nothing. */
-    fun canDelete(id: String) = !isMerge(id) && serviceOf(id).let { it != Service.Instagram && it != Service.Hermes }
+    // One of a conversation's settings on its service (chats.set), drawn from the row the server answers with; made with no answer, from the row held, as [made].
+    private suspend fun chatSet(action: Action, id: String, setting: ChatSetting, value: Boolean, why: String, made: (ChatSummary) -> ChatSummary): Boolean {
+        val params = { operation: String -> paramsOf(ChatSetParams(operation, id, setting, value)) }
+        val outcome = actions.run(action, Methods.ChatsSet, params, ChatSummary.serializer()).said() as? ActionOutcome.Done ?: return false
+        (outcome.answer ?: summaries[id]?.let(made))?.let { summaries.changedHere(id, it) }
+        publish(why)
+        return true
+    }
 
     /**
      * Deletes [id] from its service (chats.delete), asked once under its own operation, as the PC's Delete… does: Messenger takes its history on the server
@@ -2306,30 +2188,10 @@ class LiveInbox(
      * was refused or its outcome is unknown; an unknown one is never asked again.
      */
     suspend fun deleteChat(id: String): Boolean = withContext(scope.coroutineContext) {
-        if (!canDelete(id)) return@withContext false
-        val operationId = ProtocolSession.newOperationId()
-        log("live chat delete")
-        try {
-            session.change(operationId, Methods.ChatsDelete, paramsOf(ChatMutationParams(operationId, id)), kotlinx.serialization.json.JsonElement.serializer())
-        } catch (e: ServerRefused) {
-            if (!e.error.done) {
-                log("live chat delete outcome=refused code=${e.error.code}")
-                noticeFlow.tryEmit(e.error.message.ifBlank { COULD_NOT_DELETE_CHAT })
-                return@withContext false
-            }
-        } catch (e: OutcomeUnknown) {
-            log("live chat delete outcome=unknown")
-            noticeFlow.tryEmit((e.cause as? ServerRefused)?.error?.message?.ifBlank { null } ?: DELETE_CHAT_UNKNOWN)
-            return@withContext false
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: kotlinx.serialization.SerializationException) {
-            // Done, and only its answer could not be read.
-        } catch (e: Exception) {
-            noticeFlow.tryEmit(COULD_NOT_DELETE_CHAT)
-            return@withContext false
-        }
-        log("live chat delete outcome=done")
+        if (!offersOf(id).delete) return@withContext false
+        val params = { operation: String -> paramsOf(ChatMutationParams(operation, id)) }
+        val outcome = actions.run(ConversationActions.DeleteChat, Methods.ChatsDelete, params, kotlinx.serialization.json.JsonElement.serializer()).said()
+        if (outcome !is ActionOutcome.Done) return@withContext false
         summaries.changedHere(id, null)
         forgetSaved(id)
         threadCopy.forget(id, stale = false)
@@ -2339,27 +2201,11 @@ class LiveInbox(
         true
     }
 
-    /** Not spam (or spam), on the service (chats.set Spam), as the PC's Not spam is; false, with words saying why, when it did not take it. */
+    /** Block and report spam, or Not spam, on the service (chats.set Spam), as the PC's are; false, with words saying why, when it did not take it. */
     suspend fun setSpam(id: String, spam: Boolean): Boolean = withContext(scope.coroutineContext) {
-        if (isMerge(id) || serviceOf(id).let { it == Service.Instagram || it == Service.Hermes }) return@withContext false
-        val operationId = ProtocolSession.newOperationId()
-        try {
-            val chat = session.change(operationId, Methods.ChatsSet, paramsOf(ChatSetParams(operationId, id, ChatSetting.Spam, spam)), ChatSummary.serializer())
-            summaries.changedHere(id, chat)
-            publish("spam")
-            true
-        } catch (e: ServerRefused) {
-            noticeFlow.tryEmit(e.error.message.ifBlank { COULD_NOT_CHANGE_SPAM })
-            false
-        } catch (e: OutcomeUnknown) {
-            noticeFlow.tryEmit((e.cause as? ServerRefused)?.error?.message?.ifBlank { null } ?: SPAM_UNKNOWN)
-            false
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            noticeFlow.tryEmit(COULD_NOT_CHANGE_SPAM)
-            false
-        }
+        val offers = offersOf(id)
+        if (if (spam) !offers.block else !offers.notSpam) return@withContext false
+        chatSet(ConversationActions.Spam, id, ChatSetting.Spam, spam, "spam") { it.copy(isSpam = spam) }
     }
 
     /** Pins or unpins: a merge's own setting, or this device's pin with the conversation first in the pinned order (merges are not in the order). */

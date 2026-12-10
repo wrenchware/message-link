@@ -67,9 +67,6 @@ object ConversationPreferences {
     /** Whether [chatId]'s archive is the person's devices' own row: Instagram's. */
     fun archivesHere(chatId: String): Boolean = serviceOf(chatId)?.archivesHere == true
 
-    /** Whether [chatId] can be archived at all: not a Hermes conversation, which no device archives. */
-    fun canArchive(chatId: String): Boolean = !isHermes(chatId)
-
     /** The archive rows of [chats] an arrival has lifted, to delete: gone, a reply sent afterwards can't put the conversation back in Archived. */
     fun lifted(profile: String, chats: Collection<ChatSummary>, view: SharedView): List<String> = chats.filter { chat ->
         archivesHere(chat.id) && row(view, chat.id, ARCHIVED)?.takeIf { it.value }?.at?.let { arrivedSince(chat, it) } == true

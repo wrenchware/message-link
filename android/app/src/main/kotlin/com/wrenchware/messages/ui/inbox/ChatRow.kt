@@ -101,8 +101,8 @@ fun ChatRow(
     SwipeToDismissBox(
         state = swipe,
         modifier = modifier,
-        enableDismissFromStartToEnd = chat.canArchive,
-        enableDismissFromEndToStart = chat.canArchive,
+        enableDismissFromStartToEnd = chat.offers.canArchive,
+        enableDismissFromEndToStart = chat.offers.canArchive,
         backgroundContent = {
             // The archive mark sits where the avatar was, on whichever side the row leaves from.
             val fromStart = swipe.dismissDirection == SwipeToDismissBoxValue.StartToEnd
@@ -134,7 +134,7 @@ fun ChatRow(
             Modifier.background(surface)
                 .semantics {
                     this.selected = isSelected
-                    if (chat.canArchive) customActions = listOf(CustomAccessibilityAction(archiveWords) { scope.launch { onArchive() }; true })
+                    if (chat.offers.canArchive) customActions = listOf(CustomAccessibilityAction(archiveWords) { scope.launch { onArchive() }; true })
                 }
                 .combinedClickable(onClick = onOpen, onLongClick = onActions, onLongClickLabel = "Conversation options"),
         ) {

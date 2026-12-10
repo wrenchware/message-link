@@ -18,7 +18,7 @@ enum class Service(val title: String) {
 
     /** Private reading is a choice only where the service hears of a read or of typing; Hermes hears of neither. */
     val privateReading get() = this != Hermes
-    /** Archived on the person's devices only, as Instagram does not archive from here. Hermes is never archived (ConversationPreferences.canArchive). */
+    /** Archived on the person's devices only, as Instagram does not archive from here. Hermes is never archived (ConversationActions.offers). */
     val archivesHere get() = this == Instagram
     /**
      * Every read is a request on the real account out of a budget (Instagram's, as the server's HistoryFacts.ReadsCostBudget says): nothing is read ahead
@@ -256,8 +256,8 @@ data class Chat(
     val spam: Boolean = false,
     /** Where it sits among the pinned conversations, as the person ordered them; lower first. */
     val pinRank: Int = Int.MAX_VALUE,
-    /** Whether a swipe can archive it from the phone: a merged conversation's archive is a shared row. */
-    val canArchive: Boolean = true,
+    /** What its menu and a swipe offer of archive, delete, block and Not spam (ConversationActions.offers); none for a row drawn for Saved alone. */
+    val offers: com.wrenchware.messages.live.ConversationOffers = com.wrenchware.messages.live.ConversationOffers.None,
     /** Whether it can be merged with another conversation (one person, not spam, not merged already: the PC's CanMerge); false in the sample. */
     val canMerge: Boolean = false,
     /**

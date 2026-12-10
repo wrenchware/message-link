@@ -71,8 +71,8 @@ class HermesTest {
     // No device archives a Hermes conversation: the phone offers no Archive, and an archive row another build left on one is ignored.
     @Test fun isNeverArchived() {
         assertFalse(Service.Hermes.archivesHere)
-        assertFalse(ConversationPreferences.canArchive("hermes:a"))
-        assertTrue(ConversationPreferences.canArchive("instagram:a") && ConversationPreferences.archivesHere("instagram:a"))
+        assertFalse(ConversationActions.offers("hermes:a").canArchive)
+        assertTrue(ConversationActions.offers("instagram:a").canArchive && ConversationPreferences.archivesHere("instagram:a"))
         assertFalse(ConversationPreferences.archivesHere("messenger:a"))
     }
 

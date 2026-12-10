@@ -1,0 +1,501 @@
+{
+  "about": "What a conversation offers of the changes made to it on its service, or in their place: Archive (on the service, kept on the person's devices, or none), Delete, Block and report spam, and Not spam. Held by the PC's ConversationActions.Offers (ConversationActionsChecks) and the phone's ConversationActions.offers (ConversationActionsTest), so the two never offer different actions for one conversation. A case's chat is a conversation as the server lists it: its id, its network, type (single when left out), and whether it is spam, archived or a call record. Pin, mute, unread and Remind me later are conversation-preferences-cases.json.",
+  "cases": [
+    {
+      "name": "Google Messages, one person",
+      "chat": {
+        "id": "google-direct:conv",
+        "network": "Google Messages"
+      },
+      "expect": {
+        "archive": "onService",
+        "delete": true,
+        "block": true,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "Google Messages, a group",
+      "chat": {
+        "id": "google-direct:conv",
+        "network": "Google Messages",
+        "type": "group"
+      },
+      "expect": {
+        "archive": "onService",
+        "delete": true,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "Google Messages, in spam",
+      "chat": {
+        "id": "google-direct:conv",
+        "network": "Google Messages",
+        "spam": true
+      },
+      "expect": {
+        "archive": "onService",
+        "delete": true,
+        "block": false,
+        "notSpam": true
+      }
+    },
+    {
+      "name": "Google Messages, archived",
+      "chat": {
+        "id": "google-direct:conv",
+        "network": "Google Messages",
+        "archived": true
+      },
+      "expect": {
+        "archive": "onService",
+        "delete": true,
+        "block": true,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "Google Messages, a call record",
+      "chat": {
+        "id": "google-direct:conv",
+        "network": "Google Messages",
+        "callHistory": true
+      },
+      "expect": {
+        "archive": "onService",
+        "delete": true,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "Messenger, one person",
+      "chat": {
+        "id": "messenger:conv",
+        "network": "Messenger"
+      },
+      "expect": {
+        "archive": "onService",
+        "delete": true,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "Messenger, a group",
+      "chat": {
+        "id": "messenger:conv",
+        "network": "Messenger",
+        "type": "group"
+      },
+      "expect": {
+        "archive": "onService",
+        "delete": true,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "Messenger, in spam",
+      "chat": {
+        "id": "messenger:conv",
+        "network": "Messenger",
+        "spam": true
+      },
+      "expect": {
+        "archive": "onService",
+        "delete": true,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "Messenger, archived",
+      "chat": {
+        "id": "messenger:conv",
+        "network": "Messenger",
+        "archived": true
+      },
+      "expect": {
+        "archive": "onService",
+        "delete": true,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "Messenger, a call record",
+      "chat": {
+        "id": "messenger:conv",
+        "network": "Messenger",
+        "callHistory": true
+      },
+      "expect": {
+        "archive": "onService",
+        "delete": true,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "Google Voice, one person",
+      "chat": {
+        "id": "gvoice:0123456789abcdef:t.1",
+        "network": "Google Voice"
+      },
+      "expect": {
+        "archive": "onService",
+        "delete": true,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "Google Voice, a group",
+      "chat": {
+        "id": "gvoice:0123456789abcdef:t.1",
+        "network": "Google Voice",
+        "type": "group"
+      },
+      "expect": {
+        "archive": "onService",
+        "delete": true,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "Google Voice, in spam",
+      "chat": {
+        "id": "gvoice:0123456789abcdef:t.1",
+        "network": "Google Voice",
+        "spam": true
+      },
+      "expect": {
+        "archive": "onService",
+        "delete": true,
+        "block": false,
+        "notSpam": true
+      }
+    },
+    {
+      "name": "Google Voice, archived",
+      "chat": {
+        "id": "gvoice:0123456789abcdef:t.1",
+        "network": "Google Voice",
+        "archived": true
+      },
+      "expect": {
+        "archive": "onService",
+        "delete": true,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "Google Voice, a call record",
+      "chat": {
+        "id": "gvoice:0123456789abcdef:t.1",
+        "network": "Google Voice",
+        "callHistory": true
+      },
+      "expect": {
+        "archive": "onService",
+        "delete": true,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "Instagram, one person",
+      "chat": {
+        "id": "instagram:acct:chat:conv",
+        "network": "Instagram"
+      },
+      "expect": {
+        "archive": "keptHere",
+        "delete": false,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "Instagram, a group",
+      "chat": {
+        "id": "instagram:acct:chat:conv",
+        "network": "Instagram",
+        "type": "group"
+      },
+      "expect": {
+        "archive": "keptHere",
+        "delete": false,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "Instagram, in spam",
+      "chat": {
+        "id": "instagram:acct:chat:conv",
+        "network": "Instagram",
+        "spam": true
+      },
+      "expect": {
+        "archive": "keptHere",
+        "delete": false,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "Instagram, archived",
+      "chat": {
+        "id": "instagram:acct:chat:conv",
+        "network": "Instagram",
+        "archived": true
+      },
+      "expect": {
+        "archive": "keptHere",
+        "delete": false,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "Instagram, a call record",
+      "chat": {
+        "id": "instagram:acct:chat:conv",
+        "network": "Instagram",
+        "callHistory": true
+      },
+      "expect": {
+        "archive": "keptHere",
+        "delete": false,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "Hermes, one person",
+      "chat": {
+        "id": "hermes:agent:thread",
+        "network": "Hermes"
+      },
+      "expect": {
+        "archive": "none",
+        "delete": false,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "Hermes, a group",
+      "chat": {
+        "id": "hermes:agent:thread",
+        "network": "Hermes",
+        "type": "group"
+      },
+      "expect": {
+        "archive": "none",
+        "delete": false,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "Hermes, in spam",
+      "chat": {
+        "id": "hermes:agent:thread",
+        "network": "Hermes",
+        "spam": true
+      },
+      "expect": {
+        "archive": "none",
+        "delete": false,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "Hermes, archived",
+      "chat": {
+        "id": "hermes:agent:thread",
+        "network": "Hermes",
+        "archived": true
+      },
+      "expect": {
+        "archive": "none",
+        "delete": false,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "Hermes, a call record",
+      "chat": {
+        "id": "hermes:agent:thread",
+        "network": "Hermes",
+        "callHistory": true
+      },
+      "expect": {
+        "archive": "none",
+        "delete": false,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "a merged conversation, one person",
+      "chat": {
+        "id": "merged:person",
+        "network": ""
+      },
+      "expect": {
+        "archive": "keptHere",
+        "delete": false,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "a merged conversation, a group",
+      "chat": {
+        "id": "merged:person",
+        "network": "",
+        "type": "group"
+      },
+      "expect": {
+        "archive": "keptHere",
+        "delete": false,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "a merged conversation, in spam",
+      "chat": {
+        "id": "merged:person",
+        "network": "",
+        "spam": true
+      },
+      "expect": {
+        "archive": "keptHere",
+        "delete": false,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "a merged conversation, archived",
+      "chat": {
+        "id": "merged:person",
+        "network": "",
+        "archived": true
+      },
+      "expect": {
+        "archive": "keptHere",
+        "delete": false,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "a merged conversation, a call record",
+      "chat": {
+        "id": "merged:person",
+        "network": "",
+        "callHistory": true
+      },
+      "expect": {
+        "archive": "keptHere",
+        "delete": false,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "an id no service owns, one person",
+      "chat": {
+        "id": "synthetic:conv",
+        "network": "Google Messages"
+      },
+      "expect": {
+        "archive": "none",
+        "delete": false,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "an id no service owns, a group",
+      "chat": {
+        "id": "synthetic:conv",
+        "network": "Google Messages",
+        "type": "group"
+      },
+      "expect": {
+        "archive": "none",
+        "delete": false,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "an id no service owns, in spam",
+      "chat": {
+        "id": "synthetic:conv",
+        "network": "Google Messages",
+        "spam": true
+      },
+      "expect": {
+        "archive": "none",
+        "delete": false,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "an id no service owns, archived",
+      "chat": {
+        "id": "synthetic:conv",
+        "network": "Google Messages",
+        "archived": true
+      },
+      "expect": {
+        "archive": "none",
+        "delete": false,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "an id no service owns, a call record",
+      "chat": {
+        "id": "synthetic:conv",
+        "network": "Google Messages",
+        "callHistory": true
+      },
+      "expect": {
+        "archive": "none",
+        "delete": false,
+        "block": false,
+        "notSpam": false
+      }
+    },
+    {
+      "name": "a Hermes thread known by its network alone",
+      "chat": {
+        "id": "google-direct:x",
+        "network": "Hermes"
+      },
+      "expect": {
+        "archive": "none",
+        "delete": false,
+        "block": false,
+        "notSpam": false
+      }
+    }
+  ]
+}

@@ -251,17 +251,17 @@ private fun MainPage(store: InboxStore, chat: Chat, dismiss: () -> Unit, leave: 
     }
     // Instagram doesn't archive from Message Link, so its conversation alone is archived on the person's devices only. Hermes is never archived.
     val service = if (chat.merged) null else chat.members.singleOrNull()?.service
-    if (chat.canArchive) Action(
+    if (chat.offers.canArchive) Action(
         if (chat.archived) Symbols.Unarchive else Symbols.Archive,
         if (chat.archived) "Unarchive" else if (service?.archivesHere == true) "Archive on your devices" else "Archive", "actions.archive",
     ) { store.setArchived(chat.id, !chat.archived); dismiss() }
-    // Out of the service's spam, as the PC's Not spam; neither Instagram's spam nor Hermes's is changed from here.
-    if (chat.spam && service != Service.Instagram && service != Service.Hermes) Action(Symbols.Report, "Not spam", "actions.notspam") {
+    // What each conversation offers is ConversationActions.offers, which the PC is held to as well.
+    if (chat.offers.notSpam) Action(Symbols.Report, "Not spam", "actions.notspam") {
         store.setSpamSoon(chat.id, false)
         dismiss()
     }
-    if (store.canBlock(chat)) Action(Symbols.Report, "Block and report spam…", "actions.block", block)
-    if (store.canDelete(chat)) {
+    if (chat.offers.block) Action(Symbols.Report, "Block and report spam…", "actions.block", block)
+    if (chat.offers.delete) {
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
         Action(Symbols.Delete, "Delete…", "actions.delete", delete)
     }

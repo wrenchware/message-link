@@ -316,7 +316,7 @@ owner, chosen in this order:
    client must work the rule out itself: `account-health.json`, `thread-copy-cases.json`, `send-answers.json`,
    `shown-unread-cases.json`, `inbox-order-cases.json`, `inbox-view-cases.json`, `row-summary-cases.json`,
    `merge-suggestion-cases.json`, `settlement-cases.json`, `conversation-preferences-cases.json`,
-   `merged-row-cases.json`, `merge-read-cases.json`, `receipt-cases.json`.
+   `merged-row-cases.json`, `merge-read-cases.json`, `receipt-cases.json`, `conversation-offers-cases.json`.
 3. One client, when only that client shows it.
 
 A comment saying a rule works "as the PC does" is not an owner.

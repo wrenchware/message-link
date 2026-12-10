@@ -29,7 +29,7 @@ object InboxSearch {
             if ((hit.chat.id to message.id) in held) return@mapNotNull null
             val chat = bySource[hit.chat.id] ?: memberOf(hit.chat)?.let { member -> Chat(
                 hit.chat.id, hit.chat.title, peopleOf(hit.chat), listOf(member), messages = emptyList(), archived = hit.chat.isArchived, spam = hit.chat.isSpam, group = hit.chat.isGroup,
-                picture = groupPictureOf(hit.chat),
+                picture = groupPictureOf(hit.chat), offers = ConversationActions.offers(hit.chat),
             ) } ?: return@mapNotNull null
             if (!InboxViews.lists(chat, view, searching = true)) return@mapNotNull null
             val shown = messageOf(message, hit.chat)?.takeIf { (!it.note || it.body is Body.Call) && (service == null || it.service == service) } ?: return@mapNotNull null

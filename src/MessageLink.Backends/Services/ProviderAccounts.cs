@@ -55,7 +55,6 @@ internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPr
 
     internal async Task LoadAsync(CancellationToken token = default)
     {
-        Account[] made;
         await gate.WaitAsync(token);
         try
         {
@@ -72,7 +71,7 @@ internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPr
             // Recover a saved session even if the process ended before publishing it. An abandoned attempt has never
             // reached a client.
             var recovered = rows.Where(r => !r.Pending || SessionSaved(r)).Select(r => r with { Pending = false }).ToArray();
-            accounts = made = recovered.Select(Make).ToArray();
+            accounts = recovered.Select(Make).ToArray();
             if (!rows.SequenceEqual(recovered)) await SaveAsync(accounts, token);
             google.ValidateAccount = (id, ct) => BindAsync(null, "google", id, ct);
             messenger.ValidateAccount = (id, ct) => BindAsync(null, "messenger", id, ct);
@@ -80,8 +79,6 @@ internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPr
             loaded = true;
         }
         finally { gate.Release(); }
-        // Outside the gate: an account whose launch ends says so, and whoever hears that may read the set.
-        LaunchSettled(made);
     }
 
     private static bool Supported(string service) => service is "google" or "messenger" or "instagram";
@@ -109,7 +106,6 @@ internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPr
             Volatile.Write(ref accounts, next);
             }
         finally { gate.Release(); }
-        LaunchSettled([made]);
         Changed?.Invoke();
         return made;
     }

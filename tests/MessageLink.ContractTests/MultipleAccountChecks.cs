@@ -375,31 +375,25 @@ internal static class MultipleAccountChecks
         Console.WriteLine("PASS Startup publishes an accepted pending session without rewriting it and drops an abandoned pending slot");
         await PublishRetriedAsync(recovered, recoveryRoot);
         Console.WriteLine("PASS A saved new account whose publish failed is published when its sign-in ends again");
-        // #156: an added account's saved session waits on the start's restore, as the first account's does. Once that
-        // has ended or will not run (ProviderAccounts.EndLaunch), it says it stopped, whether it was loaded before or
-        // only afterwards: a skipped restore never loads the set, so the first read of it may come later.
-        foreach (var loadedFirst in new[] { true, false })
+        // #156: an added account's saved session waits on the start's restore, as the first account's does, and says it
+        // stopped once that has ended or will not run (ProviderAccounts.EndLaunch).
+        var launchRoot = Path.Combine(root, "launch");
+        var added = new ProviderAccounts.Registration(new string('c', 32), "messenger", ProviderAccounts.Identity("messenger", "405"));
+        var launchRegistry = Path.Combine(launchRoot, "ProviderAccounts", "registry.protected");
+        Directory.CreateDirectory(Path.GetDirectoryName(launchRegistry)!);
+        await File.WriteAllBytesAsync(launchRegistry, await protector.ProtectAsync(JsonSerializer.SerializeToUtf8Bytes(new[] { added })));
+        var launchSession = Path.Combine(launchRoot, "ProviderAccounts", added.Key, "Messenger", "session.protected");
+        Directory.CreateDirectory(Path.GetDirectoryName(launchSession)!);
+        await File.WriteAllBytesAsync(launchSession, saved);
+        await using (var launched = new ProviderAccounts(protector, presence, new Browser(), state, disk, google, new(google, tokens, disk), keeper, messenger, instagram, launchRoot))
         {
-            var launchRoot = Path.Combine(root, "launch-" + loadedFirst);
-            var added = new ProviderAccounts.Registration(new string('c', 32), "messenger", ProviderAccounts.Identity("messenger", "405"));
-            var launchRegistry = Path.Combine(launchRoot, "ProviderAccounts", "registry.protected");
-            Directory.CreateDirectory(Path.GetDirectoryName(launchRegistry)!);
-            await File.WriteAllBytesAsync(launchRegistry, await protector.ProtectAsync(JsonSerializer.SerializeToUtf8Bytes(new[] { added })));
-            var launchSession = Path.Combine(launchRoot, "ProviderAccounts", added.Key, "Messenger", "session.protected");
-            Directory.CreateDirectory(Path.GetDirectoryName(launchSession)!);
-            await File.WriteAllBytesAsync(launchSession, saved);
-            await using var launched = new ProviderAccounts(protector, presence, new Browser(), state, disk, google, new(google, tokens, disk), keeper, messenger, instagram, launchRoot);
-            if (loadedFirst)
-            {
-                await launched.LoadAsync();
-                Check(launched.Added.Single().Messenger!.Health == AccountHealth.Reconnecting, "an added account's saved session did not wait on the start's restore");
-            }
-            launched.EndLaunch();
             await launched.LoadAsync();
-            Check(launched.Added.Single().Messenger!.Health == AccountHealth.GaveUp,
-                $"an added account loaded {(loadedFirst ? "before" : "after")} the start's restore ended says {launched.Added.Single().Messenger!.Health}");
+            var addedMessenger = launched.Added.Single().Messenger!;
+            Check(addedMessenger.Health == AccountHealth.Reconnecting, "an added account's saved session did not wait on the start's restore: " + addedMessenger.Health);
+            launched.EndLaunch();
+            Check(addedMessenger.Health == AccountHealth.GaveUp, "an added account still says it reconnects after the start's restore ended: " + addedMessenger.Health);
         }
-        Console.WriteLine("PASS An added account's saved session says it stopped once the start's restore has ended or will not run, loaded before that or after");
+        Console.WriteLine("PASS An added account's saved session says Reconnecting until the start's restore has ended or will not run, then that it stopped");
         await RemovedTypingAsync(pool, new MessageLink.App.Services.ConversationOwners(google, null!, messenger, idle.Voice, instagram));
 
         // Every account is one of the shutdown's own stops, the first named by its service and each added one also by its

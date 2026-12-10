@@ -30,9 +30,9 @@ internal sealed partial class MessengerBackend
         slot.Refusals = MessengerFailure.Refusals;
         slot.Recovery.Serve(HelperRecoveryPolicy.Messenger, new Recoverable(this));
         // The launch's restore reconnects a saved session (RestoreAsync); until it begins, the account says it is on its
-        // way. With nothing saved, its health says not set up whatever this says. The server ends it once its restore
-        // has ended or will not run (ProviderAccounts.EndLaunch).
-        slot.Recovery.ExpectLaunch();
+        // way. The server ends it once its restore has ended or will not run (ProviderAccounts.EndLaunch). An account
+        // with nothing saved yet waits on no restore: its sign-in connects it.
+        if (SessionSaved) slot.Recovery.ExpectLaunch();
         return slot;
     });
 

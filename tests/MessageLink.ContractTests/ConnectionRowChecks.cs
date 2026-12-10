@@ -188,17 +188,20 @@ internal static class ConnectionRowChecks
     }
 
     // Settings > Troubleshooting > Connection health (ConnectionHealthCards): each helper's first account by its service's name, each added
-    // Messenger and Instagram account after it by the name its Connections row gives it, then each Voice number. Restart is on every card whose
+    // account (Google Messages, Messenger, Instagram) after it by the name its Connections row gives it, then each Voice number. Restart is on every card whose
     // account is set up, as the server's state answers for that account's own scope.
     private static void HealthCards()
     {
         const string voiceKey = "0123456789abcdef";
         var sal = Added("Messenger", KeyA, "Sal");
         var art = Added("Instagram", KeyB, "art.account");
+        var phone = Added("Google Messages", KeyB, "Work phone");
         var state = new Server(("messenger:", true, true), ($"messenger:account:{KeyA}:", false, true), ($"instagram:account:{KeyB}:", true, true),
+            ($"google-direct:account:{KeyB}:", true, true),
             ($"gvoice:{voiceKey}:", false, true));
-        Cards(ConnectionHealthCards.For([Original("Messenger", "Me"), sal, art], [voiceKey], state),
+        Cards(ConnectionHealthCards.For([Original("Messenger", "Me"), sal, art, phone], [voiceKey], state),
             "google-direct:|Google Messages — Not configured|-",
+            $"google-direct:account:{KeyB}:|Google Messages (Work phone) — Connected|restart",
             "messenger:|Messenger — Connected|restart",
             $"messenger:account:{KeyA}:|Messenger (Sal) — Not connected|restart",
             "instagram:|Instagram — Not configured|-",

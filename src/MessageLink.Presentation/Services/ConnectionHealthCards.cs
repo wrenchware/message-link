@@ -12,7 +12,7 @@ public sealed record ConnectionHealthCard(string Scope, string Title, bool Offer
 
 /// <summary>
 /// Which helpers Connection health has a card for, and in what order: each helper service's first account by the
-/// service's name, each added Messenger and Instagram account after its service's first by the name its Connections row
+/// service's name, each added account (Google Messages, Messenger, Instagram) after its service's first by the name its Connections row
 /// gives it (<see cref="ConnectionRows.AddedOf"/>, the same loaded accounts), then each Google Voice number. Every card
 /// is read by its own scope, so an added account is connected, set up and restarted apart from its service's first.
 /// </summary>
@@ -27,7 +27,7 @@ public static class ConnectionHealthCards
         foreach (var tag in ServiceTags.All.Where(tag => tag.HasHelper && !tag.ScopedByAccount))
         {
             sources.Add((tag.Name, tag.Prefix));
-            if (tag != ServiceTags.Messenger && tag != ServiceTags.Instagram) continue;
+            if (!tag.AddedAccounts) continue;
             foreach (var account in ConnectionRows.AddedOf(accounts, tag.Name))
                 sources.Add(($"{tag.Name} ({account.DisplayName})", new ConnectionScope(tag, AccountNamespace.KeyOf(account.Id)).ToString()));
         }

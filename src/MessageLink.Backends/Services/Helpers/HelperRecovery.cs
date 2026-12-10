@@ -145,10 +145,11 @@ internal abstract record HelperResumed
     public sealed record InPlace : HelperResumed;
     /// <summary>The service is being put down, or the account is gone.</summary>
     public sealed record Closed : HelperResumed;
-    /// <summary>Failed with a fixed code. <paramref name="Final"/>: another attempt can't change it.
-    /// <paramref name="Then"/>: what the service does next, while a recovery is still its own, or once a restart has let
-    /// the account go. <paramref name="Cause"/>: the failure itself, for a restore's caller to say or throw; never
-    /// logged.</summary>
+    /// <summary>Failed with a fixed code, which the slot's reading (<see cref="HelperSlot.Refusals"/>) says is final or
+    /// not. <paramref name="Final"/>: final whatever the code, for a failure no code names (a close somebody asked for, a
+    /// helper missing or out of date). <paramref name="Then"/>: what the service does next, while a recovery is still its
+    /// own, or once a restart has let the account go. <paramref name="Cause"/>: the failure itself, for a restore's caller
+    /// to say or throw; never logged.</summary>
     public sealed record Failed(string Code, bool Final = false, Func<Task>? Then = null, Exception? Cause = null) : HelperResumed;
 
     public static readonly HelperResumed StoodAside = new InPlace();
@@ -213,8 +214,8 @@ internal interface IHelperRecoverable
     /// <summary>One attempt, from the saved session, as launch connects, for every kind of run
     /// (<see cref="HelperRecoveryAttempt.Run"/>). Automatic: it stands aside for a helper the attempt says is
     /// <see cref="HelperRecoveryAttempt.Superseded"/>, and answers <see cref="HelperResumed.Gone"/> for a close somebody
-    /// asked for or a session gone. A <see cref="HelperResumed.Failed.Final"/> failure is the service's test for one
-    /// another attempt can't change. Never throws: a failure is answered.</summary>
+    /// asked for or a session gone. Whether a failure is final is its code's, read by the slot (<see cref="HelperSlot.Refusals"/>), or
+    /// <see cref="HelperResumed.Failed.Final"/> for one no code names. Never throws: a failure is answered.</summary>
     Task<HelperResumed> ResumeAsync(HelperRecoveryAttempt attempt) => Task.FromResult(HelperResumed.Gone);
     /// <summary>Each step, on the thread that made it, in the order made.</summary>
     void Heard(HelperRecoveryNote note);
@@ -229,7 +230,7 @@ internal readonly record struct HelperRecoveryTaken(int Era);
 /// (<see cref="RestartAsync"/>), and what happens when its helper stops by itself. For that recovery: the stop taken
 /// (only the current helper's), the helper let go or held, how long it was ready, whether it is recovered, the budget
 /// and its return, the pause before each attempt, standing aside for another start, and when it ends. The service
-/// supplies its one resume, its test for a definite refusal (<see cref="HelperResumed.Failed.Final"/>), why only the
+/// supplies its one resume, its reading of a refusal code (<see cref="HelperSlot.Refusals"/>), why only the
 /// user can help, and its log words (<see cref="IHelperRecoverable"/>); its budget and pacing are a
 /// <see cref="HelperRecoveryPolicy"/>. The slot owns it because it already owns the start lock and the helper's
 /// lifetime, which every resume stands aside for or holds. It also owns whether a reconnect is expected
@@ -460,7 +461,7 @@ internal sealed class HelperRecovery
                 case HelperResumed.Failed failed:
                     last = failed;
                     heard.Heard(new HelperRecoveryNote.Failed(run, attempt, failed.Code));
-                    if (failed.Final)
+                    if (IsFinal(failed))
                     {
                         heard.Heard(new HelperRecoveryNote.GaveUp(run, attempt, failed.Code));
                         return new(HelperRestoredEnd.Refused, failed);
@@ -611,6 +612,9 @@ internal sealed class HelperRecovery
         if (word is not (NeverReady or HelperSlot.Reconnecting)) EndExpected(null, announce: true);
     }
 
+    // Another attempt can't change it: the service's reading of its code, or a failure no code names.
+    private bool IsFinal(HelperResumed.Failed failed) => failed.Final || slot.Refusals.Read(failed.Code).Final;
+
     // Why no recovery begins, in this order, or null with its first attempt taken.
     private string? Decide(bool stop, bool reached, TimeSpan uptime, out int attempt)
     {
@@ -671,7 +675,7 @@ internal sealed class HelperRecovery
                         if (failed.Then is { } then) await then();
                         if (rules.Tries == HelperRecoveryTries.OncePerStop) return;
                         last = failed.Code;
-                        if (failed.Final) { heard.Heard(new HelperRecoveryNote.GaveUp(run, Used, last)); return; }
+                        if (IsFinal(failed)) { heard.Heard(new HelperRecoveryNote.GaveUp(run, Used, last)); return; }
                         break;
                 }
                 if ((attempt = Take(++tries)) == 0) { heard.Heard(new HelperRecoveryNote.GaveUp(run, Used, last ?? Spent)); return; }

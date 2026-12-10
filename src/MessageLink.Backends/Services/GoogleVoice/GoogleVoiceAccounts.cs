@@ -515,12 +515,12 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
             await StartAsync(saved with { ProfileId = account.ProfileId }, account.Key, account, token);
             return new HelperResumed.Connected("");
         }
-        // Google's two hours ran out on the saved sign-in.
+        // Google's two hours ran out on the saved sign-in: final, as the slot reads its code (Refusals).
         catch (InvalidOperationException failure) when (failure.Message == RestartSignInRefused)
         {
-            if (!restart) return new HelperResumed.Failed(RestartSignInRefused, Final: true, Then: () => RecoverOwnedAsync(account));
+            if (!restart) return new HelperResumed.Failed(RestartSignInRefused, Then: () => RecoverOwnedAsync(account));
             account.RequireSignIn();
-            return new HelperResumed.Failed(RestartSignInRefused, Final: true);
+            return new HelperResumed.Failed(RestartSignInRefused);
         }
         catch (Exception failure) when (token.IsCancellationRequested || restart && failure is OperationCanceledException) { return HelperResumed.Gone; }
         catch (Exception failure)
@@ -757,7 +757,7 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
         {
             GoogleVoiceLog.Write($"helper start failed {fields}");
             return new InvalidOperationException(code);
-        }) { Launcher = owner.Launcher };
+        }) { Launcher = owner.Launcher, Refusals = GoogleVoiceAccounts.Refusals };
         Helper.Recovery.Serve(HelperRecoveryPolicy.GoogleVoice, new Recoverable(owner, this));
         cookieWriter = new(SaveRenewedAsync, cookies => cookies.Clear());
     }

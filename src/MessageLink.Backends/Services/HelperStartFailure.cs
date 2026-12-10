@@ -34,6 +34,10 @@ internal static class HelperStartFailure
     // helper_blocked, helper_missing or helper_start_failed for a start the system refused; null otherwise.
     public static string? Code(Exception failure) => Win32Code(failure) is { } code ? Platform.Code(code) : null;
 
+    /// <summary>Whether the code says the helper could not be started. Needs no table, so a client that starts no
+    /// helper can read a server's code with it.</summary>
+    public static bool IsStartCode(string? code) => code is Missing or Blocked or Failed;
+
     // What the person is told for one of these codes, or null when the code is not about starting a helper.
     public static MessageLink.Core.Services.Sentence? Sentence(string? code) => code switch
     {

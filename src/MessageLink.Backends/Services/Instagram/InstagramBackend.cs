@@ -70,6 +70,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
                 return new HelperStartException(code);
             }, "--app");
         Helper.Recovery.Serve(HelperRecoveryPolicy.Instagram, new Recoverable(this));
+        Helper.Refusals = InstagramConnectionFailure.Refusals;
         Typing = new(Helper, () => IsConnected, TypistName, TypingHeardEnds.WithItsHelper, sends: new(TypingIdle, SendTypingAsync));
         // The limits kept from earlier runs first: a session held after an account check is not reconnected by anything
         // but a new sign-in.
@@ -785,7 +786,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
                 // A session this Windows user cannot read is not a failure to retry: it needs a fresh sign-in. Which step
                 // found nothing tells a store that failed apart from a helper that refused.
                 return shown < 0
-                    ? new HelperResumed.Failed(InstagramConnectionFailure.SavedSession(backend.SavedSessionProblem), Final: true)
+                    ? new HelperResumed.Failed(InstagramConnectionFailure.SavedSession(backend.SavedSessionProblem))
                     : new HelperResumed.Connected(shown.ToString(System.Globalization.CultureInfo.InvariantCulture));
             }
             // The helper emits fixed codes; arbitrary exception text is never written, since it may carry session or
@@ -793,7 +794,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             // gives the same answer until the user acts, and every repeat is another connection to a flagged account.
             catch (Exception failure)
             {
-                return new HelperResumed.Failed(InstagramConnectionFailure.Code(failure), InstagramConnectionFailure.Definitive(failure), Cause: failure);
+                return new HelperResumed.Failed(InstagramConnectionFailure.Code(failure), InstagramConnectionFailure.FinalFailure(failure), Cause: failure);
             }
         }
 

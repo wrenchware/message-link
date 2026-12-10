@@ -1,5 +1,6 @@
 using MessageLink.App.Services.Messenger;
 using MessageLink.App.Services.Helpers;
+using MessageLink.Core.Services;
 
 internal static class MessengerFixChecks
 {
@@ -50,15 +51,23 @@ internal static class MessengerFixChecks
 
         // Startup restore stops at Facebook's own refusal of the session, and keeps retrying what a moment may fix:
         // login_failed is also how a network that is not up yet at boot reads, so it must stay retryable.
-        foreach (var code in new[] { "checkpoint_required", "challenge_required", "consent_required", "session_expired", "missing_cookies" })
-            Check(HelperErrorCodes.Sanitize(code) == code && MessengerFailure.IsDefiniteConnectFailure(new InvalidOperationException(code)));
-        Check(MessengerFailure.IsDefiniteConnectFailure(new InvalidOperationException("helper_missing")));
-        Check(MessengerFailure.IsDefiniteConnectFailure(new InvalidOperationException("unsupported_protocol")));
+        // Each code as Messenger's slot reads it: Facebook's checks in Settings' own sentence, its refusal of the session
+        // as a sign-in, a saved sign-in that can't be read as one too, a helper missing or of another version as final.
+        var refusals = MessengerFailure.Refusals;
+        HelperVerdict Read(Exception failure) => refusals.Read(MessengerFailure.Code(failure));
+        foreach (var code in new[] { "checkpoint_required", "challenge_required", "consent_required" })
+            Check(HelperErrorCodes.Sanitize(code) == code && Read(new InvalidOperationException(code))
+                == HelperVerdict.SignIn(AccountHealthReasons.AccountCheck, MessengerFailure.ExplainConnect(code, saved: true)));
+        foreach (var code in new[] { "session_expired", "missing_cookies" })
+            Check(HelperErrorCodes.Sanitize(code) == code && Read(new InvalidOperationException(code)) == HelperVerdict.SignIn(AccountHealthReasons.SignedOut));
+        var unreadable = HelperVerdict.SignIn(AccountHealthReasons.SessionUnreadable, MessengerFailure.ExplainConnect(MessengerFailure.SessionUnusable, saved: true));
+        Check(refusals.Read(MessengerFailure.SessionUnusable) == unreadable && refusals.Read("saved_session_unreadable") == unreadable);
+        Check(Read(new InvalidOperationException("helper_missing")) == HelperVerdict.Stop);
+        Check(Read(new InvalidOperationException("unsupported_protocol")) == HelperVerdict.Stop);
         foreach (var code in new[] { "login_failed", "connect_failed", "not_connected", "Helper request failed." })
-            Check(!MessengerFailure.IsDefiniteConnectFailure(new InvalidOperationException(code)));
-        Check(!MessengerFailure.IsDefiniteConnectFailure(new IOException("session_expired")));
-        Check(!MessengerFailure.IsDefiniteConnectFailure(new MessageLink.Core.Backend.BackendException(
-            MessageLink.Core.Backend.BackendFailure.Unavailable, $"session_expired")));
+            Check(Read(new InvalidOperationException(code)) == HelperVerdict.Retry);
+        Check(Read(new IOException("session_expired")) == HelperVerdict.Retry);
+        Check(Read(new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unavailable, $"session_expired")) == HelperVerdict.Retry);
         Console.WriteLine("PASS Messenger's startup restore gives up on a refused session and retries a failed login");
 
         // What a failed recovery may log: a fixed code as it is, anything else only by its type.

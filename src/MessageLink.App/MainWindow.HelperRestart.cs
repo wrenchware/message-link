@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using MessageLink.App.Services;
+using MessageLink.App.Services.Helpers;
 using MessageLink.Core.Services;
 using MessageLink.Presentation.Services;
 
@@ -85,7 +86,7 @@ public sealed partial class MainWindow
         catch (Exception) { result = new("failed", "unexpected", 0); }
         line.Running = false;
         line.Question = null;
-        line.Text = $"{DateTime.Now:t} · {HelperRestarts.Describe(result, scope)}";
+        line.Text = $"{DateTime.Now:t} · {HelperRestarts.Describe(result, HelperRefusals.Of(scope))}";
         RestartLinesChanged();
         if (closed) return;
         UpdateSettingsStatus();

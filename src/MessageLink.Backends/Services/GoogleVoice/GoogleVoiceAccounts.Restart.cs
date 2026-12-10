@@ -1,4 +1,5 @@
 using MessageLink.App.Services.Helpers;
+using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services.GoogleVoice;
 
@@ -15,6 +16,12 @@ internal sealed partial class GoogleVoiceAccounts
 
     /// <summary>What a restart answers when Google refused the saved sign-in: only signing in again helps.</summary>
     internal const string RestartSignInRefused = "auth_required";
+
+    /// <summary>Every code as a Voice account's slot reads it (<see cref="HelperRefusals"/>): Google refusing the saved
+    /// sign-in waits on a new one, which the browser recovery may still renew; anything else may pass on another
+    /// attempt.</summary>
+    internal static readonly HelperRefusals Refusals = new("Google Voice", HelperRecoveryPolicy.GoogleVoice, code =>
+        code == RestartSignInRefused ? HelperVerdict.SignIn(AccountHealthReasons.SignedOut) : HelperVerdict.Retry);
 
     /// <summary>Where every Voice account's helper comes from, one per account; a stand-in in the harness.</summary>
     internal IHelperLauncher Launcher { get; init; } = HelperProcesses.Launcher;

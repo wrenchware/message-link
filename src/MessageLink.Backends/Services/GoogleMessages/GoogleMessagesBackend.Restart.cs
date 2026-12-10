@@ -24,6 +24,7 @@ internal sealed partial class GoogleMessagesBackend
                 GoogleMessagesLog.Write($"connect start_failed {fields}");
                 return new HelperStartException(code);
             });
+        slot.Refusals = Refusals;
         slot.Recovery.Serve(HelperRecoveryPolicy.GoogleMessages, new Recoverable(this));
         return slot;
     });
@@ -76,6 +77,13 @@ internal sealed partial class GoogleMessagesBackend
     /// <summary>What a restart answers when Google refused the saved sign-in or the pairing: only signing in again
     /// helps.</summary>
     internal static readonly string RestartSignInRefused = GoogleMessagesLog.Reason(BackendFailure.AuthenticationRequired);
+
+    /// <summary>Every code as Google's slot reads it (<see cref="HelperRefusals"/>): Google refusing the saved sign-in,
+    /// or the helper finding the session or its cookies unusable (invalid_session, missing_cookies), waits on a new
+    /// sign-in; anything else may pass on the next read's connect.</summary>
+    internal static readonly HelperRefusals Refusals = new("Google Messages", HelperRecoveryPolicy.GoogleMessages, code =>
+        code == RestartSignInRefused || code is "invalid_session" or "missing_cookies" ? HelperVerdict.SignIn(AccountHealthReasons.SignInExpired)
+        : HelperVerdict.Retry);
 
     // The fixed code a restart's failed connect answers. A refusal the window is already renewing invisibly is said as
     // signing in, not as a refusal: nothing needs doing, and in a moment it reconnects.

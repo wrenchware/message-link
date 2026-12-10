@@ -27,6 +27,7 @@ internal sealed partial class MessengerBackend
             MessengerLog.Write($"helper start failed {fields}");
             return new InvalidOperationException(code);
         });
+        slot.Refusals = MessengerFailure.Refusals;
         slot.Recovery.Serve(HelperRecoveryPolicy.Messenger, new Recoverable(this));
         // The launch's restore reconnects a saved session (RestoreAsync); until it begins, the account says it is on its
         // way. With nothing saved, its health says not set up whatever this says, and the restore skips and ends it.

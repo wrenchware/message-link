@@ -63,25 +63,26 @@ internal static class MessengerFailure
     // Facebook's own answer to a saved session, which signing in again with it cannot change: only the person can,
     // at facebook.com or by connecting afresh. login_failed is deliberately not here. It is also how a network that is
     // not up yet at boot or wake reads, and that is exactly the case retrying exists for.
-    public static bool IsLoginRefusal(string code) => code is "checkpoint_required" or "challenge_required"
+    private static bool IsLoginRefusal(string code) => code is "checkpoint_required" or "challenge_required"
         or "consent_required" or "session_expired" or "missing_cookies";
 
     // Facebook refused the saved session itself: only signing in again helps. Its checks (checkpoint, challenge,
     // consent) are done at facebook.com instead.
-    public static bool SignedOut(string code) => code is "session_expired" or "missing_cookies";
+    private static bool SignedOut(string code) => code is "session_expired" or "missing_cookies";
 
-    // What Settings says for a refusal only the person can clear that isn't a sign-in Facebook ended (its checks at
-    // facebook.com), or for a saved sign-in that can't be read (a restart's saved_session_unreadable, a connect's
-    // session_unusable); null for any other code. A restart that ends on one says it too (HelperRestarts.Describe).
-    public static string? AccountSentence(string code) =>
-        code is "saved_session_unreadable" ? ExplainConnect(SessionUnusable, saved: true)
-        : code == SessionUnusable || IsLoginRefusal(code) && !SignedOut(code) ? ExplainConnect(code, saved: true)
-        : null;
-
-    // A connect attempt that a second one moments later cannot fix: a login refusal, a helper missing from the install
-    // or from another version, or one Windows refused to start (HelperStartFailure).
-    public static bool IsDefiniteConnectFailure(Exception failure) => failure is InvalidOperationException { Message: var code } &&
-        (IsLoginRefusal(code) || code is "unsupported_protocol" or SessionUnusable || MessageLink.App.Services.HelperStartFailure.Sentence(code) is not null);
+    // Every code as Messenger's slot reads it (HelperRefusals). Facebook's refusal of the saved session says to sign in
+    // again; its checks at facebook.com, and a saved sign-in that can't be read (a restart's saved_session_unreadable, a
+    // connect's session_unusable), say Settings' own sentence. A helper missing from the install or from another
+    // version, or one Windows refused to start (HelperStartFailure), is final but no sign-in. Anything else may pass on
+    // another attempt.
+    public static readonly HelperRefusals Refusals = new("Messenger", HelperRecoveryPolicy.Messenger, code =>
+        code is "saved_session_unreadable" ? HelperVerdict.SignIn(AccountHealthReasons.SessionUnreadable, ExplainConnect(SessionUnusable, saved: true))
+        : code == SessionUnusable ? HelperVerdict.SignIn(AccountHealthReasons.SessionUnreadable, ExplainConnect(code, saved: true))
+        : SignedOut(code) ? HelperVerdict.SignIn(AccountHealthReasons.SignedOut)
+        : IsLoginRefusal(code) ? HelperVerdict.SignIn(AccountHealthReasons.AccountCheck, ExplainConnect(code, saved: true))
+        // Read without the host's start table: the app words a server's restart with this, and starts no helper.
+        : code is "unsupported_protocol" || MessageLink.App.Services.HelperStartFailure.IsStartCode(code) ? HelperVerdict.Stop
+        : HelperVerdict.Retry);
 
     // What Settings says when connecting fails, by the fixed code. saved: whether a saved sign-in was used, which is
     // what decides how to sign in afresh: with one saved, Connect only uses it again, so the way back is Sign out and

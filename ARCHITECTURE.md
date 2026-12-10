@@ -151,6 +151,11 @@ in place since, and when a recovery ends. Each service supplies its resume, why 
 words; its budget and pacing are a `HelperRecoveryPolicy` value, all four side by side. Those values protect the
 accounts and are never tuned. Enforced by `HelperRecoveryChecks`.
 
+**Invariant:** each service reads its helper's refusal codes in one place, the `HelperRefusals` its slot holds: whether
+another attempt can help, the health reason when only the person can, and the sentence the account shows. Recovery's
+final attempt, health and a restart's wording (`HelperRestarts.Describe`) all read it, and nothing outside the service
+branches on its codes. Enforced by `HelperRestartChecks`, `InstagramRestoreChecks` and `MessengerFixChecks`.
+
 **Invariant:** chunked media crosses to and from a helper only through `HelperMediaTransfer`: the chunk checks (a
 download whose size changes partway is refused), one upload at a time per service through the send, and a failure
 before the send, a cancellation included, reported as never begun. Each service supplies its chunk size, limits and

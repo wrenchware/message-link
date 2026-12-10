@@ -147,8 +147,8 @@ internal static class NewcomerSignInChecks
 
         // Definite: the launch restore does not try a blocked helper three times.
         foreach (var code in new[] { HelperStartFailure.Blocked, HelperStartFailure.Missing, HelperStartFailure.Failed })
-            Check(MessengerFailure.IsDefiniteConnectFailure(new InvalidOperationException(code)));
-        Check(InstagramConnectionFailure.Definitive(new MessageLink.Core.Backend.BackendException(
+            Check(MessengerFailure.Refusals.Read(MessengerFailure.Code(new InvalidOperationException(code))).Final);
+        Check(InstagramConnectionFailure.FinalFailure(new MessageLink.Core.Backend.BackendException(
             MessageLink.Core.Backend.BackendFailure.Unavailable, HelperStartFailure.Sentence(HelperStartFailure.Blocked)!)));
         // No build instruction is left in any string a released app can show. A file compiled only in Debug builds speaks to
         // the developer running one (DevelopmentStart's refusal names tools\Run-DevBuild.ps1), so it is skipped.

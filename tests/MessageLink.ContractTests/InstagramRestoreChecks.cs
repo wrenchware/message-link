@@ -81,18 +81,36 @@ internal static class InstagramRestoreChecks
 
         // Asked again only when the answer could change. An account check or an ended session could not, and asking
         // again repeats a connection to a flagged account.
-        foreach (var code in new[] { "challenge_required", "checkpoint_required", "consent_required", "session_expired",
-                     "invalid_session", "identity_mismatch", "account_suspended", "invalid_cookies", "missing_cookies" })
-            Check(InstagramConnectionFailure.Definitive(Helper(code)) && InstagramConnectionFailure.NeedsUser(code));
+        // Each code as Instagram's slot reads it: an account check or a suspension in its own sentence, an ended session
+        // as a sign-in, a saved session this server can't read as one too.
+        var refusals = InstagramConnectionFailure.Refusals;
+        foreach (var code in new[] { "challenge_required", "checkpoint_required", "consent_required" })
+            Check(refusals.Read(Final(code)) == HelperVerdict.SignIn(AccountHealthReasons.AccountCheck, InstagramConnectionFailure.Sentence(code)) && InstagramConnectionFailure.NeedsUser(code));
+        Check(refusals.Read(Final("account_suspended")) == HelperVerdict.SignIn(AccountHealthReasons.AccountSuspended, InstagramConnectionFailure.Sentence("account_suspended")));
+        foreach (var code in new[] { "session_expired", "invalid_session", "identity_mismatch", "invalid_cookies", "missing_cookies" })
+            Check(refusals.Read(Final(code)) == HelperVerdict.SignIn(AccountHealthReasons.SignedOut) && InstagramConnectionFailure.NeedsUser(code));
+        Check(refusals.Read(AccountHealthReasons.AccountCheck) == HelperVerdict.SignIn(AccountHealthReasons.AccountCheck,
+            "Instagram wants an account check. Complete it in Instagram, then sign out and connect again in Settings."));
+        var unreadable = InstagramConnectionFailure.SavedSession(null);
+        Check(refusals.Read(unreadable) == HelperVerdict.SignIn(AccountHealthReasons.SessionUnreadable, InstagramConnectionFailure.Sentence(unreadable)));
         foreach (var code in new[] { "connection_failed", "request_timeout", "resnapshot_required", "login_required", "internal_error" })
-            Check(!InstagramConnectionFailure.Definitive(Helper(code)) && !InstagramConnectionFailure.NeedsUser(code));
-        Check(!InstagramConnectionFailure.Definitive(new IOException("Helper disconnected.")));
-        Check(!InstagramConnectionFailure.Definitive(new InvalidOperationException("Helper request failed.")));
-        Check(InstagramConnectionFailure.Definitive(new BackendException(BackendFailure.Unavailable, $"The Instagram helper is not installed.")));
-        Check(InstagramConnectionFailure.Definitive(new BackendException(BackendFailure.Unsupported, $"The Instagram helper is a different version.")));
-        Check(!InstagramConnectionFailure.Definitive(new BackendException(BackendFailure.InvalidResponse, $"Instagram did not say which account this is.")));
-        Check(InstagramConnectionFailure.Definitive(new OperationCanceledException("Instagram is closing.")));
+            Check(refusals.Read(InstagramConnectionFailure.Code(Helper(code))) == HelperVerdict.Retry && !InstagramConnectionFailure.NeedsUser(code));
+        Check(refusals.Read(InstagramConnectionFailure.Code(new IOException("Helper disconnected."))) == HelperVerdict.Retry);
+        Check(refusals.Read(InstagramConnectionFailure.Code(new InvalidOperationException("Helper request failed."))) == HelperVerdict.Retry);
+        // Final whatever its code: a helper missing or of another version, or a close that was asked for.
+        Check(!InstagramConnectionFailure.FinalFailure(new IOException("Helper disconnected.")));
+        Check(InstagramConnectionFailure.FinalFailure(new BackendException(BackendFailure.Unavailable, $"The Instagram helper is not installed.")));
+        Check(InstagramConnectionFailure.FinalFailure(new BackendException(BackendFailure.Unsupported, $"The Instagram helper is a different version.")));
+        Check(!InstagramConnectionFailure.FinalFailure(new BackendException(BackendFailure.InvalidResponse, $"Instagram did not say which account this is.")));
+        Check(InstagramConnectionFailure.FinalFailure(new OperationCanceledException("Instagram is closing.")));
         Console.WriteLine("PASS Instagram connection failures: every helper code is logged as itself, and only a changeable one is retried");
+
+        static string Final(string code)
+        {
+            var logged = InstagramConnectionFailure.Code(Helper(code));
+            Check(logged == code && !InstagramConnectionFailure.FinalFailure(Helper(code)));
+            return logged;
+        }
     }
 
     private static void Refusals()

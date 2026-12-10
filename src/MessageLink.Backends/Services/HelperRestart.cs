@@ -1,7 +1,4 @@
-using MessageLink.App.Services.GoogleMessages;
-using MessageLink.App.Services.GoogleVoice;
-using MessageLink.App.Services.Instagram;
-using MessageLink.App.Services.Messenger;
+using MessageLink.App.Services.Helpers;
 using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services;
@@ -158,38 +155,25 @@ internal sealed class HelperRestarts(TimeProvider time, Action<string> log)
         _ => "Restarting…",
     };
 
-    /// <summary>What a row says once the restart of the helper serving <paramref name="scope"/> has ended. The scope
-    /// says whose code it is: Instagram and Messenger answer some of the same codes, each worded by its own
-    /// service.</summary>
-    public static string Describe(HelperRestartResult result, string scope) => result.Outcome switch
+    /// <summary>What a row says once a restart has ended, its code read by the service whose helper it restarted
+    /// (<paramref name="refusals"/>, <see cref="HelperRefusals.Of"/> for a client that has only the scope): a state
+    /// only the person can change says the account's own sentence, or to sign in again.</summary>
+    public static string Describe(HelperRestartResult result, HelperRefusals refusals) => result.Outcome switch
     {
         "reconnected" => "Restarted and reconnected.",
         "cancelled" => "Restart canceled.",
         "asking" => Describe(HelperRestartStep.Asking),
         "settled" => Describe(HelperRestartStep.Restarting),
         "waiting" => Describe(HelperRestartStep.Waiting),
-        "failed" when SignInRefused(result.Code) => "Sign in again in Settings. A restart can't fix this.",
-        // A state only the person can change, which the account's own sentence already says what to do about.
-        "failed" when result.Code is { } code && AccountSentence(scope, code) is { } account => account,
         // Otherwise the code is for the log (helper restart outcome=), never the row: trying again can work.
-        "failed" => "The restart didn't work. Try again in a minute.",
-        // Instagram turns a suspended account away before it starts, by its own code.
-        _ when ServiceTags.Instagram.Owns(scope) && result.Code is { } refusal && InstagramConnectionFailure.AccountSentence(refusal) is { } account => account,
+        "failed" => refusals.Read(result.Code) is var failed && failed.Sentence is { } account ? account
+            : failed.WaitsOnSignIn ? "Sign in again in Settings. A restart can't fix this."
+            : "The restart didn't work. Try again in a minute.",
+        // Instagram turns an account check or a suspended account away before it starts, by its own word.
+        _ when refusals.Read(result.Code).Sentence is { } account => account,
+        _ when result.Code == HelperRecovery.Spent && refusals.Spent is { } spent => spent,
         _ => Refused(result.Code),
     };
-
-    // Instagram's account check or suspension, Messenger's checks at facebook.com, or Messenger's saved sign-in that
-    // can't be read, as Settings says each; null for any other code.
-    private static string? AccountSentence(string scope, string code) =>
-        ServiceTags.Instagram.Owns(scope) ? InstagramConnectionFailure.AccountSentence(code)
-        : ServiceTags.Messenger.Owns(scope) ? MessengerFailure.AccountSentence(code)
-        : null;
-
-    /// <summary>Whether a failed restart's code says the service refused the saved sign-in, by each service's own
-    /// codes for that: trying again can't help.</summary>
-    internal static bool SignInRefused(string? code) => code is not null
-        && (InstagramConnectionFailure.SignedOut(code) || MessengerFailure.SignedOut(code)
-            || code == GoogleMessagesBackend.RestartSignInRefused || code == GoogleVoiceAccounts.RestartSignInRefused);
 
     private static string Refused(string? code) => code switch
     {
@@ -198,8 +182,6 @@ internal sealed class HelperRestarts(TimeProvider time, Action<string> log)
         Busy => "Connecting now. Try again in a moment.",
         "reconnecting" => "Already reconnecting by itself.",
         "needs_sign_in" => "Needs signing in again in Settings. A restart can't fix that.",
-        "account_check" => "Instagram wants an account check. Complete it in Instagram, then sign out and connect again in Settings.",
-        "budget_spent" => "Instagram restarted 3 times without staying connected for 2 minutes. To protect the account, it isn't restarted again yet.",
         "not_signed_in" => "Not signed in on this PC.",
         "not_started" => "Not running here. Reconnect it in Settings.",
         "closing" => "Message Link is closing.",

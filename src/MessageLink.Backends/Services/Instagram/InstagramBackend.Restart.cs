@@ -51,13 +51,8 @@ internal sealed partial class InstagramBackend
     // Why only a new sign-in brings the account back, or null. A refusal kept across runs (HeldCode) still says why after
     // a server restart, though nothing is tried again and so nothing is refused again; a saved session that can't be
     // opened here is replaced only by a new sign-in.
-    private string? SignInStop() => RefusedWith() is { } code ? InstagramConnectionFailure.Settled(code) switch
-    {
-        InstagramSettled.AccountCheck => AccountHealthReasons.AccountCheck,
-        InstagramSettled.Suspended => AccountHealthReasons.AccountSuspended,
-        _ when code.StartsWith("saved_session", StringComparison.Ordinal) => AccountHealthReasons.SessionUnreadable,
-        _ => AccountHealthReasons.SignedOut,
-    } : SavedSessionProblem is not null ? AccountHealthReasons.SessionUnreadable : null;
+    private string? SignInStop() => RefusedWith() is { } code ? Helper.Refusals.Read(code).Reason ?? AccountHealthReasons.SignedOut
+        : SavedSessionProblem is { } problem ? Helper.Refusals.Read(InstagramConnectionFailure.SavedSession(problem)).Reason : null;
 
     // What stopped the last connection, when only the user can change it: the poll's refusal, the realtime
     // connection's, or a start's.
@@ -70,10 +65,10 @@ internal sealed partial class InstagramBackend
 
     // Why a restart, or a Reconnect, is refused once Instagram refused the session: whatever the budget, never after an
     // account check, and a suspension as itself, since signing in again doesn't lift it.
-    private static string? RefusedWord(string? refusedWith) => refusedWith is null ? null : InstagramConnectionFailure.Settled(refusedWith) switch
+    private string? RefusedWord(string? refusedWith) => refusedWith is null ? null : Helper.Refusals.Read(refusedWith).Reason switch
     {
-        InstagramSettled.AccountCheck => "account_check",
-        InstagramSettled.Suspended => "account_suspended",
+        AccountHealthReasons.AccountCheck => "account_check",
+        AccountHealthReasons.AccountSuspended => "account_suspended",
         _ => "needs_sign_in",
     };
 }

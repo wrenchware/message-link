@@ -156,7 +156,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
                 case MessengerSavedSession.Usable usable: cookies = usable.Cookies; break;
                 case MessengerSavedSession.Unusable unusable:
                     MessengerLog.Write($"saved session unusable reason={unusable.Reason}");
-                    signInStop = AccountHealthReasons.SessionUnreadable;
+                    signInStop = Helper.Refusals.Read(MessengerFailure.SessionUnusable).Reason;
                     realtime.Writer.TryWrite(new(RealtimeKind.AuthenticationRequired));
                     throw new InvalidOperationException(MessengerFailure.SessionUnusable);
                 default: throw new InvalidOperationException(MessengerFailure.SessionGone);
@@ -166,9 +166,9 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         // Facebook refused the saved session (at launch, in a recovery or a history restart): Messenger stops until the
         // person signs in again, which the feed says as every service says it, so the server's state counts it as
         // waiting on a sign-in. Said once per refusal; nothing is tried again for it.
-        catch (InvalidOperationException failure) when (adoptLegacy && MessengerFailure.IsLoginRefusal(failure.Message))
+        catch (InvalidOperationException failure) when (adoptLegacy && Helper.Refusals.Read(failure.Message) is { WaitsOnSignIn: true } refusal)
         {
-            signInStop = MessengerFailure.SignedOut(failure.Message) ? AccountHealthReasons.SignedOut : AccountHealthReasons.AccountCheck;
+            signInStop = refusal.Reason;
             realtime.Writer.TryWrite(new(RealtimeKind.AuthenticationRequired));
             throw;
         }
@@ -506,8 +506,9 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
             // socket that failed permanently, session_expired here is how a dead session shows itself. Facebook's own
             // refusal (a checkpoint, an expired session) can't change in nine seconds, and two more logins during a
             // checkpoint look worse to Facebook, so only what might pass on a second try is tried again: login_failed
-            // stays, because a network not up yet at boot or wake reads so.
-            catch (Exception failure) { return new HelperResumed.Failed(MessengerFailure.Code(failure), MessengerFailure.IsDefiniteConnectFailure(failure), Cause: failure); }
+            // stays, because a network not up yet at boot or wake reads so. Which codes are final is the slot's reading
+            // (MessengerFailure.Refusals).
+            catch (Exception failure) { return new HelperResumed.Failed(MessengerFailure.Code(failure), Cause: failure); }
         }
 
         public void Heard(HelperRecoveryNote note)

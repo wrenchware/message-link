@@ -89,6 +89,9 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
     public HelperRecovery Recovery => LazyInitializer.EnsureInitialized(ref recovery, () => new(this));
     // Read without the lock: a recovery asks whether it has moved since a number it was given under it.
     internal long Adoptions => Interlocked.Read(ref adoptions);
+    /// <summary>The service's reading of its helper's refusal codes: whether an attempt that failed with one is final, and
+    /// why the account then waits on the person. Given once, as the backend is built.</summary>
+    public HelperRefusals Refusals { get; set; } = HelperRefusals.Unread;
     /// <summary>The protocol this build speaks with the helper, as its hello says it.</summary>
     public int Protocol => protocol;
     /// <summary>Whether the helper is installed where it is started from.</summary>

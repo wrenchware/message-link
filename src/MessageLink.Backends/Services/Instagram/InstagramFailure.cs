@@ -44,37 +44,38 @@ internal static class InstagramConnectionFailure
         : failure.GetType().Name;
 
     /// <summary>
-    /// Whether retrying without the user cannot help: a settled refusal, a helper that is missing or a different
-    /// version, or a close that was asked for.
+    /// Every code as Instagram's slot reads it (<see cref="HelperRefusals"/>). A settled answer is the user's: an account
+    /// check or a suspension says its own sentence, a session Instagram ended says to sign in again. A saved session this
+    /// server can't read is replaced only by a new sign-in, and says so. Anything else may pass on another attempt.
     /// </summary>
-    public static bool Definitive(Exception failure) => failure switch
+    public static readonly HelperRefusals Refusals = new("Instagram", HelperRecoveryPolicy.Instagram, code => Settled(code) switch
     {
-        OperationCanceledException => true,
-        BackendException { Failure: BackendFailure.Unsupported or BackendFailure.Unavailable } => true,
-        InvalidOperationException => NeedsUser(failure.Message),
-        _ => false,
-    };
+        InstagramSettled.AccountCheck => HelperVerdict.SignIn(AccountHealthReasons.AccountCheck, Sentence(code)),
+        InstagramSettled.Suspended => HelperVerdict.SignIn(AccountHealthReasons.AccountSuspended, Sentence(code)),
+        InstagramSettled.SignedOut => HelperVerdict.SignIn(AccountHealthReasons.SignedOut),
+        _ when code.StartsWith(SavedSessionPrefix, StringComparison.Ordinal) => HelperVerdict.SignIn(AccountHealthReasons.SessionUnreadable, Sentence(code)),
+        // The word a restart is refused with after an account check (InstagramBackend.RefusedWord), not the helper's.
+        _ when code == AccountHealthReasons.AccountCheck => HelperVerdict.SignIn(AccountHealthReasons.AccountCheck,
+            "Instagram wants an account check. Complete it in Instagram, then sign out and connect again in Settings."),
+        _ => HelperVerdict.Retry,
+    });
+
+    /// <summary>
+    /// Whether a failure is final whatever its code says: a helper that is missing or a different version, or a close
+    /// that was asked for. Its code is read by <see cref="Refusals"/>.
+    /// </summary>
+    public static bool FinalFailure(Exception failure) =>
+        failure is OperationCanceledException or BackendException { Failure: BackendFailure.Unsupported or BackendFailure.Unavailable };
 
     /// <summary>Whether an answer means the account needs the user, so nothing reconnects it behind their
     /// back.</summary>
-    public static bool NeedsUser(string? code) => Settled(code) is not null;
-
-    /// <summary>Instagram ended the saved session or refused its cookies: only signing in again helps. An account check or
-    /// a suspension is not one.</summary>
-    public static bool SignedOut(string code) => Settled(code) == InstagramSettled.SignedOut;
+    public static bool NeedsUser(string? code) => Refusals.Read(code).WaitsOnSignIn;
 
     private const string SavedSessionPrefix = "saved_session_";
 
     /// <summary>The code for a saved session this server has none it can read of, naming the step that found nothing
     /// (InstagramSessionStore's problem word), or unreadable when none was named.</summary>
     public static string SavedSession(string? problem) => SavedSessionPrefix + (problem ?? "unreadable");
-
-    /// <summary>The sentence Settings shows for an account check, a suspension or a saved session that can't be read,
-    /// which only the person can clear; null for any other code. A restart that ends on one says it too
-    /// (HelperRestarts.Describe).</summary>
-    public static string? AccountSentence(string code) =>
-        Settled(code) is InstagramSettled.AccountCheck or InstagramSettled.Suspended || code.StartsWith(SavedSessionPrefix, StringComparison.Ordinal)
-            ? Sentence(code) : null;
 
     /// <summary>
     /// The realtime state word from a helper frame as it may be logged: one the helper is known to set, or "other".

@@ -260,7 +260,7 @@ internal static class RestartCaseChecks
         var failure = await Throws(rig.Google.DiscoverAsync());
         Check(failure is BackendException { Failure: BackendFailure.Unavailable or BackendFailure.Unsupported } && failure.Message == HelperStartFailure.OutOfDateSentence.Text,
             failure?.GetType().Name + " " + failure?.Message);
-        Check(await Within(rig.Target.RestartAsync(force: false)) is { } code && code != "signing_in" && !HelperRestarts.SignInRefused(code));
+        Check(await Within(rig.Target.RestartAsync(force: false)) is { } code && code != "signing_in" && !GoogleMessagesBackend.Refusals.Read(code).WaitsOnSignIn);
         Console.WriteLine("PASS A Google Messages helper of another protocol is said to be out of date, by a connect and by a restart");
     }
 

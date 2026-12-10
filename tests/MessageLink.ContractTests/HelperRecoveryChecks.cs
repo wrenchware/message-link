@@ -355,7 +355,7 @@ internal static class HelperRecoveryChecks
         await rig.NoteAsync<Note.Waiting>();
         recovery.Refund(restarts);
         Check(recovery.Used == 1);
-        Check(MessageLink.App.Services.HelperRestarts.Describe(new MessageLink.Core.Services.HelperRestartResult("refused", HelperRecovery.Spent, 0), "instagram:")
+        Check(MessageLink.App.Services.HelperRestarts.Describe(new MessageLink.Core.Services.HelperRestartResult("refused", HelperRecovery.Spent, 0), HelperRefusals.Of("instagram:"))
             .Contains("protect the account", StringComparison.Ordinal));
         Console.WriteLine("PASS A restart spends the recovery budget, gets it back after 2 ready minutes, and refunds only its own attempt");
     }

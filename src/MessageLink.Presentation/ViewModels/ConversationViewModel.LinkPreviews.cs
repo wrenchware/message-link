@@ -10,9 +10,6 @@ public sealed partial class ConversationViewModel
     private readonly Dictionary<string, (string? Text, string Links)> previewInputs = [];
     private CancellationTokenSource? previewRequests;
     private long previewRequestRevision;
-    // Held links the user asked for with Load preview (LoadLinkPreview), by MessageIdentity.Key: never held again this
-    // session. Few, since each is a click; cleared rather than trimmed if it ever grows.
-    private readonly HashSet<string> previewsAsked = [];
     private bool linkPreviewsEnabled = true;
     public bool LinkPreviewsEnabled
     {
@@ -24,23 +21,8 @@ public sealed partial class ConversationViewModel
             previewGeneration = -1; previewInputs.Clear();
             previewRequestRevision++;
             previewRequests?.Cancel(); previewRequests?.Dispose(); previewRequests = null;
-            if (value && current is not null)
-                ReconsiderLinkPreviews();
-            else ShowHeldLinkPreviews();
+            if (value) ReconsiderLinkPreviews();
         }
-    }
-
-    /// <summary>
-    /// Load preview on a link held back as the conversation opened (see <see cref="HoldsLinkPreview"/>): fetches that one
-    /// message's page through the same request as any other, and does not hold it back again this session.
-    /// </summary>
-    public void LoadLinkPreview(ChatMessage message)
-    {
-        var row = Messages.FirstOrDefault(item => MessageIdentity.Key(item.Message) == MessageIdentity.Key(message));
-        if (row is not { PreviewHeld: true }) return;
-        if (previewsAsked.Count >= 512) previewsAsked.Clear();
-        previewsAsked.Add(MessageIdentity.Key(message));
-        ReconsiderLinkPreviews();
     }
 
     /// <summary>Weighs the links of the rows drawn again: after private reading changed for a service, after a reconnect, when previews are turned on.</summary>
@@ -50,12 +32,6 @@ public sealed partial class ConversationViewModel
     }
 
     private void LoadVisibleLinkPreviews(IReadOnlyList<ChatMessage> visible)
-    {
-        RequestLinkPreviews(visible);
-        ShowHeldLinkPreviews();
-    }
-
-    private void RequestLinkPreviews(IReadOnlyList<ChatMessage> visible)
     {
         // Saved history can render before the helper knows these messages. Let the authoritative page request the
         // previews, even when its text is identical to that first saved render.
@@ -99,23 +75,6 @@ public sealed partial class ConversationViewModel
         }
     }
 
-    // Each drawn row offers Load preview while its link is held and has no card yet. Weighed from the rows themselves, so
-    // a saved render shows the same offer the live page will, and a render that asks nothing (saved history, previews off)
-    // still takes it away where it no longer applies.
-    private void ShowHeldLinkPreviews()
-    {
-        var offering = LinkPreviewsEnabled && reader is ILinkPreviewLoader && ActiveChatId is not null;
-        var written = offering ? WrittenIn([.. Messages.Select(row => row.Message)]) : null;
-        foreach (var row in Messages)
-        {
-            var message = row.Message;
-            // The cheap tests first: this runs for every row on every render.
-            row.SetPreviewHeld(written is not null && !message.IsOutgoing && !message.IsDeleted && !message.IsHidden && message.Type != "system" &&
-                message.Text?.Contains("http", StringComparison.OrdinalIgnoreCase) == true && !message.Id.StartsWith("local:", StringComparison.Ordinal) &&
-                FetchesLinkPages(message.ChatId) && !IsSpam(message.ChatId) && HoldsLinkPreview(message, written) && IncomingPhotos.WantsAnyCard(message));
-        }
-    }
-
     // Whose links have their page fetched by themselves. The fetch tells the link's site, and so
     // whoever sent it, that the message was read, when, and from which address, so it is made unasked only where that
     // tells nobody anything new:
@@ -126,9 +85,9 @@ public sealed partial class ConversationViewModel
     //   (ChatParticipant.IsContact, which only Google Messages says, never for a short code), or anyone in a conversation
     //   this account has written in (an outgoing message among those loaded). Everyone else is a stranger. The two
     //   signals are the ones GoogleIncomingCards uses for links as they arrive.
-    // A held link without its card offers Load preview instead (LoadLinkPreview).
+    // A held link shows only as the link in the message text: no card, nothing fetched.
     private bool HoldsLinkPreview(ChatMessage message, IReadOnlySet<string> written) =>
-        !message.IsOutgoing && !previewsAsked.Contains(MessageIdentity.Key(message)) &&
+        !message.IsOutgoing &&
         (readHere?.Wants(message.ChatId) == true || !written.Contains(message.ChatId) && !SenderIsContact(message));
 
     // The conversations among these, and the history loaded behind them, where this account has written: a message it
@@ -150,11 +109,6 @@ public sealed partial class ConversationViewModel
                 return sender is { IsSelf: not true, IsContact: true };
         return false;
     }
-
-    // Where a card is made by fetching the linked page, which is where Load preview does anything: Google Messages and
-    // Messenger. Instagram, Google Voice and Hermes make none (MessagingRouter.LoadLinkPreviewsAsync answers them with nothing).
-    private static bool FetchesLinkPages(string chatId) =>
-        PrivateReading.Of(chatId) is ReadService.GoogleMessages or ReadService.Messenger;
 
     // A conversation the list files as spam fetches no page for its links as it opens: the fetch tells the sender's site
     // the message was read, and from where. The incoming preload refuses spam for the same reason (GoogleIncomingCards).

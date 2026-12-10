@@ -397,7 +397,7 @@ Saved files are marked as coming from the internet, as a browser marks a downloa
 - **Files** show their type and a **Download** button. A program or shortcut always shows as one, whatever type the sender gave it. A file the service sent without a name of its own shows its type instead, such as **ZIP file**, and saves as **Attachment** with that ending.
 - **Links** become a preview with a picture and description, unless you turn off *Link previews*.
   Previews of recent links are ready when you open a conversation, including links you send from your phone. None are fetched for a conversation in Spam.
-- Fetching a preview tells the link's site that the message was opened, and from where. So a link from someone you don't know shows a small **Load preview** instead, and fetches nothing until you click it. Someone counts as known when they're a saved contact on your phone (Google Messages) or you've written in that conversation. With [private reading](#private-reading) on for a service, every link there waits for **Load preview**, except your own.
+- Fetching a preview tells the link's site that the message was opened, and from where. So a link from someone you don't know shows without a preview, and nothing is fetched. Someone counts as known when they're a saved contact on your phone (Google Messages) or you've written in that conversation; once you write there, their links get previews. With [private reading](#private-reading) on for a service, every link there shows without a preview, except your own.
 - A link whose words read as one web address but would open another shows as plain text, so what you click is what you read.
 - **Shared reels and posts** from Instagram and Facebook show a preview with **Open in Instagram** or **Open in Facebook**. A card Facebook gives a button of its own, such as a Marketplace listing's **View listing**, shows that button too; clicking anywhere on the card opens it. Marketplace Assistant's questions, such as "Have you sold this item?", can only be answered in Messenger: click **Answer in Messenger** under the question to open the conversation there.
 - A message of one to three emoji shows them large, without a bubble.
@@ -623,7 +623,7 @@ On Android, Message Link's notifications come from your Message Link Server. Whe
 
 ### Private reading {#private-reading}
 
-**Settings → Messaging → Private reading** turns it on per service. While it's on, reading a conversation on that service sends **no read receipt** and your typing isn't shown. The conversation is marked read in Message Link only, on every device that uses your Message Link Server, the console included. The other person and the service's own apps still see it unread. Other people's links there show **Load preview** instead of a preview, since fetching one tells the link's site the message was opened.
+**Settings → Messaging → Private reading** turns it on per service. While it's on, reading a conversation on that service sends **no read receipt** and your typing isn't shown. The conversation is marked read in Message Link only, on every device that uses your Message Link Server, the console included. The other person and the service's own apps still see it unread. Other people's links there show without a preview, since fetching one tells the link's site the message was opened.
 
 To tell them after all: **Send read receipt** in the conversation menu, **Mark read** on a notification, or `/read` in the console.
 
@@ -637,7 +637,7 @@ To tell them after all: **Send read receipt** in the conversation menu, **Mark r
 ### What leaves this PC {#what-leaves}
 
 - Your [Message Link Server](#messages-server) talks to each service. When it is this PC's own server, the connections to the services leave from this PC; when it runs elsewhere, this PC reaches the services only through it.
-- **Link previews** (on by default) fetch the linked page's picture and description, which tells that site the message was opened. Opening a conversation fetches them without asking only for your own links, and for links from people you know while [private reading](#private-reading) is off; any other link waits for you to click **Load preview**. None are fetched in a Spam conversation. Turn them off in [Appearance](#settings-appearance).
+- **Link previews** (on by default) fetch the linked page's picture and description, which tells that site the message was opened. They're fetched only for your own links, and for links from people you know while [private reading](#private-reading) is off; any other link shows without a preview. None are fetched in a Spam conversation. Turn them off in [Appearance](#settings-appearance).
 - **GIF search** goes to GIPHY, only when you use it.
 - **Backups** are your Message Link Server's, written to the folder or network share you choose on its page.
 - **Tailscale**, once you sign in to it on Connections › Server, tells Tailscale's coordination servers that this PC is on your Tailscale network, and its relay servers may carry the connection to your server. Your messages stay encrypted between this PC and your server.

@@ -94,39 +94,32 @@ internal static class LinkPreviewChecks
         Console.WriteLine("PASS Saved history defers preview requests until the authoritative page; failed submissions retry after the helper reconnects");
         await StrangersAsync();
         await PrivateReadingAsync();
-        await PreviewsOffAsync();
         GoogleContacts();
         Wiring();
     }
 
     // Opening a conversation fetches a link's page only for someone the user knows (a saved contact, or a
-    // conversation they have written in); a stranger's link offers Load preview, which fetches that one message.
+    // conversation they have written in); a stranger's link fetches nothing until the user writes there.
     private static async Task StrangersAsync()
     {
         var stranger = new Reader(contact: false);
         using (var view = new ConversationViewModel(stranger, new()))
         {
             await view.OpenAsync(stranger.Chat);
-            var link = view.Messages.Single(row => row.Message.Id == "link");
             Check(stranger.Requests.Count == 0, "a stranger's link was fetched as the conversation opened");
-            Check(link.PreviewHeld && view.Messages.Where(row => row != link).All(row => !row.PreviewHeld), "Load preview is not offered on the stranger's link alone");
             await view.ApplyEventsAsync(stranger, [], false, default);
-            Check(stranger.Requests.Count == 0 && link.PreviewHeld, "a later render fetched the stranger's link");
-            view.LoadLinkPreview(link.Message);
-            Check(stranger.Requests.Count == 1 && stranger.Requests[0].SequenceEqual(["link"]) && !link.PreviewHeld, "Load preview did not fetch exactly that message");
-            await view.ApplyEventsAsync(stranger, [], false, default);
-            view.LoadLinkPreview(link.Message);
-            Check(stranger.Requests.Count == 1 && !link.PreviewHeld, "a link asked for once was held or fetched again");
-            // Opened again, it is asked for as a known sender's link is, not held back again.
-            await view.OpenAsync(stranger.Chat);
-            Check(stranger.Requests.Count == 2 && stranger.Requests[1].SequenceEqual(["link"]) && view.Messages.All(row => !row.PreviewHeld), "a link asked for was held again on reopening");
+            Check(stranger.Requests.Count == 0, "a later render fetched the stranger's link");
+            // Once the user has written there, the next render asks for it.
+            stranger.Changed = Reader.Message("mine", 5, "on my way") with { IsOutgoing = true };
+            await view.ApplyEventsAsync(stranger, [new(RealtimeKind.MessageChanged, "google-direct:c", ["mine"])], false, default);
+            Check(stranger.Requests.Count == 1 && stranger.Requests[0].SequenceEqual(["link"]), "writing in the conversation left the stranger's link held");
         }
 
         var contact = new Reader();
         using (var view = new ConversationViewModel(contact, new()))
         {
             await view.OpenAsync(contact.Chat);
-            Check(contact.Requests.Count == 1 && contact.Requests[0].SequenceEqual(["link"]) && view.Messages.All(row => !row.PreviewHeld), "a saved contact's link was held");
+            Check(contact.Requests.Count == 1 && contact.Requests[0].SequenceEqual(["link"]), "a saved contact's link was held");
         }
 
         // Anyone in a conversation this account has written in is known; a send still waiting on this PC is not writing
@@ -136,34 +129,16 @@ internal static class LinkPreviewChecks
         using (var view = new ConversationViewModel(waiting, new()))
         {
             await view.OpenAsync(waiting.Chat);
-            Check(waiting.Requests.Count == 0 && view.Messages.Single(row => row.Message.Id == "link").PreviewHeld, "an unsent message made the sender known");
+            Check(waiting.Requests.Count == 0, "an unsent message made the sender known");
         }
         var written = new Reader(contact: false);
         written.Rows = [.. written.Rows, Reader.Message("mine", 5, "on my way") with { IsOutgoing = true }];
         using (var view = new ConversationViewModel(written, new()))
         {
             await view.OpenAsync(written.Chat);
-            Check(written.Requests.Count == 1 && written.Requests[0].SequenceEqual(["link"]) && view.Messages.All(row => !row.PreviewHeld), "a conversation written in held its links");
+            Check(written.Requests.Count == 1 && written.Requests[0].SequenceEqual(["link"]), "a conversation written in held its links");
         }
-
-        // A stranger's link that already has its card (the service drew it) is not fetched and offers nothing to load.
-        var carded = new Reader(contact: false);
-        carded.Rows = [Reader.Message("carded", 2, "https://example.test/carded") with { Attachments = [new("Example", "img", "image/jpeg", null, false, false, false, "card", Link: "https://example.test/carded")] }];
-        using (var view = new ConversationViewModel(carded, new()))
-        {
-            await view.OpenAsync(carded.Chat);
-            Check(carded.Requests.Count == 0 && view.Messages.All(row => !row.PreviewHeld), "a stranger's carded link was fetched, or offered Load preview");
-        }
-
-        // Instagram and Google Voice make no card by fetching a page, so a stranger's link there offers nothing to
-        // load.
-        var instagram = new Reader("instagram:thread", contact: false);
-        using (var view = new ConversationViewModel(instagram, new()))
-        {
-            await view.OpenAsync(instagram.Chat);
-            Check(instagram.Requests.Count == 0 && view.Messages.All(row => !row.PreviewHeld), "Load preview offered where nothing would load");
-        }
-        Console.WriteLine("PASS A stranger's link is not fetched as the conversation opens and offers Load preview, which fetches that one message once; a saved contact's and a conversation written in are fetched; a card already drawn, or a service that fetches no page, offers nothing");
+        Console.WriteLine("PASS A stranger's link is not fetched, and is once the user writes there; a saved contact's and a conversation written in are fetched");
     }
 
     // Private reading on for the conversation's service holds every link but the user's own, a contact's included, and
@@ -177,37 +152,17 @@ internal static class LinkPreviewChecks
         {
             await view.OpenAsync(source.Chat);
             Check(source.Requests.Count == 1 && source.Requests[0].SequenceEqual(["own"]), "private reading let a contact's link be fetched, or held the user's own");
-            var link = view.Messages.Single(row => row.Message.Id == "link");
-            Check(link.PreviewHeld, "private reading offered no Load preview");
             reading.Set(ReadService.GoogleMessages, false);
             view.ReconsiderLinkPreviews();
-            Check(source.Requests.Count == 2 && source.Requests[1].SequenceEqual(["link"]) && !link.PreviewHeld, "turning private reading off left the link held");
+            Check(source.Requests.Count == 2 && source.Requests[1].SequenceEqual(["link"]), "turning private reading off left the link held");
         }
         var elsewhere = new Reader();
         using (var view = new ConversationViewModel(elsewhere, new(), readHere: new ReadHereMarks(reading: new PrivateReading([ReadService.Messenger]))))
         {
             await view.OpenAsync(elsewhere.Chat);
-            Check(elsewhere.Requests.Count == 1 && view.Messages.All(row => !row.PreviewHeld), "another service's private reading held this conversation's links");
+            Check(elsewhere.Requests.Count == 1, "another service's private reading held this conversation's links");
         }
-        Console.WriteLine("PASS Private reading on for the conversation's service holds a contact's link behind Load preview (never the user's own), and turning it off fetches it");
-    }
-
-    // Link previews off: nothing is fetched and nothing is offered, a stranger's link included; turned on, the offer
-    // comes back.
-    private static async Task PreviewsOffAsync()
-    {
-        var source = new Reader(contact: false);
-        using var view = new ConversationViewModel(source, new()) { LinkPreviewsEnabled = false };
-        await view.OpenAsync(source.Chat);
-        var link = view.Messages.Single(row => row.Message.Id == "link");
-        Check(source.Requests.Count == 0 && view.Messages.All(row => !row.PreviewHeld), "previews off still offered Load preview");
-        view.LoadLinkPreview(link.Message);
-        Check(source.Requests.Count == 0, "previews off fetched a link");
-        view.LinkPreviewsEnabled = true;
-        Check(source.Requests.Count == 0 && link.PreviewHeld, "turning previews on fetched a stranger's link or offered nothing");
-        view.LinkPreviewsEnabled = false;
-        Check(!link.PreviewHeld, "turning previews off left Load preview");
-        Console.WriteLine("PASS With link previews off nothing is fetched and no Load preview is offered");
+        Console.WriteLine("PASS Private reading on for the conversation's service holds a contact's link (never the user's own), and turning it off fetches it");
     }
 
     // Google Messages says who is a saved contact: the phone gives a first name only for those. A short code or a named
@@ -223,24 +178,18 @@ internal static class LinkPreviewChecks
         Console.WriteLine("PASS Google Messages marks a saved contact by its first name, never a short code or this account");
     }
 
-    // What only the window shows: the offer sits where the card goes, asks the conversation for that message, and the
-    // open conversation hears private reading change.
+    // What only the window shows: a held link has no Load preview under its bubble, and the open conversation hears
+    // private reading change.
     private static void Wiring()
     {
         var root = RepositoryRoot();
         var xaml = File.ReadAllText(Path.Combine(root, "src", "MessageLink.App", "Views", "MessageBubble.xaml"));
-        var bubble = File.ReadAllText(Path.Combine(root, "src", "MessageLink.App", "Views", "MessageBubble.xaml.cs"));
         var view = File.ReadAllText(Path.Combine(root, "src", "MessageLink.App", "ConversationView.xaml.cs"));
-        var images = xaml.IndexOf("x:Name=\"Images\"", StringComparison.Ordinal);
-        var offer = xaml.IndexOf("x:Name=\"LoadPreview\"", StringComparison.Ordinal);
-        Check(images > 0 && offer > images && offer < xaml.IndexOf("x:Name=\"MediaCaption\"", StringComparison.Ordinal) &&
-            xaml.Contains("Content=\"Load preview\"", StringComparison.Ordinal) && xaml.Contains("Visibility=\"{x:Bind Row.PreviewHeld}\"", StringComparison.Ordinal),
-            "Load preview is not under the bubble where the card goes, or not bound to the row");
-        Check(bubble.Contains("DataContext is MessageItemViewModel { PreviewHeld: true } row && OwningView() is { } view) view.History.LoadLinkPreview(row.Message);", StringComparison.Ordinal),
-            "Load preview does not ask the conversation for that message");
+        Check(!xaml.Contains("Load preview", StringComparison.OrdinalIgnoreCase) && !xaml.Contains("LoadPreview", StringComparison.Ordinal),
+            "the bubble offers Load preview");
         Check(view.Contains("privateReading.Changed += PrivateReadingChanged;", StringComparison.Ordinal) && view.Contains("History.ReconsiderLinkPreviews()", StringComparison.Ordinal),
             "the open conversation does not hear private reading change");
-        Console.WriteLine("PASS Load preview sits where the card goes and asks for that message; private reading changes reach the open conversation");
+        Console.WriteLine("PASS The bubble has no Load preview; private reading changes reach the open conversation");
     }
 
     private static void Check(bool value) { if (!value) throw new Exception("Link preview selection check failed"); }

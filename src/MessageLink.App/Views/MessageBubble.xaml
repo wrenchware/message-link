@@ -126,11 +126,6 @@
                     </ItemsControl>
                 </Border>
             </Canvas>
-            <!-- Where the link's card would be when its page was not fetched by itself (a stranger's link, or private reading
-                 on): fetched only when clicked (ConversationViewModel.LoadLinkPreview). Styled as the footer's Undo, at the header's size. -->
-            <HyperlinkButton x:Name="LoadPreview" x:Load="False" Content="Load preview" Click="LoadPreview_Click" Padding="2,0" MinHeight="0" MinWidth="0" FontSize="12"
-                             Visibility="{x:Bind Row.PreviewHeld}" AutomationProperties.Name="Load link preview"
-                             ToolTipService.ToolTip="Fetch this link's picture and description. The site can tell it was opened."/>
             <TextBlock x:Name="MediaCaption" Foreground="{ThemeResource MessageTextBrush}" TextWrapping="Wrap" IsTextSelectionEnabled="True" FontSize="14" MaxWidth="420" Margin="2,4" Visibility="Collapsed" />
             <StackPanel x:Name="AttachmentActions" Spacing="4" Margin="0,2,0,0" />
             <Grid x:Name="MessageFooter" MinHeight="20" Margin="0,0,0,0" ColumnSpacing="0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>

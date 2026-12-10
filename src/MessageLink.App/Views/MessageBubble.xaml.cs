@@ -134,7 +134,6 @@ public sealed partial class MessageBubble : UserControl
         if (row.ShowUnreadDivider && UnreadDivider is null) FindName(nameof(UnreadDivider));
         if (row.IsSystem && SystemNote is null) FindName(nameof(SystemNote));
         if (row.HasReply && QuoteHost is null) { FindName(nameof(QuoteHost)); FullTextToolTip.Attach(QuoteText); }
-        if (row.PreviewHeld && LoadPreview is null) FindName(nameof(LoadPreview));
         if (row.HasReactions && ReactionHost is null) FindName(nameof(ReactionHost));
         if (row.IsHeld && UndoSend is null) FindName(nameof(UndoSend));
         if (row.IsScheduled && ScheduledActions is null) FindName(nameof(ScheduledActions));
@@ -638,7 +637,6 @@ public sealed partial class MessageBubble : UserControl
         Bubble.HorizontalAlignment = DataContext is MessageItemViewModel { IsOutgoing: true } ? HorizontalAlignment.Right : HorizontalAlignment.Left;
         // Media follows the bubble's side, and an attachment with no words shows no empty bubble above it.
         Images.HorizontalAlignment = AttachmentActions.HorizontalAlignment = MediaCaption.HorizontalAlignment = Bubble.HorizontalAlignment;
-        if (LoadPreview is not null) LoadPreview.HorizontalAlignment = Bubble.HorizontalAlignment;
         if (ReactionHost is not null) ReactionHost.HorizontalAlignment = Bubble.HorizontalAlignment;
         // A link keeps its words, even when a preview of it is drawn underneath. Messenger itself shows the address
         // and previews only what is worth previewing, and a shared link you cannot read is worse than a repeated one.
@@ -794,14 +792,8 @@ public sealed partial class MessageBubble : UserControl
         return host + "/" + first + "/…";
     }
 
-    // Load preview: the one link page the conversation held back, fetched because it was asked for.
-    private void LoadPreview_Click(object sender, RoutedEventArgs args)
-    {
-        if (DataContext is MessageItemViewModel { PreviewHeld: true } row && OwningView() is { } view) view.History.LoadLinkPreview(row.Message);
-    }
-
     // A click on a sent message shows its receipt, and another puts it away, as a tap does on the phone. A button in
-    // the bubble (a photo, a file, Load preview) keeps its click to itself.
+    // the bubble (a photo, a file) keeps its click to itself.
     private void Bubble_Tapped(object sender, Microsoft.UI.Xaml.Input.TappedRoutedEventArgs args)
     {
         if (DataContext is not MessageItemViewModel { Message.IsOutgoing: true } row || OwningView() is not { } view) return;

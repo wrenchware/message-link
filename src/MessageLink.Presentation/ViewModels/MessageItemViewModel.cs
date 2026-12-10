@@ -175,16 +175,6 @@ public sealed class MessageItemViewModel : CommunityToolkit.Mvvm.ComponentModel.
 
     // Set for a message that arrived live at the end of the conversation; the view plays its entrance once.
     public bool AnimateEntrance { get; set; }
-    // Its link's page was not fetched by itself (a stranger's link, or private reading on; ConversationViewModel.LinkPreviews),
-    // so the row offers Load preview where the card would be. Set by the conversation after each render, not by UpdateFrom.
-    public bool PreviewHeld { get; private set; }
-    internal void SetPreviewHeld(bool value)
-    {
-        if (PreviewHeld == value) return;
-        PreviewHeld = value;
-        Revision++;
-        OnPropertyChanged(nameof(PreviewHeld));
-    }
     // Incremented only when a provider becomes ready after an initial failure. The bubble uses it to replace failed
     // media controls once; ordinary receipt/reaction updates keep the already-decoded image in place.
     public int MediaReloadVersion => row.MediaReloadVersion;

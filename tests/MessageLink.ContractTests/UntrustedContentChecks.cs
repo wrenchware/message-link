@@ -272,7 +272,6 @@ internal static class UntrustedContentChecks
             {
                 await view.OpenAsync(spam.Chat);
                 Check(view.Messages.Count > 0 && spam.Requests == 0, "a spam conversation asked for previews");
-                Check(view.Messages.All(row => !row.PreviewHeld), "a spam conversation offered Load preview");
             }
             var ordinary = new PreviewSource(spam: false);
             using (var view = new ConversationViewModel(ordinary, new()))

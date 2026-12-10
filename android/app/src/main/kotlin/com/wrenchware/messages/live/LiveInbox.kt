@@ -357,6 +357,8 @@ class LiveInbox(
     private val actions = ConversationActions(object : ActionPort {
         override suspend fun <T> change(operationId: String, method: String, params: kotlinx.serialization.json.JsonObject, answer: kotlinx.serialization.DeserializationStrategy<T>): T =
             session.change(operationId, method, params, answer)
+        override suspend fun <T> read(method: String, params: kotlinx.serialization.json.JsonObject, answer: kotlinx.serialization.DeserializationStrategy<T>): T =
+            session.read(method, params, answer)
     }) { log(it) }
 
     /** Says what a person is told of [this] (nothing for one made), and gives it back. */
@@ -2020,12 +2022,6 @@ class LiveInbox(
         return scope.launch { outgoing.prepare(via.chatId ?: membersOf(id).first(), files) }
     }
 
-    /** What a message offers (messages.actionOptions): reply, and which reactions can be added or taken away. Null when it cannot be asked now. */
-    /**
-     * Deletes [messageId] in what the list shows as [id], for this account or for everyone (messages.delete), once under its own operation; false, with
-     * words saying why, when the service did not take it or did not say. Taken off here at once only for this account: for everyone, the service's own
-     * copy says it was deleted.
-     */
     /** What became of an edit: the service took it, certainly did not ([Refused], and the words stay to be fixed), or may have ([Unknown], never asked again). */
     enum class Edited { Done, Refused, Unknown }
 
@@ -2047,6 +2043,11 @@ class LiveInbox(
         }
     }
 
+    /**
+     * Deletes [messageId] in what the list shows as [id], for this account or for everyone (messages.delete), once under its own operation; false, with
+     * words saying why, when the service did not take it or did not say. Taken off here at once only for this account: for everyone, the service's own
+     * copy says it was deleted.
+     */
     suspend fun deleteMessage(id: String, messageId: String, forEveryone: Boolean): Boolean = withContext(confined) {
         val real = realOf(messageId)
         val chatId = membersOf(id).firstOrNull { member -> heldMessages(member).any { it.id == real } }
@@ -2077,17 +2078,12 @@ class LiveInbox(
         true
     }
 
+    /** What a message offers (ConversationActions.messageOffers): reply, and which reactions can be added or taken away. Null when it cannot be asked now. */
     suspend fun actionOptions(id: String, messageId: String): MessageActionOptions? = withContext(confined) {
         val real = realOf(messageId)
         val chatId = membersOf(id).firstOrNull { member -> heldMessages(member).any { it.id == real } } ?: return@withContext null
-        // A Hermes thread takes no reply, reaction, edit or delete (the server refuses each by name): nothing is offered, and nothing asked.
-        if (isHermes(chatId)) return@withContext MessageActionOptions()
-        runCatching { session.read(Methods.MessagesActionOptions, paramsOf(MessageIdParams(chatId, real)), MessageActionOptions.serializer()) }.getOrNull()
-            ?.also { offered[real] = it }
+        actions.messageOffers(chatId, real)
     }
-
-    /** What the message menu was last told a message offers, by its real id: a reaction picked from that menu needs no second read before it shows. */
-    private val offered = java.util.concurrent.ConcurrentHashMap<String, MessageActionOptions>()
 
     /** A reaction asked for and not yet in the service's copy, drawn over it until that copy's reactions change (or it fails, or [REACTING_MS] pass). */
     private val reacting = java.util.concurrent.ConcurrentHashMap<String, Reacting>()
@@ -2099,9 +2095,7 @@ class LiveInbox(
     fun react(id: String, messageId: String, emoji: String, removeOnly: Boolean = false) = scope.launch {
         val real = realOf(messageId)
         val chatId = membersOf(id).firstOrNull { member -> heldMessages(member).any { it.id == real } } ?: return@launch
-        val options = offered.remove(real)
-            ?: runCatching { session.read(Methods.MessagesActionOptions, paramsOf(MessageIdParams(chatId, real)), MessageActionOptions.serializer()) }.getOrNull()
-            ?: return@launch
+        val options = actions.reactionOffers(chatId, real) ?: return@launch
         // Only what the message offers: unknown is unavailable (a reaction a route cannot carry would reach the person as a text).
         // The person's own is taken away as the service wrote it, ❤ for a ❤️ picked.
         val mine = options.own(emoji)
@@ -2203,8 +2197,9 @@ class LiveInbox(
 
     /** Block and report spam, or Not spam, on the service (chats.set Spam), as the PC's are; false, with words saying why, when it did not take it. */
     suspend fun setSpam(id: String, spam: Boolean): Boolean = withContext(scope.coroutineContext) {
-        val offers = offersOf(id)
-        if (if (spam) !offers.block else !offers.notSpam) return@withContext false
+        // Judged as the menu offered it: Google can file a new text in Spam within seconds, while the person confirms Block.
+        val asked = summaries[id]?.copy(isSpam = !spam)?.let { ConversationActions.offers(it) } ?: ConversationActions.offers(id, spam = !spam)
+        if (if (spam) !asked.block else !asked.notSpam) return@withContext false
         chatSet(ConversationActions.Spam, id, ChatSetting.Spam, spam, "spam") { it.copy(isSpam = spam) }
     }
 

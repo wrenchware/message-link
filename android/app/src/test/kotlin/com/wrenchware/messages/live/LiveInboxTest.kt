@@ -193,6 +193,8 @@ class LiveInboxTest {
         first.until("Tommy read again") { l -> !l.single { it.id == "messenger:tommy" }.markedUnread }
         assertTrue(first.setSpam("google-direct:pharmacy", true))
         first.until("the pharmacy in spam") { l -> l.single { it.id == "google-direct:pharmacy" }.spam }
+        // Block confirmed after Google filed the conversation in Spam (it does within seconds of a new text): still asked, as the menu offered it.
+        assertTrue("block once in spam", first.setSpam("google-direct:pharmacy", true))
         assertTrue(first.setSpam("google-direct:pharmacy", false))
         assertTrue(first.deleteChat("google-direct:landlord"))
         first.until("Landlord gone") { l -> l.none { it.id == "google-direct:landlord" } }

@@ -26,7 +26,11 @@ import com.wrenchware.messages.live.LiveInbox.Companion.START_OVER_UNKNOWN
 import com.wrenchware.messages.live.LiveInbox.Companion.START_UNKNOWN
 import com.wrenchware.messages.model.Service
 import com.wrenchware.messages.protocol.ChatSummary
+import com.wrenchware.messages.protocol.MessageActionOptions
+import com.wrenchware.messages.protocol.MessageIdParams
+import com.wrenchware.messages.protocol.Methods
 import com.wrenchware.messages.protocol.OutcomeUnknown
+import com.wrenchware.messages.protocol.paramsOf
 import com.wrenchware.messages.protocol.ProtocolError
 import com.wrenchware.messages.protocol.ProtocolSession
 import com.wrenchware.messages.protocol.ServerRefused
@@ -35,9 +39,12 @@ import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.JsonObject
 
-/** The server's side of a conversation or message action: one change under its operation (the inbox's session; a scripted server in the checks). */
+/** The server's side of a conversation or message action (the inbox's session; a scripted server in the checks). */
 internal interface ActionPort {
+    /** One change under its operation. */
     suspend fun <T> change(operationId: String, method: String, params: JsonObject, answer: DeserializationStrategy<T>): T
+    /** A read that changes nothing. */
+    suspend fun <T> read(method: String, params: JsonObject, answer: DeserializationStrategy<T>): T
 }
 
 /** Where a conversation's Archive is kept: nowhere (not offered), on its service, or on the person's devices alone (a merge's row, Instagram's). */
@@ -86,11 +93,36 @@ internal class ShownAhead(val show: () -> Unit, val putBack: () -> Unit, val hel
 /**
  * The changes a person makes to a conversation or a message from the phone: archive, delete, spam, edit, delete a message, react, New chat's starts,
  * and Hermes's. What each conversation offers is the table of cases in tests/MessageLink.ContractTests/Fixtures/conversation-offers-cases.json, which
- * the PC's ConversationActions.Offers (ConversationActionsChecks) and [offers] (ConversationActionsTest) are both held to. Each change is asked once,
+ * the PC's ConversationActions.Offers (ConversationActionsChecks) and [offers] (ConversationActionsTest) are both held to; what a message offers is the
+ * server's answer ([messageOffers]). Each change is asked once,
  * under an operation of its own, and never again by itself; done, refused, unknown and cut short come back as one [ActionOutcome] with its words, and a
  * change shown ahead is put back. Pin, mute, unread and Remind me later are [ConversationPreferences]'. LiveInbox says the words and draws the result.
  */
 internal class ConversationActions(private val port: ActionPort, private val log: (String) -> Unit) {
+
+    /** What the message menu was last told a message offers, by its real id: a reaction picked from that menu needs no second read before it shows. */
+    private val offered = java.util.concurrent.ConcurrentHashMap<String, MessageActionOptions>()
+
+    /**
+     * What [messageId] in [chatId] offers (messages.actionOptions): reply, and which reactions can be added or taken away; null when the server can't be
+     * asked now. A Hermes thread takes no reply, reaction, edit or delete (the server refuses each by name): nothing is offered, and nothing asked.
+     */
+    suspend fun messageOffers(chatId: String, messageId: String): MessageActionOptions? {
+        if (isHermes(chatId)) return MessageActionOptions()
+        return askOffers(chatId, messageId)?.also { offered[messageId] = it }
+    }
+
+    /** What a reaction on [messageId] may do: what the menu was last told, taken once, or asked again. Only what it names is offered: unknown is unavailable. */
+    suspend fun reactionOffers(chatId: String, messageId: String): MessageActionOptions? =
+        offered.remove(messageId) ?: if (isHermes(chatId)) MessageActionOptions() else askOffers(chatId, messageId)
+
+    private suspend fun askOffers(chatId: String, messageId: String): MessageActionOptions? = try {
+        port.read(Methods.MessagesActionOptions, paramsOf(MessageIdParams(chatId, messageId)), MessageActionOptions.serializer())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
 
     /** Asks [method] once under a new operation, with [params] made for it, and says what became of it; [shown] is drawn first, and put back if it must be. */
     suspend fun <T> run(
@@ -133,7 +165,7 @@ internal class ConversationActions(private val port: ActionPort, private val log
          */
         fun offers(chat: ChatSummary): ConversationOffers = offers(chat.id, chat.network, chat.type, chat.isSpam, chat.isCallHistory)
 
-        /** The same, for [id] alone where its row is not to hand: what depends on the row (Block, Not spam) is not offered. */
+        /** The same, from the row's parts; for [id] alone where its row is not to hand, as a one-person conversation out of Spam. */
         fun offers(id: String, network: String = "", type: String = "single", spam: Boolean = false, callHistory: Boolean = false): ConversationOffers {
             if (isHermes(id) || network == Service.Hermes.title) return ConversationOffers.None
             if (id.startsWith(MERGED)) return KEPT_HERE

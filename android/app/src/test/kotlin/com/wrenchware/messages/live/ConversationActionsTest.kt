@@ -57,8 +57,8 @@ class ConversationActionsTest {
     }
 
     @Test
-    fun anIdAloneOffersOnlyWhatItsServiceDecides() {
-        // Where the list holds no row: archive and delete follow the service; Block and Not spam need the row.
+    fun anIdAloneIsTakenAsOnePersonOutOfSpam() {
+        // Where the list holds no row: archive and delete follow the service, and it is taken as a one-person conversation out of Spam.
         assertEquals(ConversationOffers(ArchivePlace.OnService, delete = true, block = true, notSpam = false), ConversationActions.offers("google-direct:a"))
         assertEquals(ConversationOffers(ArchivePlace.KeptHere, delete = false, block = false, notSpam = false), ConversationActions.offers("merged:a"))
         assertEquals(ConversationOffers.None, ConversationActions.offers("hermes:a"))
@@ -76,6 +76,12 @@ class ConversationActionsTest {
 
     private class Server(private val answer: Answer, private val events: MutableList<String> = mutableListOf()) : ActionPort {
         val asked = mutableListOf<Pair<String, JsonObject>>()
+        val read = mutableListOf<JsonObject>()
+        override suspend fun <T> read(method: String, params: JsonObject, answer: DeserializationStrategy<T>): T {
+            read += params
+            if (this.answer != Answer.Answers) throw IllegalStateException("not connected")
+            return WireJson.decodeFromJsonElement(answer, Json.parseToJsonElement("""{"canReply":true,"addReactions":["👍"]}"""))
+        }
         override suspend fun <T> change(operationId: String, method: String, params: JsonObject, answer: DeserializationStrategy<T>): T {
             asked += operationId to params
             events += "ask"
@@ -139,6 +145,25 @@ class ConversationActionsTest {
                 // Thrown on, as every coroutine's is.
             }
         }
+    }
+
+    @Test
+    fun aMessageOffersWhatTheServerSaysAndAReactionTakesThatAnswerOnce() = runBlocking {
+        val server = Server(Answer.Answers)
+        val actions = ConversationActions(server) {}
+        // A Hermes thread offers nothing, and nothing is asked.
+        assertEquals(com.wrenchware.messages.protocol.MessageActionOptions(), actions.messageOffers("hermes:agent:thread", "m1"))
+        assertEquals(com.wrenchware.messages.protocol.MessageActionOptions(), actions.reactionOffers("hermes:agent:thread", "m1"))
+        assertEquals(0, server.read.size)
+        val menu = actions.messageOffers("messenger:conv", "m1")
+        assertTrue(menu!!.canAdd("👍"))
+        // A reaction picked from that menu needs no second read; the next one asks again.
+        assertEquals(menu, actions.reactionOffers("messenger:conv", "m1"))
+        assertEquals(1, server.read.size)
+        assertEquals(menu, actions.reactionOffers("messenger:conv", "m1"))
+        assertEquals(2, server.read.size)
+        // A server that can't be asked now offers nothing: unknown is unavailable.
+        assertEquals(null, ConversationActions(Server(Answer.Breaks)) {}.messageOffers("messenger:conv", "m1"))
     }
 
     @Test

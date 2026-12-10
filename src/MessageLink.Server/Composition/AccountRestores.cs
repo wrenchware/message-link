@@ -1,5 +1,4 @@
 using MessageLink.App.Services;
-using MessageLink.App.Services.GoogleVoice;
 using MessageLink.Core.Backend;
 using MessageLink.Core.Services;
 using MessageLink.Protocol;
@@ -39,9 +38,10 @@ internal sealed class AccountRestores(ProviderAccounts accounts, RestoreOnce res
         await RestoreAddedAsync(stop).ConfigureAwait(false);
         var signIn = startKeeper?.Invoke();
         var first = accounts.SlotKinds.Select(kind => kind.First).ToArray();
-        var voice = accounts.Kinds.OfType<GoogleVoiceKind>().Where(kind => runs?.Invoke(kind) == true)
+        // Each kind with no slots of its own (Google Voice) restores as one step, beside the first accounts.
+        var whole = accounts.Kinds.Where(kind => kind is not SlotAccountKind && runs?.Invoke(kind) == true)
             .Select(kind => StepAsync(kind.Logged, stop, () => kind.RestoreAsync(new Slot(restores, kind.Service, kind.Service), stop)));
-        var others = Task.WhenAll([.. first.Where(account => !account.Kind.KeepsSignIn).Select(account => RestoreAsync(account, stop)), .. voice]);
+        var others = Task.WhenAll([.. first.Where(account => !account.Kind.KeepsSignIn).Select(account => RestoreAsync(account, stop)), .. whole]);
         if (signIn is not null)
             try { await RestoreAsync(first.Single(account => account.Kind.KeepsSignIn), stop, signIn).ConfigureAwait(false); }
             // However it ended, or never began: a renewal that waited for the launch's connect goes on.

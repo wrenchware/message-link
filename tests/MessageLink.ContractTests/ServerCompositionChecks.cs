@@ -299,6 +299,20 @@ internal static class ServerCompositionChecks
                     }
                 }
             }
+            // An added Google Messages account signs in on its own port over its own backend, and takes no lock of its own.
+            foreach (var (name, composed) in new[] { ("windows", windows), ("linux", linux) })
+            {
+                var key = Guid.NewGuid().ToString("N");
+                var slot = new ProviderAccountSlot(key, Path.Combine(composed.Layout.Root, "ProviderAccounts", key));
+                var account = composed.Services.GetRequiredService<ProviderAccounts>().SlotKinds.Single(kind => kind.Service == "google").Make(new(key, "google", Pending: true), slot);
+                try
+                {
+                    var ports = composed.SignInPorts(account);
+                    Check(ReferenceEquals(Typed<MessageLink.App.Services.GoogleMessages.GoogleMessagesBackend>(ports.GoogleAccount!), account.GoogleOf())
+                        && ReferenceEquals(ports.SignInLock, composed.Host.Services.SignInLock), name + ": an added Google account's sign-in is not on its own port");
+                }
+                finally { account.GoogleOf()?.Dispose(); account.KeeperOf()?.Dispose(); }
+            }
             Check(scratch.Spawned == 0, "a sign-in started a helper");
         }
         finally { await scratch.DisposeAsync(windows, linux); }

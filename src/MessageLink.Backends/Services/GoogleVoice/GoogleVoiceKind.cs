@@ -37,6 +37,6 @@ internal sealed class GoogleVoiceKind(GoogleVoiceAccounts voice) : AccountKind
 
     /// <summary>The kind's step of the start's restore: each saved number through its own helper, a stale sign-in first
     /// renewed from its own browser profile; the outcome is how many failed.</summary>
-    public async Task<string> RestoreAsync(IAccountRestoreSlot slot, CancellationToken stop) =>
+    public override async Task<string> RestoreAsync(IAccountRestoreSlot slot, CancellationToken stop) =>
         $"failed={(await slot.RunAsync(() => voice.RestoreAsync(stop)).ConfigureAwait(false)).Count}";
 }

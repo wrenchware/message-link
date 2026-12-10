@@ -35,6 +35,11 @@ internal abstract class AccountKind
 
     /// <summary>What the shutdown's bounded step closes for this kind, by the names its log gives them.</summary>
     public abstract IEnumerable<(string Name, Func<Task> Stop)> Stops(ProviderAccounts accounts);
+
+    /// <summary>The kind's whole step of the start's restore, in <paramref name="slot"/>, for a kind whose accounts are
+    /// no slots (a slot kind restores account by account, <see cref="SlotAccountKind.RestoreAsync"/>); the outcome is a
+    /// word for the log.</summary>
+    public virtual Task<string> RestoreAsync(IAccountRestoreSlot slot, CancellationToken stop) => throw new NotSupportedException();
 }
 
 /// <summary>

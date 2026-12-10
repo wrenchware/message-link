@@ -43,6 +43,8 @@ copy of steps or a rule that already exists elsewhere, an invariant nothing enfo
 text? The brief also links the issue and asks the reviewer to hold the diff against it: each acceptance criterion met
 and shown by a check or a live step, nothing the issue puts out of scope, nothing it didn't ask for. A missed criterion
 counts at the bar. Work beyond the issue is taken out, or kept and named in the report when the change needs it.
+A reviewer started with T3's `delegate_task` reads this checkout (`isolation: "shared"`); a worktree would give it a
+branch that never lands.
 
 **The bar.** A finding counts when it loses or doubles a message, acts on the wrong conversation or account, breaks a
 safety bound (a rate limit, a live account, privacy), crashes, loses saved data, or shows a person a glitch. A race that needs two rare events

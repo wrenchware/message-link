@@ -1,5 +1,5 @@
 {
-  "about": "One merged conversation each, and how its row shows it: the unread count, whether it counts among the unread conversations, and its time. Held by the PC's MergedConversations (MergedRowChecks) and the phone's MergedRow (MergedRowTest; the car's list in CarConversationsTest), so no list counts or dates a merge differently. A member's time is 12:00 unless it says otherwise, and its newest message is someone else's words unless preview says blank (no words, as Messenger gives a thread with nothing in it), deleted or metaAi (Meta AI's reply with no words). A call is a Google Voice call record of that kind. readHere is how far the member was read privately on any device. Whether the row shows marked unread is conversation-preferences-cases.json's rule; counted takes it in.",
+  "about": "One merged conversation each, and how its row shows it: the unread count, whether it counts among the unread conversations, and its time. Held by the PC's MergedConversations (MergedRowChecks) and the phone's MergedRow (MergedRowTest; the car's list in CarConversationsTest), so no list counts or dates a merge differently. A member's time is 12:00 unless it says otherwise, and its newest message is someone else's words unless preview says blank (no words, as Messenger gives a thread with nothing in it), deleted or metaAi (Meta AI's reply with no words). A call is a Google Voice call record of that kind. readHere is how far the member was read privately on any device. Whether the row shows marked unread is conversation-preferences-cases.json's rule; counted takes it in. edits, where given, are how the members came to be the merge's: added names a member that joined after the others were merged; removed is a conversation that was merged and then taken out, listed on its own again. Only members counts toward the row, so a list holding the merge as it is now (the phone's) needs no edits; the PC makes each edit before it reads the row.",
   "cases": [
     { "name": "members' unread adds up", "members": [ { "name": "a", "unreadCount": 2 }, { "name": "b", "unreadCount": 3, "at": "2026-11-29T11:00:00Z" } ],
       "expect": { "count": 5, "counted": true, "lastActivity": "2026-11-29T12:00:00Z" } },
@@ -58,6 +58,18 @@
     { "name": "a deleted message dates the row", "members": [ { "name": "a", "preview": "deleted" }, { "name": "b", "at": "2026-11-29T11:00:00Z" } ],
       "expect": { "count": 0, "counted": false, "lastActivity": "2026-11-29T12:00:00Z" } },
     { "name": "Meta AI's reply with no words dates the row", "members": [ { "name": "a", "preview": "metaAi" }, { "name": "b", "at": "2026-11-29T11:00:00Z" } ],
-      "expect": { "count": 0, "counted": false, "lastActivity": "2026-11-29T12:00:00Z" } }
+      "expect": { "count": 0, "counted": false, "lastActivity": "2026-11-29T12:00:00Z" } },
+    { "name": "a member added later counts its unread", "members": [ { "name": "a", "unreadCount": 1 }, { "name": "b", "unreadCount": 2, "at": "2026-11-29T12:30:00Z" }, { "name": "c", "at": "2026-11-29T11:00:00Z" } ],
+      "edits": [ { "added": "b" } ],
+      "expect": { "count": 3, "counted": true, "lastActivity": "2026-11-29T12:30:00Z" } },
+    { "name": "a member taken out takes its unread and time with it", "members": [ { "name": "a" }, { "name": "b", "at": "2026-11-29T11:00:00Z" } ],
+      "edits": [ { "removed": { "name": "c", "unreadCount": 4, "at": "2026-11-29T12:30:00Z" } } ],
+      "expect": { "count": 0, "counted": false, "lastActivity": "2026-11-29T12:00:00Z" } },
+    { "name": "added and then another taken out", "members": [ { "name": "a" }, { "name": "b", "unreadCount": 1, "at": "2026-11-29T11:00:00Z" } ],
+      "edits": [ { "added": "b" }, { "removed": { "name": "c", "unreadCount": 2, "at": "2026-11-29T12:30:00Z" } } ],
+      "expect": { "count": 1, "counted": true, "lastActivity": "2026-11-29T12:00:00Z" } },
+    { "name": "the merge stays marked unread when a member is taken out", "merge": { "markedUnread": true }, "members": [ { "name": "a" }, { "name": "b" } ],
+      "edits": [ { "removed": { "name": "c", "unreadCount": 3 } } ],
+      "expect": { "count": 1, "counted": true, "lastActivity": "2026-11-29T12:00:00Z" } }
   ]
 }

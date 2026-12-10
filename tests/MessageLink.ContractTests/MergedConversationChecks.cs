@@ -861,7 +861,7 @@ internal static partial class MergedConversationChecks
 
         f.Clock.Now = At.AddMinutes(470);
         await f.Merges.AddMembersAsync(id, [c]);
-        Check(labels.Merge(id, f.Merges.Members(id).Select(m => m.Id)) && labels.For(id).SequenceEqual([work]) && labels.For(c.Id).Count == 0);
+        Check(labels.Follow(id, MembershipMove.Joined, f.Merges.Members(id).Select(m => m.Id)) && labels.For(id).SequenceEqual([work]) && labels.For(c.Id).Count == 0);
         cache.Remove(id);
         await history.ReloadMembershipAsync();
         Check(f.Merges.Members(id).Select(m => m.Id).SequenceEqual([a.Id, b.Id, c.Id]) && f.Merges.DisplayId(c.Id) == id);
@@ -886,7 +886,7 @@ internal static partial class MergedConversationChecks
         await reloaded.EnsureLoadedAsync();
         Check(reloaded.Find(id) is { Title: "Alex", Pinned: true, Muted: true } group && group.Members.Select(m => m.Id).SequenceEqual([a.Id, b.Id, c.Id]));
         await f.Merges.UnmergeAsync(id);
-        Check(labels.Unmerge(id, [a.Id, b.Id, c.Id]) && new[] { a.Id, b.Id, c.Id }.All(member => labels.For(member).SequenceEqual([work])));
+        Check(labels.Follow(id, MembershipMove.Ended, [a.Id, b.Id, c.Id]) && new[] { a.Id, b.Id, c.Id }.All(member => labels.For(member).SequenceEqual([work])));
         Check(f.Merges.Project([a, b, c]) is { Count: 3 } rows && rows.All(r => r.MergedIntoChatId is null));
         Console.WriteLine("PASS An added conversation survives reload, a later arrival on it ends the choice, and unmerge restores all three with labels");
     }

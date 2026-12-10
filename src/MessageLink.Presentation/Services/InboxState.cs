@@ -508,7 +508,7 @@ public sealed partial class InboxState(IChatReader reader, PrivateState? state =
         var relabelled = 0;
         if (labels is { IsAvailable: true } && merges is not null)
             foreach (var id in merges.GroupIds)
-                if (labels.Merge(id, merges.Members(id).Select(member => member.Id))) relabelled++;
+                if (labels.Follow(id, MembershipMove.Joined, merges.Members(id).Select(member => member.Id))) relabelled++;
         await EnsurePinnedOrderAsync(CancellationToken.None, reload: true);
         Publish();
         return relabelled;

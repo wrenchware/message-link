@@ -48,19 +48,15 @@ public sealed partial class MainWindow
                 await AddChosenToMergeAsync(joinId, choice.Additions, picker, "merge join", open: true);
                 return;
             }
-            var selected = choice.Additions.ToArray();
-            if (selected.Any(c => conversationWindows.IsOpen(c.Id)))
-            { ShowChatListNotice("Close the selected conversations' separate windows before merging them. Their drafts will be kept."); return; }
-            await Composer.FlushDraftsAsync();
-            if (Composer.HasDrafts && !Composer.DraftsSaved) { ShowChatListNotice("Save the current draft before merging conversations."); return; }
-            var id = await Merges.MergeAsync(picker.TitleBox!.Text, selected);
-            IncludeMergeChoices(selected);
+            var edit = await Membership.MergeAsync(picker.TitleBox!.Text, choice.Additions);
+            if (edit.Refused is { } why)
+            {
+                ShowChatListNotice(why == MembershipRefusal.DraftNotSaved ? "Save the current draft before merging conversations."
+                    : "Close the selected conversations' separate windows before merging them. Their drafts will be kept.");
+                return;
+            }
             AppLog.Write($"merge chosen suggested={picker.SuggestedChosen} other={picker.OtherChosen} phones_differ={picker.CautionShown}");
-            // The merged row wears every label its conversations wore, Voice call records it took in included.
-            TransferLabels(() => Labels.Merge(id, Merges.Members(id).Select(member => member.Id)), "merge");
-            Chats.Inbox.Publish();
-            await History.OpenAsync(await App.Ports.ChatReader.GetChatAsync(id));
-            ChatList.SelectedItem = Chats.Chats.FirstOrDefault(c => c.Chat.Id == id);
+            await ShowMergedAsync(edit.Open!);
         }
         catch (Exception failure) { ShowChatListNotice(MergedConversations.FailureWords(failure, "Could not merge these conversations. Refresh the list and try again.")); }
         finally { lease.Dispose(); }
@@ -69,12 +65,20 @@ public sealed partial class MainWindow
     private IReadOnlyList<ChatSummary> MergeCandidates(IReadOnlyCollection<ChatSummary> anchor) =>
         MergeSuggestions.Candidates(anchor, Chats.Inbox.AllLoadedChats, Merges.MemberIds(), App.Ports.KnownGoogleConversations);
 
-    // A saved directory choice may never have been in this window's inbox. Retain it there once chosen so unmerge
-    // restores its row too, and subsequent additions use the same current summary.
-    private void IncludeMergeChoices(IEnumerable<ChatSummary> choices)
+    // Every change to a merged conversation's membership, and everything it does here; this window keeps its dialogs and words.
+    private MergeMembership? membership;
+    private MergeMembership Membership => membership ??= new(Merges, Labels, Chats.Inbox, App.Ports.ConversationCache, History, Composer,
+        conversationWindows.IsOpen, change =>
+        {
+            if (change is not null) LabelsChanged(change);
+            else ShowChatListNotice("Could not move this conversation's labels. Check them in its Labels menu.");
+        });
+
+    // Opens a merged conversation reading it afresh, and selects its row.
+    private async Task ShowMergedAsync(string id)
     {
-        var loaded = Chats.Inbox.AllLoadedChats.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
-        foreach (var choice in choices) if (loaded.Add(choice.Id)) Chats.Inbox.Include(choice);
+        await History.OpenAsync(await App.Ports.ChatReader.GetChatAsync(id));
+        ChatList.SelectedItem = Chats.Chats.FirstOrDefault(c => c.Chat.Id == id);
     }
 
     private void EnableOlderMergeChoices(MergePickerContent picker, IReadOnlyCollection<ChatSummary> anchors)
@@ -132,27 +136,20 @@ public sealed partial class MainWindow
     // only when one of the added conversations was the one open.
     private async Task AddChosenToMergeAsync(string id, IReadOnlyList<ChatSummary> selected, MergePickerContent picker, string log, bool open = false)
     {
-        // A separate window holds its own copy of the history, paged under the old membership.
-        if (conversationWindows.IsOpen(id)) { ShowChatListNotice("Move this conversation to the main window before adding to it."); return; }
-        if (selected.Any(c => conversationWindows.IsOpen(c.Id)))
-        { ShowChatListNotice("Close the selected conversations' separate windows before adding them. Their drafts will be kept."); return; }
-        await Composer.FlushDraftsAsync();
-        if (Composer.HasDrafts && !Composer.DraftsSaved) { ShowChatListNotice("Save the current draft before adding conversations."); return; }
-        await Merges.AddMembersAsync(id, selected);
-        IncludeMergeChoices(selected);
-        AppLog.Write($"{log} added={selected.Count} members={Merges.Find(id)?.Members.Length ?? 0}");
-        AppLog.Write($"merge chosen suggested={picker.SuggestedChosen} other={picker.OtherChosen} phones_differ={picker.CautionShown}");
-        // An added conversation's labels move onto the merged row, as at merge time.
-        TransferLabels(() => Labels.Merge(id, Merges.Members(id).Select(member => member.Id)), "merge");
-        App.Ports.ConversationCache.Remove(id);
-        Chats.Inbox.Publish();
-        var shown = History.ActiveChatId;
-        if (shown == id) await History.ReloadMembershipAsync();
-        else if (open || shown is not null && selected.Any(c => c.Id == shown))
+        var edit = await Membership.AddAsync(id, selected, open);
+        if (edit.Refused is { } why)
         {
-            await History.OpenAsync(await App.Ports.ChatReader.GetChatAsync(id));
-            ChatList.SelectedItem = Chats.Chats.FirstOrDefault(c => c.Chat.Id == id);
+            ShowChatListNotice(why switch
+            {
+                MembershipRefusal.MergedInOwnWindow => "Move this conversation to the main window before adding to it.",
+                MembershipRefusal.ChosenInOwnWindow => "Close the selected conversations' separate windows before adding them. Their drafts will be kept.",
+                _ => "Save the current draft before adding conversations.",
+            });
+            return;
         }
+        AppLog.Write($"{log} added={selected.Count} members={edit.MembersAfter}");
+        AppLog.Write($"merge chosen suggested={picker.SuggestedChosen} other={picker.OtherChosen} phones_differ={picker.CautionShown}");
+        if (edit.Open is { } opened) await ShowMergedAsync(opened);
     }
 
     // Takes one conversation back out of a merged conversation: the undo for adding it. Local only, like merging: no service
@@ -189,36 +186,15 @@ public sealed partial class MainWindow
             if (await dialog.ShowAsync() != ContentDialogResult.Primary || closed || choices.SelectedIndex < 0) return;
             var memberId = group.Members[choices.SelectedIndex].Id;
             if (at.Profile is null || !await at.StillAsync()) return;
-            // A separate window holds its own copy of the history, paged under the old membership.
-            if (conversationWindows.IsOpen(chat.Id) || conversationWindows.IsOpen(memberId))
-            { ShowChatListNotice("Move this conversation to the main window before changing it."); return; }
-            await Composer.FlushDraftsAsync();
-            if (Composer.HasDrafts && !Composer.DraftsSaved) { ShowChatListNotice("Save the current draft before removing a conversation."); return; }
-            var before = Merges.Find(chat.Id);
-            var removed = (await Merges.RemoveMemberAsync(chat.Id, memberId)).ToHashSet(StringComparer.Ordinal);
-            var after = Merges.Find(chat.Id);
-            var routeCleared = before?.SendingRoute is not null && after?.SendingRoute is null;
-            // What leaves keeps the labels the merged row wears, as unmerging gives them; the merged row keeps its own, so
-            // they are copied rather than moved (LabelStore.Unmerge would take them off the merged row).
-            var moved = 0;
-            TransferLabels(() =>
+            var edit = await Membership.RemoveAsync(chat.Id, memberId);
+            if (edit.Refused is { } why)
             {
-                foreach (var label in Labels.For(chat.Id))
-                    foreach (var id in removed)
-                        if (Labels.Set(id, label.Id, true)) moved++;
-                return moved > 0;
-            }, "merge-remove");
-            // A merge has no copy of its own: it is drawn from its members' thread copies, so what left is simply not drawn.
-            App.Ports.ConversationCache.Remove(chat.Id);
-            Chats.Inbox.Publish();
-            var open = History.ActiveChatId == chat.Id;
-            if (open)
-            {
-                History.DropMembers(removed);
-                await History.ReloadMembershipAsync();
+                ShowChatListNotice(why == MembershipRefusal.DraftNotSaved ? "Save the current draft before removing a conversation."
+                    : "Move this conversation to the main window before changing it.");
+                return;
             }
-            AppLog.Write($"merge remove members_before={before?.Members.Length ?? 0} members_after={after?.Members.Length ?? 0} " +
-                $"route_cleared={routeCleared} open={open} labels_moved={moved}");
+            AppLog.Write($"merge remove members_before={edit.MembersBefore} members_after={edit.MembersAfter} " +
+                $"route_cleared={edit.RouteCleared} open={edit.WasOpen} labels_moved={edit.LabelsMoved}");
         }
         // Taking out a Voice conversation takes the same person's other chosen Voice conversation with it, which can leave
         // fewer than two.
@@ -256,25 +232,19 @@ public sealed partial class MainWindow
         {
             var at = await ProfileEpochs.ReadAsync(accessTokens);
             var members = Merges.Members(chat.Id);
-            var originals = Merges.Find(chat.Id)?.Members ?? [];
             var dialog = new ContentDialog { XamlRoot = root, Title = "Unmerge this conversation?", PrimaryButtonText = "Unmerge", CloseButtonText = "Cancel",
                 DefaultButton = ContentDialogButton.Close, Content = new TextBlock { Text = "The original conversations will appear separately again, with their messages, drafts and service settings intact.\n\n" +
                     string.Join("\n", members.Select(c => c.Network + " · " + c.Title).Distinct()), TextWrapping = TextWrapping.Wrap } };
             if (await dialog.ShowAsync() != ContentDialogResult.Primary || closed) return;
             if (at.Profile is null || !await at.StillAsync()) return;
-            if (conversationWindows.IsOpen(chat.Id)) { ShowChatListNotice("Move this conversation to the main window before unmerging it."); return; }
-            await Composer.FlushDraftsAsync();
-            if (Composer.HasDrafts && !Composer.DraftsSaved) { ShowChatListNotice("Save the current draft before unmerging."); return; }
-            var here = History.ActiveChatId == chat.Id;
-            // One of the rows the list shows again: a Voice text route made up for a call is not one, and opened nothing.
-            target = here ? MergedConversations.UnmergeTarget(History.SendChatId, members,
-                Chats.Inbox.AllLoadedChats.Select(c => c.Id).ToHashSet(StringComparer.Ordinal)) : null;
-            if (here) History.Deselect();
-            await Merges.UnmergeAsync(chat.Id);
-            IncludeMergeChoices(originals);
-            // Each conversation listed on its own again keeps the labels the merged row had.
-            TransferLabels(() => Labels.Unmerge(chat.Id, members.Select(member => member.Id)), "unmerge");
-            Chats.Inbox.Publish();
+            var edit = await Membership.UnmergeAsync(chat.Id);
+            if (edit.Refused is { } why)
+            {
+                ShowChatListNotice(why == MembershipRefusal.DraftNotSaved ? "Save the current draft before unmerging."
+                    : "Move this conversation to the main window before unmerging it.");
+                return;
+            }
+            target = edit.Open;
         }
         catch (Exception failure) { ShowChatListNotice(MergedConversations.FailureWords(failure, "Could not unmerge this conversation. Try again.")); return; }
         finally { lease.Dispose(); }

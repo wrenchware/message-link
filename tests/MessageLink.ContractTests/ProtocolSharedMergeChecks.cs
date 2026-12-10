@@ -249,7 +249,7 @@ internal static class ProtocolSharedMergeChecks
         var mine = await a.Merges.MergeAsync("A's", [x, y]);
         await a.SettledAsync("A's merge sent");
         var theirs = await b.Merges.MergeAsync("B's", [x, z]);
-        await window.Ui.InvokeAsync(() => { b.Labels.Merge(theirs, [x.Id, z.Id]); return Task.CompletedTask; });
+        await window.Ui.InvokeAsync(() => { b.Labels.Follow(theirs, MembershipMove.Joined, [x.Id, z.Id]); return Task.CompletedTask; });
         Check(b.Labels.Has(theirs, close.Id) && !b.Labels.Has(x.Id, close.Id));
         b.Mend();
 
@@ -373,7 +373,7 @@ internal static class ProtocolSharedMergeChecks
         // both in one sync, and one redraw shows the merged row with the label.
         b.Cut();
         var again = await a.Merges.MergeAsync("Family", [chats[0], chats[1]]);
-        a.Labels.Merge(again, [chats[0].Id, chats[1].Id]);
+        a.Labels.Follow(again, MembershipMove.Joined, [chats[0].Id, chats[1].Id]);
         await a.Labels.LastSave;
         await a.SettledAsync("A's merge and labels sent");
         applied = b.Lines.Count(Applied);
@@ -944,7 +944,7 @@ internal static class ProtocolSharedMergeChecks
         var answer = await Within(labels.SetAndSaveAsync("messenger:1", mine.Id, true, "Could not change this conversation's labels. Try again."));
         Check(answer == new ConsoleActionResult(ConsoleActionOutcome.Refused, LabelStore.Refused), $"mlink was told {answer}");
         // Housekeeping that follows another change does nothing, quietly.
-        Check(!labels.Forget("messenger:1") && !labels.Merge("merged:x", ["messenger:1"]));
+        Check(!labels.Forget("messenger:1") && !labels.Follow("merged:x", MembershipMove.Joined, ["messenger:1"]));
         Check(adapter.Landed(LabelsKey).Count == landed && adapter.FailedCatchUps(LabelsKey) == 1, "a refused change was written");
 
         await labels.EnsureLoadedAsync();

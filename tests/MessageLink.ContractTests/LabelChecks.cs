@@ -351,15 +351,18 @@ internal static class LabelChecks
         var a = labels.Create("A", "red"); var b = labels.Create("B", "blue"); var c = labels.Create("C", "green");
         labels.Set("x", a.Id, true); labels.Set("y", b.Id, true); labels.Set("y", a.Id, true); labels.Set("other", c.Id, true);
         // Merging: the merged row wears the union, and its members' own are taken off while they are out of sight.
-        Check(labels.Merge("merged:1", ["x", "y", "z"]));
+        Check(labels.Follow("merged:1", MembershipMove.Joined, ["x", "y", "z"]));
         Check(labels.For("merged:1").SequenceEqual([a, b]) && labels.For("x").Count == 0 && labels.For("y").Count == 0 && labels.For("other").SequenceEqual([c]));
         // A label changed on the merged row is what unmerging hands back to every member, the one that had none
         // included.
         labels.Set("merged:1", a.Id, false); labels.Set("merged:1", c.Id, true);
-        Check(labels.Unmerge("merged:1", ["x", "y", "z"]));
+        // One taken out of a merge that stays wears the merged row's labels, which the merged row keeps; once is enough.
+        Check(labels.Follow("merged:1", MembershipMove.Left, ["z"]) && !labels.Follow("merged:1", MembershipMove.Left, ["z"]));
+        Check(labels.For("z").SequenceEqual([b, c]) && labels.For("merged:1").SequenceEqual([b, c]) && labels.For("x").Count == 0);
+        Check(labels.Follow("merged:1", MembershipMove.Ended, ["x", "y", "z"]));
         Check(new[] { "x", "y", "z" }.All(id => labels.For(id).SequenceEqual([b, c])) && labels.For("merged:1").Count == 0);
-        Check(!labels.Merge("merged:2", ["unlabelled"]) && !labels.Unmerge("merged:2", ["unlabelled"]));
-        Console.WriteLine("PASS Labels: merging gives the merged row every member's labels and unmerging copies them back to each member");
+        Check(!labels.Follow("merged:2", MembershipMove.Joined, ["unlabelled"]) && !labels.Follow("merged:2", MembershipMove.Ended, ["unlabelled"]));
+        Console.WriteLine("PASS Labels: merging gives the merged row every member's labels, one taken out wears them too, and unmerging copies them back to each member");
     }
 
     // A list over one conversation per service, a Voice call, an archived one, and two merged into one row.

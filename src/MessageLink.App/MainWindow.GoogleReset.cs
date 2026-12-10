@@ -184,10 +184,10 @@ public sealed partial class MainWindow
         var limit = GoogleRenumbering.SweepLimit(seen);
         var sweep = GoogleRenumbering.Sweep(seen, limit);
 
-        // Merged conversations first: one left with fewer than two members is unmerged, and its labels go to what is left,
-        // as unmerging by hand does.
+        // Merged conversations first: one left with fewer than two members is unmerged, and its labels go to what is left
+        // (LabelStore.Follow, the rule every unmerge keeps).
         var merged = await Merges.ForgetMembersAsync(GoogleRenumbering.IsGoogleChat);
-        foreach (var (groupId, rest) in merged.Removed) Labels.Unmerge(groupId, rest);
+        foreach (var (groupId, rest) in merged.Removed) Labels.Follow(groupId, MembershipMove.Ended, rest);
         Chats.Inbox.Publish();
         var labels = Labels.ForgetWhere(GoogleRenumbering.IsGoogleChat);
         var pins = await Chats.Inbox.ForgetPinnedAsync(GoogleRenumbering.IsGoogleChat);

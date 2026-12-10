@@ -202,7 +202,7 @@ internal static class SharedRowWireChecks
         await Within(labels.LastSave);
         // Recoloring to the color it has changes nothing, and writes nothing.
         Check(!labels.Recolor(cafe.Id, "purple"));
-        Check(labels.Merge("merged:fixed", ["messenger:alpha", "google-direct:beta"]));
+        Check(labels.Follow("merged:fixed", MembershipMove.Joined, ["messenger:alpha", "google-direct:beta"]));
         await Within(labels.LastSave);
         Check(labels.Delete(work.Id) == 1);
         await Within(labels.LastSave);

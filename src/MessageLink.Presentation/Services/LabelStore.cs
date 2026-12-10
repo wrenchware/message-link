@@ -6,6 +6,10 @@ public enum LabelChangeKind { Create, Rename, Recolor, Delete, Set, Merge, Unmer
 /// <summary>One change to the label book: its kind, the label it was about (none for a merge, an unmerge or a forget), and the conversation when it named one.</summary>
 public sealed record LabelChange(LabelChangeKind Kind, string? LabelId = null, string? ChatId = null);
 
+/// <summary>How a merged conversation's membership changed, which its labels follow (<see cref="LabelStore.Follow"/>).</summary>
+/// <remarks>Joined: conversations came in (a merge made, or added to). Left: some went out of a merge that stays. Ended: the merge is gone.</remarks>
+public enum MembershipMove { Joined, Left, Ended }
+
 /// <summary>
 /// Labels belong to this PC and to the signed-in profile, like pins and merges, and never reach a provider. With no
 /// profile there is nowhere to keep them, so they are off: no labels, and nothing offered.
@@ -258,42 +262,41 @@ public sealed class LabelStore
     }
 
     /// <summary>
-    /// A merged row wears every label any of its conversations wore. The members' own are taken off, because a member
-    /// is not listed while it is merged and its labels would otherwise be kept out of sight. Housekeeping that follows a merge: false, and nothing changed,
-    /// while there is no book to change.
+    /// How labels follow a merged conversation's membership, for every change to it: made or added to here, taken from, unmerged, a
+    /// Google reset's, a restore's, or another device's left out. <see cref="MembershipMove.Joined"/>: the merged row wears every label
+    /// its new members wore, and theirs are taken off, because a member is not listed while it is merged and its labels would otherwise
+    /// be kept out of sight. <see cref="MembershipMove.Left"/>: each conversation listed on its own again wears the merged row's labels,
+    /// which the merged row keeps. <see cref="MembershipMove.Ended"/>: the merged row's labels are handed to each member and go from it.
+    /// Housekeeping that follows another change: false, and nothing changed, while there is no book to change.
     /// </summary>
-    public bool Merge(string mergedId, IEnumerable<string> memberIds)
+    public bool Follow(string mergedId, MembershipMove move, IEnumerable<string> memberIds)
     {
         var members = memberIds.Where(id => id != mergedId).Distinct(StringComparer.Ordinal).ToArray();
-        Done Move(LabelBook within)
+        Done Change(LabelBook within)
         {
             var changed = false;
-            foreach (var member in members)
+            if (move == MembershipMove.Joined)
             {
-                if (within.Forget(member) is not { } ids) continue;
-                foreach (var id in ids) within.Assign(mergedId, id);
-                changed = true;
+                foreach (var member in members)
+                {
+                    if (within.Forget(member) is not { } ids) continue;
+                    foreach (var id in ids) within.Assign(mergedId, id);
+                    changed = true;
+                }
+                return changed ? Done.Changed : Done.Unchanged;
             }
+            string[] worn = move == MembershipMove.Ended ? within.Forget(mergedId) ?? [] : [.. within.On(mergedId)];
+            changed = worn.Length > 0 && move == MembershipMove.Ended;
+            foreach (var member in members)
+                foreach (var id in worn)
+                    changed |= within.Assign(member, id);
             return changed ? Done.Changed : Done.Unchanged;
         }
-        return Apply(Move, new(LabelChangeKind.Merge, ChatId: mergedId), quiet: true) == Done.Changed;
+        var kind = move == MembershipMove.Joined ? LabelChangeKind.Merge : LabelChangeKind.Unmerge;
+        return Apply(Change, new(kind, ChatId: mergedId), quiet: true) == Done.Changed;
     }
 
-    /// <summary>Unmerging hands the merged row's labels to each conversation that is listed on its own again. Housekeeping, as <see cref="Merge"/>.</summary>
-    public bool Unmerge(string mergedId, IEnumerable<string> memberIds)
-    {
-        var members = memberIds.Where(id => id != mergedId).Distinct(StringComparer.Ordinal).ToArray();
-        Done Hand(LabelBook within)
-        {
-            if (within.Forget(mergedId) is not { } ids) return Done.Unchanged;
-            foreach (var member in members)
-                foreach (var id in ids) within.Assign(member, id);
-            return Done.Changed;
-        }
-        return Apply(Hand, new(LabelChangeKind.Unmerge, ChatId: mergedId), quiet: true) == Done.Changed;
-    }
-
-    /// <summary>A deleted conversation's labels go with it. Housekeeping, as <see cref="Merge"/>.</summary>
+    /// <summary>A deleted conversation's labels go with it. Housekeeping, as <see cref="Follow"/>.</summary>
     public bool Forget(string chatId) =>
         Apply(within => within.Forget(chatId) is not null ? Done.Changed : Done.Unchanged, new(LabelChangeKind.Forget, ChatId: chatId), quiet: true) == Done.Changed;
 
@@ -302,7 +305,7 @@ public sealed class LabelStore
 
     /// <summary>
     /// Takes the labels off every conversation the test matches, in one change and one write. The labels themselves stay.
-    /// Returns how many conversations lost theirs. Housekeeping, as <see cref="Merge"/>.
+    /// Returns how many conversations lost theirs. Housekeeping, as <see cref="Follow"/>.
     /// </summary>
     public int ForgetWhere(Func<string, bool> matches)
     {

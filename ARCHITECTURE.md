@@ -78,7 +78,9 @@ View models and mlink's console logic, plus the in-app guide `Help/guide.md`. It
 contract harness use the same view models as the window. The conversation list's rows and rules live in `InboxState`,
 which services and mlink change; the window's `ChatListViewModel` only filters and draws the snapshots it publishes. What a
 shown row stands for (a merged row's members, its filters and its draft line) is `InboxState`'s too, so the list holds no
-merge rule.
+merge rule. Merging, adding, removing and unmerging go through `MergeMembership`, which makes every effect of the change
+(labels, the held copy, the inbox, the open conversation); the window keeps only its dialogs and words. How labels
+follow membership is `LabelStore.Follow`, for those and for a Google reset, a restore and another device's change.
 
 **Invariant:** every shortcut and mlink command appears in the in-app guide. Enforced by `HelpGuideChecks`.
 

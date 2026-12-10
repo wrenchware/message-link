@@ -112,7 +112,7 @@ internal sealed class SharedListChanges : IDisposable
     /// <summary>
     /// The merges and labels the list draws, whose changes another device's left out are told
     /// (<see cref="ChangedElsewhereNotice"/>). A merge left out had taken the labels of its conversations
-    /// (LabelStore.Merge, as the window merges): they are handed back to them, so none is left on a merge that was
+    /// (LabelStore.Follow, as every merge does): they are handed back to them, so none is left on a merge that was
     /// never made. The read-here marks are re-read here too when the replica could not bring them to the server's row;
     /// the redraw applies them. <paramref name="mergedReads"/>: the reader that applies a merged row's own settings
     /// over the merges (the list's), which the open headers' copy of a changed merge is applied through, as a read of
@@ -129,7 +129,7 @@ internal sealed class SharedListChanges : IDisposable
             // Only a merge that does not exist: one this device's change made again turned out to hold already keeps
             // its labels.
             foreach (var (id, members) in dropped.Unmade)
-                if (merges.Find(id) is null) labels.Unmerge(id, members);
+                if (merges.Find(id) is null) labels.Follow(id, MembershipMove.Ended, members);
             Tell(ChangedElsewhereNotice, "changed_elsewhere");
         };
         labels.ChangedElsewhere += (_, _) => Tell(ChangedElsewhereNotice, "changed_elsewhere");

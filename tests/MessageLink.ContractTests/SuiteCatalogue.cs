@@ -324,6 +324,7 @@ internal static class SuiteCatalogue
         Of(OneTimeCodeChecks.RunAsync, 0.1),
         Of(NotificationOptionChecks.RunAsync, 0.1),
         Of(MergeEditChecks.RunAsync, 0.1),
+        Of(MergeMembershipChecks.RunAsync, 0.1),
         Of(TranscriptChecks.RunAsync, 0.1),
         Of(HelperStatusChecks.RunAsync, 0.2),
         Of(BackupVerifyChecks.RunAsync, 0.1),

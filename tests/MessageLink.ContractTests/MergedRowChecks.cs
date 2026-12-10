@@ -16,23 +16,38 @@ internal static class MergedRowChecks
         using var file = JsonDocument.Parse(File.ReadAllText(path));
         var cases = file.RootElement.GetProperty("cases").EnumerateArray().ToArray();
         Check(cases.Length >= 20, "the table is there");
+        var edited = 0;
         foreach (var item in cases)
         {
             var name = item.GetProperty("name").GetString()!;
-            var members = item.GetProperty("members").EnumerateArray().Select(m => (Chat: Member(m), ReadHere: Time(m, "readHere"))).ToArray();
+            var members = item.GetProperty("members").EnumerateArray().Select(m => (Name: m.GetProperty("name").GetString()!, Chat: Member(m), ReadHere: Time(m, "readHere"))).ToArray();
+            // How the members came to be the merge's: added after the rest were merged, or merged and taken out again.
+            var edits = item.TryGetProperty("edits", out var listed) ? listed.EnumerateArray().ToArray() : [];
+            var added = edits.Where(e => e.TryGetProperty("added", out _)).Select(e => e.GetProperty("added").GetString()!).ToHashSet(StringComparer.Ordinal);
+            var removed = edits.Where(e => e.TryGetProperty("removed", out _)).Select(e => Member(e.GetProperty("removed"))).ToArray();
             var merges = new MergedConversations(new PrivateState(new MemoryState(), new FakeTokens(TestKit.LocalKey)));
             // Merged as the service listed them; spam is the service's filing since, which no merge is refused for.
-            var id = await merges.MergeAsync("Synthetic merge", [.. members.Select(m => m.Chat with { IsSpam = false })]);
+            var id = await merges.MergeAsync("Synthetic merge", [.. members.Where(m => !added.Contains(m.Name)).Select(m => m.Chat with { IsSpam = false }),
+                .. removed.Select(chat => chat with { IsSpam = false })]);
             if (item.TryGetProperty("merge", out var merge) && Flag(merge, "markedUnread")) await merges.SetAsync(id, group => group with { MarkedUnread = true });
+            foreach (var edit in edits)
+            {
+                if (edit.TryGetProperty("added", out var joins)) await merges.AddMembersAsync(id, [members.Single(m => m.Name == joins.GetString()).Chat with { IsSpam = false }]);
+                else await merges.RemoveMemberAsync(id, Member(edit.GetProperty("removed")).Id);
+            }
+            if (edits.Length > 0) edited++;
+            Check(merges.Find(id)!.Members.Select(m => m.Id).Order().SequenceEqual(members.Select(m => m.Chat.Id).Order()), $"\"{name}\" holds its members");
             var readHere = members.ToDictionary(m => m.Chat.Id, m => m.ReadHere);
             ChatSummary Present(ChatSummary chat) => ShownUnread.Present(chat, readHere.GetValueOrDefault(chat.Id), null);
-            var row = merges.Project([.. members.Select(m => Present(m.Chat))], Present).Single(c => c.Id == id);
+            // What was taken out is listed on its own again beside the merge.
+            var row = merges.Project([.. members.Select(m => Present(m.Chat)), .. removed.Select(Present)], Present).Single(c => c.Id == id);
             var expect = item.GetProperty("expect");
             Check(row.UnreadCount == expect.GetProperty("count").GetInt32(), $"\"{name}\" counted {row.UnreadCount}");
             Check(ShownUnread.CountsShown(row) == expect.GetProperty("counted").GetBoolean(), $"\"{name}\" counted among the unread: {ShownUnread.CountsShown(row)}");
             Check(row.LastActivity == Time(expect, "lastActivity"), $"\"{name}\" dated {row.LastActivity:O}");
         }
-        Console.WriteLine($"PASS Merged row: {cases.Length} cases, a merged conversation's unread count, whether it counts and its time (the phone and the car hold the same table)");
+        Check(edited >= 4, "membership edits are in the table");
+        Console.WriteLine($"PASS Merged row: {cases.Length} cases ({edited} reached by adding or taking out members), a merged conversation's unread count, whether it counts and its time (the phone and the car hold the same table)");
     }
 
     private static ChatSummary Member(JsonElement source)

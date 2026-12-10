@@ -130,7 +130,7 @@ internal sealed class ComposedClient : IDisposable
         gate = new(this, () => new PrivateReadingGate(ports.ReadState, ports.Typing, host.Reading()));
         // This PC's copies, the server's archive and Messenger's kept history, with the merged conversations' rows on top.
         search = new(this, () => new MergedSearchBackend(new UniversalSearchBackend(ports.ArchiveSearch, catalog.Value, tokens, merges.Value, ports.KeptHistory),
-            reader.Value, merges.Value));
+            ListReader(), merges.Value));
         feed = new(this, MakeFeed);
     }
 
@@ -140,12 +140,14 @@ internal sealed class ComposedClient : IDisposable
     {
         var preferences = chatPreferences.Value;
         var observed = snoozes.Value;
-        var made = new InboxState(reader.Value, privateState.Value, merges.Value, labels.Value, host.List.ShowsDrafts ? drafts.Value : null, readHere?.Value,
+        var made = new InboxState(ListReader(), privateState.Value, merges.Value, labels.Value, host.List.ShowsDrafts ? drafts.Value : null, readHere?.Value,
             list?.Value, host.Clock);
         made.MarkedUnreadCleared += (_, chatId) => _ = ClearRowAsync("marked_unread", profile => preferences.SetAsync(profile, chatId, ChatSetting.MarkedUnread, false));
         made.SnoozeCleared += (_, chatId) => _ = ClearRowAsync("snooze", profile => observed.SetAsync(profile, chatId, null));
         return made;
     }
+
+    private IChatReader ListReader() => host.ListReader?.Invoke() ?? reader.Value;
 
     private async Task ClearRowAsync(string what, Func<string, Task> clear)
     {

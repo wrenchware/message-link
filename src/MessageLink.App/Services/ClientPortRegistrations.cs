@@ -124,6 +124,8 @@ internal static class ClientPortRegistrations
                 List = new(ReadsAhead: true, ReadHere: ReadHereRole.Keeps, ShowsDrafts: true),
                 // What the window hears of the feed before its list does (App.xaml.cs).
                 WatchFeed = sp.GetService<WindowFeedWatch>()?.Over,
+                // The container's reader: the composition's, or the one the sample conversations put over it (SampleConversations.Configure).
+                ListReader = () => sp.GetRequiredService<IChatReader>(),
                 // Which Messenger account a scheduled message's conversation is listed under (App.ScheduledScopeAsync).
                 AccountOf = sp.GetService<ScheduledAccountOf>() is { } accounts ? accounts.Of : null,
             });

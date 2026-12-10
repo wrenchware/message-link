@@ -100,6 +100,9 @@ internal sealed record ClientHost
     /// <summary>The private-reading state, which the read-here marks take: asked for as they are made, so the host
     /// makes it when it always did.</summary>
     public required Func<PrivateReading> Reading { get; init; }
+    /// <summary>The reader the inbox and search read the list through, asked for as they are made: the window's container's,
+    /// where the sample conversations put their own over the composition's; none, the composition's (<see cref="ComposedClient.Reader"/>).</summary>
+    public Func<IChatReader>? ListReader { get; init; }
     /// <summary>The saved messages' kept photos, asked for when the saved messages are made: the window's lazily made
     /// store; none for mlink.</summary>
     public Func<SavedPhotos?>? SavedPhotos { get; init; }

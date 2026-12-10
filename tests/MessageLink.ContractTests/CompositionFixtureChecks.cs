@@ -36,6 +36,41 @@ internal static class CompositionFixtureChecks
         await InventoryAsync(window, "navigation-probe", ["--shell-navigation-probe"], "the navigation probe");
         await WindowPathsAsync();
         await DisposalAsync();
+        await HostReaderAsync();
+    }
+
+    // The sample conversations put their own reader over the composition's (SampleConversations.Configure): the
+    // composed list reads through it, so the invented rows' pins and merges show as the sample made them.
+    private static async Task HostReaderAsync()
+    {
+        var collection = new ServiceCollection();
+        collection.AddSingleton<IStateProtector>(new CopyingProtector());
+        collection.AddSingleton<PrivateReading>();
+        collection.AddSingleton<IUiDispatcher, AtOnceDispatcher>();
+        collection.AddSingleton(sp => new MessageLink.Storage.MediaDiskCache(Path.Combine(AppPaths.DataRoot, "media.db"), sp.GetRequiredService<IStateProtector>()));
+        var window = MessageLink.App.SampleConversations.Configure(collection);
+        var counted = new CountedReader(MessageLink.App.SampleConversations.Backend);
+        collection.AddSingleton<IChatReader>(counted);
+        await using (var provider = collection.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true }))
+            await provider.GetRequiredService<InboxState>().RefreshAsync(announce: false);
+        window.Dispose();
+        SqliteConnection.ClearAllPools();
+        Check(counted.Lists > 0, "the composed list did not read through the reader its host registered");
+        Console.WriteLine("PASS The window's composed list reads through the reader its host puts over the composition's (the sample conversations')");
+    }
+
+    private sealed class CountedReader(IChatReader inner) : IChatReader
+    {
+        private int lists;
+        public int Lists => Volatile.Read(ref lists);
+        public Task<MessageLink.Core.Messaging.ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => inner.GetChatAsync(chatId, cancellationToken);
+        public Task<MessageLink.Core.Messaging.Page<MessageLink.Core.Messaging.ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref lists);
+            return inner.GetChatsAsync(olderThan, cancellationToken);
+        }
+        public Task<MessageLink.Core.Messaging.Page<MessageLink.Core.Messaging.ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) =>
+            inner.GetMessagesAsync(chatId, olderThan, cancellationToken);
     }
 
     private static void Check(bool value, string? what = null, [CallerLineNumber] int line = 0)

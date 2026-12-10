@@ -158,7 +158,7 @@ internal static class FirstRunChecks
         using var history = new ConversationViewModel(backend, new());
         using var outbox = new Outbox(backend);
         using var composer = new ComposerViewModel(backend, outbox);
-        using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+        using var sync = new SyncViewModel(Quick.Feed(feed, backend, chats.Inbox, outbox), backend, history, composer) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
         var applied = 0; var lines = new ConcurrentQueue<string>();
         sync.BatchApplied += (_, _) => Interlocked.Increment(ref applied);
         sync.Allocated += (_, line) => lines.Enqueue(line);

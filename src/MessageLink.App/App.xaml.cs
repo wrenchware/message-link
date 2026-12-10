@@ -93,12 +93,12 @@ public partial class App : Application
         // A search result further back than a conversation holds is shown in a window of history around it.
         collection.AddSingleton<IHistoryWindowReader>(sp => new MergedHistoryWindows(PortSet(sp).HistoryWindows,
             sp.GetRequiredService<MergedConversations>(), MessageLink.App.Services.AppLog.Write));
-        // Every network reports its changes into the same stream, so one sync loop updates the shared list. Media news
-        // hears each event before connection health raises Connected, so a picture asked again on a connection is judged
-        // by the new session.
-        collection.AddSingleton<IRealtimeFeed>(sp => new ConnectionHealthFeed(Ports.MediaNews.Watching(new SearchObservingRealtimeFeed(new NotificationRealtimeFeed(
-            PortSet(sp).Events, sp.GetRequiredService<NotificationObserver>()) { Log = MessageLink.App.Services.AppLog.Write },
-            sp.GetRequiredService<LocalSearchCatalog>())), Ports.ConnectionHealth));
+        // Every network reports its changes into the same stream, which the client composition's feed applies to the list. What the window hears of it
+        // first: media news hears each event before connection health raises Connected, so a picture asked again on a connection is judged by the new
+        // session.
+        collection.AddSingleton(sp => new MessageLink.App.Services.WindowFeedWatch(events => new ConnectionHealthFeed(Ports.MediaNews.Watching(new SearchObservingRealtimeFeed(
+            new NotificationRealtimeFeed(events, sp.GetRequiredService<NotificationObserver>()) { Log = MessageLink.App.Services.AppLog.Write },
+            sp.GetRequiredService<LocalSearchCatalog>())), Ports.ConnectionHealth)));
         collection.AddSingleton<MessageLink.Presentation.Services.ComposerActivity>();
         // Private reading: every read marker and typing start the app sends passes PrivateReadingGate, which keeps them from
         // a service the user chose to read privately. The routers behind it refuse one that arrives any other way.
@@ -120,15 +120,10 @@ public partial class App : Application
             };
             return reading;
         });
-        collection.AddSingleton(sp => new PrivateReadingGate(PortSet(sp).ReadState, PortSet(sp).Typing, sp.GetRequiredService<PrivateReading>()));
+        // The gate itself and the search are the client composition's (ClientPortRegistrations.AddClient).
         collection.AddSingleton<ITypingService>(sp => sp.GetRequiredService<PrivateReadingGate>());
         // Everything Messenger's helper keeps in its own store, searched on the server through the port set's proxy.
         collection.AddSingleton<IKeptHistorySearch>(sp => PortSet(sp).KeptHistory);
-        collection.AddSingleton<ISearchBackend>(sp => new MergedSearchBackend(new UniversalSearchBackend(
-            PortSet(sp).ArchiveSearch, sp.GetRequiredService<LocalSearchCatalog>(),
-            sp.GetRequiredService<IAccessTokenStore>(), sp.GetRequiredService<MergedConversations>(),
-            sp.GetRequiredService<IKeptHistorySearch>()),
-            sp.GetRequiredService<IChatReader>(), sp.GetRequiredService<MergedConversations>()));
         collection.AddSingleton<IReadStateWriter>(sp => sp.GetRequiredService<PrivateReadingGate>());
         // One dialog at a time across every window (DialogGate): the actions hold it as the main window and the conversations do.
         collection.AddSingleton<DialogGate>();
@@ -162,7 +157,6 @@ public partial class App : Application
         collection.AddSingleton<ComposerViewModel>();
         collection.AddSingleton<SyncViewModel>();
         collection.AddSingleton<ConnectionViewModel>();
-        collection.AddSingleton<InboxState>();
         collection.AddSingleton<ChatListViewModel>();
         // What a window drew last when it has no thread copies to draw from (the sample conversations); a server's client draws
         // from its thread copies (ClientPortRegistrations.AddLocal).

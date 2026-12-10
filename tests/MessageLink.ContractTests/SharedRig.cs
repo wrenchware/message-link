@@ -319,7 +319,7 @@ internal static class SharedRig
                 List = new(ReadsAhead: false, ReadHere: drawsReadHere ? ReadHereRole.Keeps : ReadHereRole.None),
                 ReadHereWriteDelay = readHereDelay,
             };
-            Composed = ClientComposition.Compose(ports, new ClientRows.Replica(Client, commands?.Invoke(scheduled) ?? scheduled),
+            Composed = ClientComposition.Compose(ports, new ClientRows.Replica(Client, state, commands?.Invoke(scheduled) ?? scheduled),
                 layout ?? ClientLayout.Window(folder, ReplicatedStateStore.LocalServer) with { CarryFrom = null }, host,
                 wrap is null ? null : replica => Wrapped = wrap(replica));
             // Made at once, as every client of a server makes it at its start.

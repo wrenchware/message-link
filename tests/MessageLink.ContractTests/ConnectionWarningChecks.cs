@@ -17,8 +17,8 @@ internal static class ConnectionWarningChecks
         using var history = new ConversationViewModel(backend, new());
         using var outbox = new Outbox(backend);
         using var composer = new ComposerViewModel(backend, outbox);
-        using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
         var syncLines = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        using var sync = new SyncViewModel(Quick.Feed(feed, backend, chats.Inbox, outbox, syncLines.Enqueue), backend, history, composer) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
         sync.Allocated += (_, line) => syncLines.Enqueue(line);
         var clock = new Clock(); var notice = new ShellNotice(clock);
         notice.BeginStartup(); sync.Start();

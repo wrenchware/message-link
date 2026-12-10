@@ -53,9 +53,7 @@ public sealed class MlinkSession : IAsyncDisposable
     private ComposerViewModel composer = null!;
     private SavedMessages saved = null!;
     private Task? streamWorker, loading;
-    private EventHandler? reconnected, mergesChanged;
-    private EventHandler<string>? markedUnreadCleared, snoozeCleared;
-    private EventHandler<ServerState>? stateChanged;
+    private EventHandler? mergesChanged;
     private SharedListChanges? shared;
     private MergedConversations? merges;
     private int disposed;
@@ -104,16 +102,17 @@ public sealed class MlinkSession : IAsyncDisposable
         var logs = new ServerLogsProxy(client);
         // Its own folder per server, the identity beside the replica and nothing carried over; its loop is its interface thread; it never reads anything by
         // itself, so every service is read privately; and its list does not read ahead, and draws the read-here marks other devices make but changes none
-        // (ReadHereRole.Follows: a /read tells the service, so no mark of its own has anything to cover). The files the rows fall back on with a
-        // server too old to keep them are this terminal's own: every server mlink can reach keeps the rows, so they stay empty.
+        // (ReadHereRole.Follows: a /read tells the service, so no mark of its own has anything to cover), shows no drafts, and reads whole as it starts and
+        // after every reconnect. The files the rows fall back on with a server too old to keep them are this terminal's own: every server mlink can reach
+        // keeps the rows, so they stay empty.
         var reading = new PrivateReading(PrivateReading.All);
-        composed = ClientComposition.Compose(ports, new ClientRows.Replica(client, new ScheduledProxy(client)), layout, new ClientHost
+        composed = ClientComposition.Compose(ports, new ClientRows.Replica(client, state, new ScheduledProxy(client)), layout, new ClientHost
         {
             Protector = context.Protector,
             Dispatcher = dispatcher,
             Log = log,
             Reading = () => reading,
-            List = new(ReadsAhead: false, ReadHere: ReadHereRole.Follows),
+            List = new(ReadsAhead: false, ReadHere: ReadHereRole.Follows, ReadsWholeOnConnect: true),
         });
         var chatPreferences = composed.ChatPreferences;
         var snoozes = composed.Snoozes;
@@ -121,9 +120,8 @@ public sealed class MlinkSession : IAsyncDisposable
         labels = composed.Labels;
         saved = composed.SavedMessages;
 
-        // ---- The conversation list, read as the window reads it (the composition's reader) ----
-        var reader = composed.Reader;
-        chats = new InboxState(reader, composed.PrivateState, merges, labels, readHere: composed.ReadHereMarks, follower: composed.ListFollower);
+        // ---- The conversation list, read as the window reads it (the composition's): a read that clears Mark unread or a snooze clears its shared row ----
+        chats = composed.Inbox;
         chats.Allocated += (_, line) => log(line);
 
         // ---- Another device's changes, and this terminal's reads, reaching the server's rows (as the window's do) ----
@@ -138,21 +136,6 @@ public sealed class MlinkSession : IAsyncDisposable
             return Task.CompletedTask;
         });
         merges.Changed += mergesChanged;
-        // Reading clears Mark unread and a snooze in the list (/read); the server's rows follow, so they do not come back here or stay on other devices.
-        markedUnreadCleared = (_, chatId) => _ = ClearRowAsync("marked_unread", async profile => await chatPreferences.SetAsync(profile, chatId, ChatSetting.MarkedUnread, false));
-        snoozeCleared = (_, chatId) => _ = ClearRowAsync("snooze", async profile => await snoozes.SetAsync(profile, chatId, null));
-        chats.MarkedUnreadCleared += markedUnreadCleared;
-        chats.SnoozeCleared += snoozeCleared;
-
-        async Task ClearRowAsync(string what, Func<string, Task> clear)
-        {
-            try
-            {
-                if (await NotificationIdentity.ProfileAsync(tokens) is { } profile) await clear(profile);
-            }
-            // The type alone. The list shows it read either way; a failed write only means the mark or the reminder may come back.
-            catch (Exception failure) { log($"mlink read clear failed part={what} type={failure.GetType().Name}"); }
-        }
 
         // ---- The stream, the outbox and the feed (App.Activity.cs, SyncViewModel) ----
         var launched = LaunchedAt();
@@ -160,25 +143,19 @@ public sealed class MlinkSession : IAsyncDisposable
         outbox = composed.Outbox;
         outbox.Resolved += (_, message) => stream.ObserveSent(message);
         outbox.BatchResolved += (_, batch) => stream.ObserveSent(batch.Messages[^1]);
-        var gate = new PrivateReadingGate(ports.ReadState, ports.Typing, reading);
+        var gate = composed.ReadingGate;
         Typing = new WatchOnlyTyping(gate);
         var token = lifetime.Token;
         streamWorker = Task.Run(() => stream.RunAsync(action => dispatcher.InvokeAsync(() => { action(); return Task.CompletedTask; }), token));
         _ = Task.Run(() => WatchTypingAsync(gate, stream, log, token));
-        // The window's batcher with no open conversations. Its first pass reads the list whole: what the server held before this terminal started is in no
-        // event. Its lines carry mlink's prefix.
-        pump = new FeedBatcher(ports.Events, chats, outbox, dispatcher, messaging, line => log("mlink " + line), resyncAtStart: true) { ResyncDelay = ResyncDelay };
+        // The composition's feed with no open conversations: its first pass reads the list whole, and so does the pass after a reconnect.
+        pump = composed.Feed;
+        pump.ResyncDelay = ResyncDelay;
         pump.BatchApplied += (_, batch) => stream.Offer(batch);
         pump.ListResynced += (_, resync) => log($"mlink resync reason={resync.Reason} chats={chats.AllLoadedChats.Count.ToString(CultureInfo.InvariantCulture)}");
-        // Back after a loss: what changed meanwhile is read again whole, as the window does after a connection.
-        reconnected = (_, _) => pump.Resync();
-        client.Reconnected += reconnected;
-        // The server's state comes after the connection: a resync kept for a connection runs once something reads as connected.
-        stateChanged = (_, _) => pump.ConnectionChanged();
-        state.StateChanged += stateChanged;
 
         // ---- Search, history, and what the console is built from ----
-        var search = new MergedSearchBackend(new UniversalSearchBackend(ports.ArchiveSearch, composed.SearchCatalog, tokens, merges, ports.KeptHistory), reader, merges);
+        var search = composed.Search;
         // The rows as the list shows them, so a conversation read privately on another device is read here too; /read reads the service's own (ExplicitRead).
         targets = new ConversationTargets(() => chats.AllShownChats, merges, merges.VoiceTextRoute, chats.Present);
         var reads = new ExplicitRead(gate.Explicit, chats, merges, async chatId =>
@@ -297,27 +274,20 @@ public sealed class MlinkSession : IAsyncDisposable
             try { await labels.LastSave.WaitAsync(TimeSpan.FromSeconds(2)); }
             catch (Exception) { }
         }
-        if (reconnected is not null) link.Client.Reconnected -= reconnected;
-        if (stateChanged is not null) link.State.StateChanged -= stateChanged;
         if (merges is not null && mergesChanged is not null) merges.Changed -= mergesChanged;
-        if (chats is not null)
-        {
-            if (markedUnreadCleared is not null) chats.MarkedUnreadCleared -= markedUnreadCleared;
-            if (snoozeCleared is not null) chats.SnoozeCleared -= snoozeCleared;
-            shared?.Detach(chats);
-        }
+        if (chats is not null) shared?.Detach(chats);
         Console?.Dispose();
         sender?.Dispose();
         targets?.Dispose();
-        if (pump is not null) { await pump.StopAsync(TimeSpan.FromSeconds(2)); pump.Dispose(); }
+        if (pump is not null) await pump.StopAsync(TimeSpan.FromSeconds(2));
         lifetime.Cancel();
         if (streamWorker is not null) await Task.WhenAny(streamWorker, Task.Delay(TimeSpan.FromSeconds(2)));
         if (loading is not null) await Task.WhenAny(loading, Task.Delay(TimeSpan.FromSeconds(2)));
         host?.Dispose();
         composer?.Dispose();
-        chats?.Dispose();
-        // What the composition made, each once, the last made first: the followers and the links, the saved messages, the outbox (never resent: it lets go of
-        // what it holds, and the connection's end settles nothing by asking again), the rows and the replica.
+        // What the composition made, each once, the last made first: the feed and what tells it of a reconnect, the list, the followers and the links, the
+        // saved messages, the outbox (never resent: it lets go of what it holds, and the connection's end settles nothing by asking again), the rows and the
+        // replica.
         composed?.Dispose();
         for (var i = owned.Count - 1; i >= 0; i--)
         {

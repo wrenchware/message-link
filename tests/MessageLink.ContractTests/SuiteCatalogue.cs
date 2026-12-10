@@ -449,6 +449,7 @@ internal static class SuiteCatalogue
         Of(ProtocolIdentityChecks.RunAsync, 0.3),
         Of(ProtocolLocalChecks.RunAsync, 2.9),
         Of(SampleCompositionChecks.RunAsync, 0.1),
+        Of(ClientCompositionChecks.RunAsync, 0.2),
         Of(CompositionFixtureChecks.RunAsync, 0.1),
         Of(WindowPortChecks.Run, 0.1),
         Of(ProvenanceChecks.Run, 6.1),

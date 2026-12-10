@@ -17,11 +17,11 @@ public sealed record AppliedBatch(IReadOnlyList<RealtimeEvent> Events, bool Full
     IReadOnlyDictionary<string, ChatSummary> Chats);
 
 /// <summary>
-/// The window's side of the realtime feed: <see cref="FeedBatcher"/> applies it to the list, and this view model adds the open conversations, the
-/// composers' Live flag, the typing-widened batch window and the status line and warning.
+/// The window's side of the realtime feed: <paramref name="feed"/> (the client composition's) applies it to the list, and this view model adds the open
+/// conversations, the composers' Live flag, the typing-widened batch window and the status line and warning. It runs the feed and lets it go with
+/// itself, as the window's container does both together.
 /// </summary>
-public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sender, IUiDispatcher dispatcher,
-    InboxState chats, ConversationViewModel history, ComposerViewModel composer, Outbox outbox,
+public sealed partial class SyncViewModel(FeedBatcher feed, IMessageSender sender, ConversationViewModel history, ComposerViewModel composer,
     ComposerActivity? typing = null, ConversationCache? kept = null) : ObservableObject, IDisposable
 {
     // How long a batch is gathered before it is applied. Applying is interface-thread work, and every provider's
@@ -52,21 +52,20 @@ public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sen
     // A batch held back for a busy list is raised when it is finally applied, never on the pass that held it.
     public event EventHandler<AppliedBatch>? BatchApplied { add => Batcher.BatchApplied += value; remove => Batcher.BatchApplied -= value; }
 
-    // Made on first use: it is handed this view model's open conversations, which a field initializer cannot reach.
-    private FeedBatcher? batcher;
+    // Attached on first use: the feed is handed this view model's open conversations, which a field initializer cannot reach.
     private OpenConversations? open;
     private FeedBatcher Batcher
     {
         get
         {
-            if (batcher is not null) return batcher;
+            if (open is not null) return feed;
             open = new OpenConversations(this, sender, typing);
-            batcher = new FeedBatcher(feed, chats, outbox, dispatcher, sender as IProviderConnectionState, line => Allocated?.Invoke(this, line), open);
-            batcher.ListResynced += (_, resync) => Resynced(resync.Began);
-            return batcher;
+            feed.Attach(open);
+            feed.ListResynced += (_, resync) => Resynced(resync.Began);
+            return feed;
         }
     }
-    internal int FeedWaitsEnded => batcher?.WaitsEnded ?? 0;
+    internal int FeedWaitsEnded => feed.WaitsEnded;
 
     // Conversations open in their own windows follow the same connection and events as the main one.
     private readonly List<(ConversationViewModel History, ComposerViewModel Composer)> windows = [];
@@ -176,7 +175,7 @@ public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sen
     }
     public async Task StopAsync()
     {
-        if (batcher is not null) await batcher.StopAsync();
+        if (open is not null) await feed.StopAsync();
         SetLive(false); Report(SyncState.Disconnected, "Not connected");
     }
     // Whether this conversation took the event into its messages: it names the conversation (or, merged, a member), and the
@@ -184,7 +183,7 @@ public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sen
     private bool AppliesTo(ConversationViewModel open, RealtimeEvent change) =>
         (open.ContainsChat(change.ChatId) || change.Kind is RealtimeKind.ChatChanged or RealtimeKind.ChatDeleted && change.Ids?.Any(open.ContainsChat) == true) &&
         (open.IsMerged || sender is not IProviderConnectionState available || open.ActiveChatId is not { } target || available.IsConnected(target));
-    public void Dispose() => batcher?.Dispose();
+    public void Dispose() => feed.Dispose();
 
     /// <summary>What the window adds to each pass of the feed: its open conversations, the composers and the status line.</summary>
     private sealed class OpenConversations(SyncViewModel sync, IMessageSender sender, ComposerActivity? typing) : IFeedConversations

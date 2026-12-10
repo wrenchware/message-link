@@ -2,6 +2,7 @@ using MessageLink.App.Services;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
 using MessageLink.Presentation.Services;
+using MessageLink.Protocol;
 using MessageLink.Storage;
 
 namespace MessageLink.Client;
@@ -55,6 +56,10 @@ internal sealed class ComposedClient : IDisposable
     private readonly Part<RepeatServerLink>? repeats;
     private readonly Part<ListFollower>? list;
     private readonly Part<SendLater> sendLater;
+    private readonly Part<InboxState> inbox;
+    private readonly Part<PrivateReadingGate> gate;
+    private readonly Part<ISearchBackend> search;
+    private readonly Part<FeedBatcher> feed;
 
     internal ComposedClient(ClientPorts ports, ClientRows rows, ClientLayout layout, ClientHost host, Func<ReplicatedStateStore, IPrivateStateStore>? wrapReplica)
     {
@@ -120,6 +125,52 @@ internal sealed class ComposedClient : IDisposable
         catalog = new(this, () => new LocalSearchCatalog());
         sources = new(this, MakeSources);
         reader = new(this, MakeReader);
+        inbox = new(this, MakeInbox);
+        // Every read marker and typing start passes the private-reading choice, which keeps them from a service read privately.
+        gate = new(this, () => new PrivateReadingGate(ports.ReadState, ports.Typing, host.Reading()));
+        // This PC's copies, the server's archive and Messenger's kept history, with the merged conversations' rows on top.
+        search = new(this, () => new MergedSearchBackend(new UniversalSearchBackend(ports.ArchiveSearch, catalog.Value, tokens, merges.Value, ports.KeptHistory),
+            reader.Value, merges.Value));
+        feed = new(this, MakeFeed);
+    }
+
+    // The conversation list over the reader and the stores. Reading a conversation clears Mark unread and a snooze in the
+    // list; the shared rows are cleared here, for every host, so neither comes back here or stays on the other devices.
+    private InboxState MakeInbox()
+    {
+        var preferences = chatPreferences.Value;
+        var observed = snoozes.Value;
+        var made = new InboxState(reader.Value, privateState.Value, merges.Value, labels.Value, host.List.ShowsDrafts ? drafts.Value : null, readHere?.Value,
+            list?.Value, host.Clock);
+        made.MarkedUnreadCleared += (_, chatId) => _ = ClearRowAsync("marked_unread", profile => preferences.SetAsync(profile, chatId, ChatSetting.MarkedUnread, false));
+        made.SnoozeCleared += (_, chatId) => _ = ClearRowAsync("snooze", profile => observed.SetAsync(profile, chatId, null));
+        return made;
+    }
+
+    private async Task ClearRowAsync(string what, Func<string, Task> clear)
+    {
+        try
+        {
+            if (await NotificationIdentity.ProfileAsync(ports.AccessTokens) is { } profile) await clear(profile);
+        }
+        // The type alone. The list shows it read either way; a failed write only means the mark or the reminder may come back.
+        catch (Exception failure) { host.Log($"inbox read clear failed part={what} type={failure.GetType().Name}"); }
+    }
+
+    // The realtime feed applied to the list and the outbox, on the host's interface thread. A list that reads whole on a
+    // connection is told when the connection comes back, and when the server's state does after it: owned before the
+    // batcher, so it lets go after it.
+    private FeedBatcher MakeFeed()
+    {
+        var events = host.WatchFeed?.Invoke(ports.Events) ?? ports.Events;
+        var batcher = new FeedBatcher(events, Inbox, outbox.Value, host.Dispatcher, ports.Sender as IProviderConnectionState, host.Log,
+            resyncAtStart: host.List.ReadsWholeOnConnect);
+        if (host.List.ReadsWholeOnConnect && over is { } connection && !Own(new ReconnectResync(batcher, connection)))
+        {
+            batcher.Dispose();
+            throw new ObjectDisposedException(nameof(ComposedClient));
+        }
+        return batcher;
     }
 
     // The port set's conversations with this PC's preferences, names and snoozes, under the search and the merges. Over
@@ -203,6 +254,16 @@ internal sealed class ComposedClient : IDisposable
     /// <summary>Send later's client half: the scheduled sends, the interrupted sends and, over a replica, the
     /// reconcile.</summary>
     public SendLater SendLater => sendLater.Value;
+    /// <summary>The conversation list's state, which clears the shared Mark unread and snooze rows as a read clears them
+    /// here.</summary>
+    public InboxState Inbox => inbox.Value;
+    /// <summary>What every read marker and typing start passes: the private-reading choice.</summary>
+    public PrivateReadingGate ReadingGate => gate.Value;
+    /// <summary>Search over this PC's copies, the server's archive and kept history, merged.</summary>
+    public ISearchBackend Search => search.Value;
+    /// <summary>The realtime feed applied to the list and the outbox; the host starts it, and the window attaches its open
+    /// conversations first.</summary>
+    public FeedBatcher Feed => feed.Value;
 
     /// <summary>Raised once for each part this client disposes, after it is disposed. For the checks, which count
     /// it.</summary>
@@ -245,6 +306,31 @@ internal sealed class ComposedClient : IDisposable
                 Released?.Invoke(release[i]);
             }
             catch (Exception failure) { host.Log($"client dispose failed part={release[i].GetType().Name} error={failure.GetType().Name}"); }
+        }
+    }
+
+    // For a list that reads whole on a connection: tells the feed the connection came back (a full read) and that the
+    // server's state followed (a read kept for a connection is tried again), until it is let go.
+    private sealed class ReconnectResync : IDisposable
+    {
+        private readonly FeedBatcher batcher;
+        private readonly ClientRows.Replica connection;
+
+        public ReconnectResync(FeedBatcher batcher, ClientRows.Replica connection)
+        {
+            this.batcher = batcher;
+            this.connection = connection;
+            connection.Client.Reconnected += Reconnected;
+            connection.State.StateChanged += StateChanged;
+        }
+
+        private void Reconnected(object? sender, EventArgs e) => batcher.Resync();
+        private void StateChanged(object? sender, ServerState state) => batcher.ConnectionChanged();
+
+        public void Dispose()
+        {
+            connection.Client.Reconnected -= Reconnected;
+            connection.State.StateChanged -= StateChanged;
         }
     }
 

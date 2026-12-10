@@ -94,7 +94,7 @@ public sealed class FeedBatcher : IDisposable
     private readonly IUiDispatcher loop;
     private readonly IProviderConnectionState? connections;
     private readonly Action<string> log;
-    private readonly IFeedConversations? conversations;
+    private IFeedConversations? conversations;
     private readonly bool resyncAtStart;
     private readonly HashSet<string> heardDown = new(StringComparer.Ordinal);
     // When each realtime event reached the batcher, as a monotonic stamp, for the window's "sync event_applied" line. Not RealtimeEvent.ReceivedAt: that
@@ -110,15 +110,25 @@ public sealed class FeedBatcher : IDisposable
     /// <summary>How many times the idle wait has ended, for a check that an idle batcher stays idle.</summary>
     internal int WaitsEnded => Volatile.Read(ref waitsEnded);
 
-    /// <param name="log">Lines in the window's log words ("sync failed …"); mlink puts its own prefix on them.</param>
+    /// <param name="log">Lines in the window's log words ("sync failed …").</param>
     /// <param name="resyncAtStart">Whether the first pass reads the list whole: mlink's, as what the server held before it started is in no event. The
     /// window reads its list itself.</param>
     public FeedBatcher(IRealtimeFeed feed, InboxState chats, Outbox outbox, IUiDispatcher loop, IProviderConnectionState? connections,
-        Action<string> log, IFeedConversations? conversations = null, bool resyncAtStart = false)
+        Action<string> log, bool resyncAtStart = false)
     {
         this.feed = feed; this.chats = chats; Outbox = outbox; this.loop = loop; this.connections = connections; this.log = log;
-        this.conversations = conversations; this.resyncAtStart = resyncAtStart;
+        this.resyncAtStart = resyncAtStart;
         chats.RowsWaiting += RowsWaiting;
+    }
+
+    /// <summary>
+    /// Gives each pass the host's open conversations (the window's, <see cref="SyncViewModel"/>), once and before the first start: the client composition
+    /// makes the batcher before the window has any.
+    /// </summary>
+    public void Attach(IFeedConversations open)
+    {
+        if (conversations is not null || running is not null) throw new InvalidOperationException("A feed's conversations are given once, before it starts.");
+        conversations = open;
     }
 
     // The server's row events, which arrive with no realtime event of their own: the list takes them on the loop a batch window after the first, so a

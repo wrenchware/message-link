@@ -1,3 +1,6 @@
+using MessageLink.Core.Services;
+using MessageLink.Presentation.Services;
+
 // The app's own waits, shortened for the offline checks where what a check asserts does not depend on their length. A
 // coordinator's full resync waits a second after every connection in the app, and every sync check connects at least
 // once; a busy conversation is offered its held events every half second, and the checks that watch one see more of
@@ -12,6 +15,10 @@ internal static class Quick
     // For code that takes a TimeProvider: its timers (and so its Task.Delay) run at a tenth of their length, while the
     // clock it reads is the real one, so an age compared against the time still reads true.
     public static readonly TimeProvider Timers = new ScaledTimers(0.1);
+
+    // The feed a SyncViewModel runs, made as the client composition makes the window's (ComposedClient.Feed): its own lines go to log.
+    public static FeedBatcher Feed(IRealtimeFeed feed, IMessageSender sender, InboxState chats, Outbox outbox, Action<string>? log = null) =>
+        new(feed, chats, outbox, new AtOnceDispatcher(), sender as IProviderConnectionState, log ?? (_ => { }));
 
     private sealed class ScaledTimers(double factor) : TimeProvider
     {

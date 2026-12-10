@@ -113,7 +113,8 @@ by `OperationJournal` and `ProtocolJournalChecks`.
 ### MessageLink.Client
 
 The client composition: the replica of the server's shared rows (`ReplicatedStateStore`), the port set
-(`ClientPorts`), the server view and the outbox followers. The Windows app and mlink are both built from it.
+(`ClientPorts`), the server view and the outbox followers, up to the inbox, the private-reading gate, search and the
+realtime feed (`ComposedClient`). The Windows app and mlink are both built from it.
 
 **Invariant:** a client never composes the providers' feed. Only servers do, and a client reads a proxy over the
 server's event log. Enforced by `ProtocolEventChecks`.

@@ -52,7 +52,7 @@ internal static class ProtocolListFollowChecks
             var messaging = new MessagingProxy(link.Client, link.State);
             using var identity = new StateIdentity(link.State);
             var ports = ClientPorts.Over(link.Client, link.State, messaging, new MediaProxy(link.Client, link.State), identity);
-            using var composed = ClientComposition.Compose(ports, new ClientRows.Replica(link.Client, new ScheduledProxy(link.Client)),
+            using var composed = ClientComposition.Compose(ports, new ClientRows.Replica(link.Client, link.State, new ScheduledProxy(link.Client)),
                 ClientLayout.Window(root, link.ServerId), new ClientHost
                 {
                     Protector = new UnmarkedXorProtector(),
@@ -343,18 +343,18 @@ internal static class ProtocolListFollowChecks
             var messaging = new MessagingProxy(client, link.State);
             identity = new StateIdentity(link.State);
             var ports = ClientPorts.Over(client, link.State, messaging, new MediaProxy(client, link.State), identity);
-            composed = ClientComposition.Compose(ports, new ClientRows.Replica(client, new ScheduledProxy(client)), ClientLayout.Window(folder, link.ServerId),
+            composed = ClientComposition.Compose(ports, new ClientRows.Replica(client, link.State, new ScheduledProxy(client)), ClientLayout.Window(folder, link.ServerId),
                 new ClientHost
                 {
                     Protector = new UnmarkedXorProtector(),
                     Dispatcher = loop,
                     Log = Lines.Add,
                     Reading = () => new PrivateReading(PrivateReading.All),
-                    List = new(ReadsAhead: false, ReadHere: ReadHereRole.Keeps),
+                    List = new(ReadsAhead: false, ReadHere: ReadHereRole.Keeps, ShowsDrafts: true),
                 });
-            List = new ChatListViewModel(new InboxState(composed.Reader, composed.PrivateState, composed.Merges, composed.Labels, composed.ComposerDrafts, composed.ReadHereMarks,
-                composed.ListFollower), labels: composed.Labels);
-            batcher = new FeedBatcher(ports.Events, List.Inbox, composed.Outbox, loop, messaging, Lines.Add) { ResyncDelay = TimeSpan.FromMilliseconds(20) };
+            List = new ChatListViewModel(composed.Inbox, labels: composed.Labels);
+            batcher = composed.Feed;
+            batcher.ResyncDelay = TimeSpan.FromMilliseconds(20);
             // No hook of its own for a reconnect, as the window has none: its follower catches up when the connection comes back.
             link.State.StateChanged += (_, _) => batcher.ConnectionChanged();
         }

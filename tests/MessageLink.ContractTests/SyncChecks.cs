@@ -15,7 +15,7 @@ internal static class SyncChecks
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
-            using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+            using var sync = new SyncViewModel(Quick.Feed(feed, backend, chats.Inbox, outbox), backend, history, composer) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
             sync.Start();
             await feed.Events.Writer.WriteAsync(new(RealtimeKind.Connected));
             await Until(() => composer.IsLive && chats.Chats.Count == 1);
@@ -37,7 +37,7 @@ internal static class SyncChecks
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
-            using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+            using var sync = new SyncViewModel(Quick.Feed(feed, backend, chats.Inbox, outbox), backend, history, composer) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
             var loading = chats.RefreshCommand.ExecuteAsync(null);
             sync.Start();
             await feed.Events.Writer.WriteAsync(new(RealtimeKind.Connected));
@@ -58,7 +58,7 @@ internal static class SyncChecks
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
-            using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+            using var sync = new SyncViewModel(Quick.Feed(feed, backend, chats.Inbox, outbox), backend, history, composer) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
             sync.Start();
             // Connect and settle first, so the held batch below is an ordinary one rather than a full resync — a
             // full resync replaces the whole list from a snapshot and never looks at the events at all.
@@ -90,7 +90,7 @@ internal static class SyncChecks
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
-            using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+            using var sync = new SyncViewModel(Quick.Feed(feed, backend, chats.Inbox, outbox), backend, history, composer) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
             var lines = new List<string>();
             sync.Allocated += (_, line) => { lock (lines) lines.Add(line); };
             sync.Start();
@@ -125,7 +125,7 @@ internal static class SyncChecks
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
-            using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+            using var sync = new SyncViewModel(Quick.Feed(feed, backend, chats.Inbox, outbox), backend, history, composer) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
             sync.Start();
             backend.Google = AccountHealth.OfGoogle(GoogleLink.NotPaired);
             await feed.Events.Writer.WriteAsync(new(RealtimeKind.Connected, Scope: "messenger:"));
@@ -147,7 +147,7 @@ internal static class SyncChecks
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
-            using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+            using var sync = new SyncViewModel(Quick.Feed(feed, backend, chats.Inbox, outbox), backend, history, composer) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
             using var window = new ConversationViewModel(backend, new());
             using var windowComposer = new ComposerViewModel(backend, outbox);
             sync.Attach(window, windowComposer);
@@ -171,7 +171,7 @@ internal static class SyncChecks
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
-            using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+            using var sync = new SyncViewModel(Quick.Feed(feed, backend, chats.Inbox, outbox), backend, history, composer) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
             var lines = new List<string>();
             sync.Allocated += (_, line) => { lock (lines) lines.Add(line); };
             sync.Start();
@@ -203,7 +203,7 @@ internal static class SyncChecks
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
-            using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+            using var sync = new SyncViewModel(Quick.Feed(feed, backend, chats.Inbox, outbox), backend, history, composer) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
             foreach (var round in new[] { "before the first start", "after a run" })
             {
                 await sync.StopAsync();

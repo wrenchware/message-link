@@ -28,10 +28,11 @@ order.
   for later, as the row's rules say. Labels and merges drop it and tell the user. Read-here marks keep it. The
   replica's side of a catch-up is `ISharedRowFollower`. "Follower" is a word for the code only.
 - **Client composition** is what every client of a server is built from: the replica of the server's shared rows, the
-  stores over it, the reader of the conversation list, and the followers of changes made on other devices. The stores
-  cover chat preferences, names, snoozes, merges, labels, read-here marks, saved messages, drafts, the outbox, and
-  scheduled and repeating sends. The window, mlink and the checks build it the same way (`ClientComposition` in
-  Client). A host adds only what differs: how it reaches the server, its dispatcher, notifications and the
+  stores over it, the conversation list (its reader and its state), the private-reading gate, search, the realtime feed,
+  and the followers of changes made on other devices. The stores cover chat preferences, names, snoozes, merges, labels,
+  read-here marks, saved messages, drafts, the outbox, and scheduled and repeating sends. The window, mlink and the checks build it the same way (`ClientComposition` in
+  Client). A read that clears Mark unread or a snooze clears the shared row there, for every host. A host adds only what
+  differs: how it reaches the server, its dispatcher, notifications, read-ahead, the read-here role and the
   private-reading choice. The sample conversations build it over this PC's `state.db`, with no followers. "Composed
   client" is a word for the code only.
 - **Conversation actions** are the changes to a conversation that go to its service, or that Message Link makes in the

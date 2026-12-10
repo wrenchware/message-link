@@ -475,9 +475,9 @@ internal static class ActivityStreamChecks
         using var history = new ConversationViewModel(backend, new());
         using var outbox = new Outbox(backend);
         using var composer = new ComposerViewModel(backend, outbox);
-        using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
-        var taps = new List<AppliedBatch>();
         var lines = new List<string>();
+        using var sync = new SyncViewModel(Quick.Feed(feed, backend, chats.Inbox, outbox, line => { lock (lines) lines.Add(line); }), backend, history, composer) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+        var taps = new List<AppliedBatch>();
         sync.BatchApplied += (_, batch) => { lock (taps) taps.Add(batch); };
         sync.Allocated += (_, line) => { lock (lines) lines.Add(line); };
         AppliedBatch[] Taps() { lock (taps) return [.. taps]; }

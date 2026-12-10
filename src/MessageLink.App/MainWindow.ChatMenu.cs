@@ -447,17 +447,6 @@ public sealed partial class MainWindow
         return await SetPreferenceAsync(chat, ChatSetting.MarkedUnread, unread);
     }
 
-    // Reading a conversation marked unread clears the mark; the saved preference follows.
-    private async void MarkedUnread_Cleared(object? sender, string chatId)
-    {
-        try
-        {
-            if (await NotificationIdentity.ProfileAsync(accessTokens) is { } profile)
-                await App.Ports.LocalChatPreferences.SetAsync(profile, chatId, ChatSetting.MarkedUnread, false);
-        }
-        catch { /* The row is already read here; a failed write only means the mark may return after a restart. */ }
-    }
-
     /// <summary>The conversation-menu half of Snooze, for a notification that was missed rather than answered.</summary>
     /// <remarks>
     /// Named for what it does instead of borrowing Mute's word one row above it: Mute is silence with nothing at the
@@ -483,17 +472,6 @@ public sealed partial class MainWindow
 
     // Local to this PC, like Pin and Mute: nothing is sent, read or changed on the account. A null moment calls it off.
     private Task<bool> SetSnoozeAsync(ChatSummary chat, DateTimeOffset? until) => PreferenceShownAsync(preferences => preferences.SnoozeAsync(chat, until));
-
-    // Reading a snoozed conversation is the answer its reminder was waiting for, so the saved snooze goes too.
-    private async void Snooze_Cleared(object? sender, string chatId)
-    {
-        try
-        {
-            if (await NotificationIdentity.ProfileAsync(accessTokens) is { } profile)
-                await App.Ports.ChatSnoozes.SetAsync(profile, chatId, null);
-        }
-        catch { /* The row is awake here either way; a failed write only means the reminder may still arrive. */ }
-    }
 
     // Snoozed from the notification itself rather than this menu, so the row is told what the file now says.
     private void Snooze_FromNotification(object? sender, ChatSnooze snooze)

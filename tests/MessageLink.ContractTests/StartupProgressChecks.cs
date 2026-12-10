@@ -202,7 +202,7 @@ internal static class StartupProgressChecks
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
-            using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+            using var sync = new SyncViewModel(Quick.Feed(feed, backend, chats.Inbox, outbox), backend, history, composer) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
             var resyncs = new List<(TimeSpan Began, TimeSpan Heard)>();
             var taps = 0;
             sync.ListResynced += (_, began) => { lock (resyncs) resyncs.Add((began, ProgressIndicator.SinceLaunch)); };
@@ -234,7 +234,7 @@ internal static class StartupProgressChecks
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
-            using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+            using var sync = new SyncViewModel(Quick.Feed(feed, backend, chats.Inbox, outbox), backend, history, composer) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
             var lines = new List<string>();
             sync.Allocated += (_, line) => { lock (lines) lines.Add(line); };
             sync.ListResynced += (_, _) => throw new InvalidOperationException("listener");

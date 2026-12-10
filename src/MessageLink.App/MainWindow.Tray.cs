@@ -18,8 +18,8 @@ public sealed partial class MainWindow
     private void InitializeTray()
     {
         Notifications.PauseChanged += NotificationPause_Changed;
-        Chats.Inbox.UnreadChatsChanged += UnreadChats_Changed; Chats.Inbox.MarkedUnreadCleared += MarkedUnread_Cleared;
-        Chats.Inbox.SnoozeCleared += Snooze_Cleared;
+        // A read that clears Mark unread or a snooze clears its shared row in the client composition (ComposedClient.Inbox).
+        Chats.Inbox.UnreadChatsChanged += UnreadChats_Changed;
         // The reminder loop outlives this window, so its notice that a snooze is spent has to be unhooked with it.
         var snoozes = App.Ports.SnoozeService;
         snoozes.Cleared += Snooze_Expired;
@@ -29,8 +29,7 @@ public sealed partial class MainWindow
         var handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
         Closed += (_, _) =>
         {
-            Chats.Inbox.UnreadChatsChanged -= UnreadChats_Changed; Chats.Inbox.MarkedUnreadCleared -= MarkedUnread_Cleared;
-            Chats.Inbox.SnoozeCleared -= Snooze_Cleared; snoozes.Cleared -= Snooze_Expired; actions.Snoozed -= Snooze_FromNotification;
+            Chats.Inbox.UnreadChatsChanged -= UnreadChats_Changed; snoozes.Cleared -= Snooze_Expired; actions.Snoozed -= Snooze_FromNotification;
             actions.Muted -= Mute_FromNotification; Notifications.PauseChanged -= NotificationPause_Changed;
             trayWatch?.Stop(); trayWatch = null;
             tray?.Dispose(); tray = null;

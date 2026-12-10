@@ -34,10 +34,11 @@ internal abstract record ClientRows
 
     /// <summary>
     /// The rows of a server, replicated over <paramref name="Client"/>: the connection that is also what reports the
-    /// outcome of a send whose answer was lost, and <paramref name="Scheduled"/>, the server's scheduled commands.
-    /// Neither is a port the window asks of the port set: only a server has them.
+    /// outcome of a send whose answer was lost; <paramref name="State"/>, the server's state as that connection brings
+    /// it; and <paramref name="Scheduled"/>, the server's scheduled commands. None is a port the window asks of the port
+    /// set: only a server has them.
     /// </summary>
-    public sealed record Replica(ProtocolClient Client, IScheduledCommands Scheduled) : ClientRows;
+    public sealed record Replica(ProtocolClient Client, ServerStateCache State, IScheduledCommands Scheduled) : ClientRows;
 
     /// <summary>This PC's <c>state.db</c> (the sample conversations'): no replica, no followers, and the preference
     /// rows are the files themselves.</summary>
@@ -104,6 +105,9 @@ internal sealed record ClientHost
     public Func<SavedPhotos?>? SavedPhotos { get; init; }
     /// <summary>What the host's conversation list does.</summary>
     public required ClientList List { get; init; }
+    /// <summary>What the host hears of the port set's realtime feed before its list does (the window's notifications,
+    /// connection health, media news and search catalog); none for mlink.</summary>
+    public Func<IRealtimeFeed, IRealtimeFeed>? WatchFeed { get; init; }
     /// <summary>How a conversation names its account for Send later (the window's: the Messenger account its list shows
     /// it under); none where no conversation needs it.</summary>
     public Func<string, Task<string?>>? AccountOf { get; init; }
@@ -112,11 +116,16 @@ internal sealed record ClientHost
     public TimeSpan? ReadHereWriteDelay { get; init; }
 }
 
-/// <summary>Two things a host's conversation list does.</summary>
+/// <summary>What a host's conversation list does.</summary>
 /// <param name="ReadsAhead">The merged reader reads a Google conversation's next page ahead (the window's); mlink's
 /// reads only what it is asked.</param>
 /// <param name="ReadHere">What the list does with the read-here marks.</param>
-internal sealed record ClientList(bool ReadsAhead, ReadHereRole ReadHere);
+/// <param name="ShowsDrafts">The rows show a saved draft's line, so the inbox reads the drafts and files unowned ones
+/// (the window's); mlink's shows none and writes none.</param>
+/// <param name="ReadsWholeOnConnect">The feed reads the list whole as it starts and again each time the connection
+/// comes back (mlink's: what the server held before it started is in no event); the window reads its list itself, and
+/// its follower catches up after a reconnect.</param>
+internal sealed record ClientList(bool ReadsAhead, ReadHereRole ReadHere, bool ShowsDrafts = false, bool ReadsWholeOnConnect = false);
 
 /// <summary>What a host's list does with the read-here marks, which are made only for a list that draws them.</summary>
 internal enum ReadHereRole

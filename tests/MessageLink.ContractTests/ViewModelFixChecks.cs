@@ -227,7 +227,7 @@ internal static class ViewModelFixChecks
         using var history = new ConversationViewModel(backend, new());
         using var outbox = new Outbox(backend);
         using var composer = new ComposerViewModel(backend, outbox);
-        using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+        using var sync = new SyncViewModel(Quick.Feed(feed, backend, chats.Inbox, outbox), backend, history, composer) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
         sync.Start();
         await feed.Events.Writer.WriteAsync(new(RealtimeKind.Connected));
         await Until(() => chats.Chats.Count == 1 && !chats.IsBusy && sync.ConnectionState == SyncState.Live);
@@ -254,7 +254,7 @@ internal static class ViewModelFixChecks
         using var history = new ConversationViewModel(backend, new());
         using var outbox = new Outbox(backend);
         using var composer = new ComposerViewModel(backend, outbox);
-        using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+        using var sync = new SyncViewModel(Quick.Feed(feed, backend, chats.Inbox, outbox), backend, history, composer) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
         using var window = new ConversationViewModel(backend, new());
         using var windowComposer = new ComposerViewModel(backend, outbox);
         var lines = new List<string>();

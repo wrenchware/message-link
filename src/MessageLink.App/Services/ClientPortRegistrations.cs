@@ -80,7 +80,7 @@ internal static class ClientPortRegistrations
         var client = AddClient(collection, replica: true, sp =>
         {
             var connection = sp.GetRequiredService<ProtocolSeams>();
-            return (new ClientRows.Replica(connection.Client, connection.Scheduled), ClientLayout.Window(AppPaths.DataRoot, connection.ServerId));
+            return (new ClientRows.Replica(connection.Client, connection.State, connection.Scheduled), ClientLayout.Window(AppPaths.DataRoot, connection.ServerId));
         });
         // The private reading choice as one setting for every device: rows of the replica from a server that keeps them (protocol version 7), otherwise
         // this PC's saved choice, and private for every service until the replica knows which. Only here: the sample keeps the saved choice, and
@@ -120,8 +120,10 @@ internal static class ClientPortRegistrations
                 Reading = () => sp.GetRequiredService<MessageLink.Presentation.Services.PrivateReading>(),
                 // Asked for as the saved messages are made: the store opens its file then.
                 SavedPhotos = () => sp.GetService<MessageLink.Presentation.Services.SavedPhotos>(),
-                // The window's list reads ahead and draws the read-here marks, in every mode.
-                List = new(ReadsAhead: true, ReadHere: ReadHereRole.Keeps),
+                // The window's list reads ahead, draws the read-here marks and shows drafts, in every mode.
+                List = new(ReadsAhead: true, ReadHere: ReadHereRole.Keeps, ShowsDrafts: true),
+                // What the window hears of the feed before its list does (App.xaml.cs).
+                WatchFeed = sp.GetService<WindowFeedWatch>()?.Over,
                 // Which Messenger account a scheduled message's conversation is listed under (App.ScheduledScopeAsync).
                 AccountOf = sp.GetService<ScheduledAccountOf>() is { } accounts ? accounts.Of : null,
             });
@@ -160,6 +162,12 @@ internal static class ClientPortRegistrations
         collection.AddSingleton(sp => Of(sp).SendLater.Scheduled);
         collection.AddSingleton(sp => Of(sp).SearchCatalog);
         collection.AddSingleton(sp => Of(sp).Reader);
+        // The list's state, which clears the shared Mark unread and snooze rows as a read clears them; the private-reading gate; search; and the feed,
+        // which SyncViewModel runs with the window's open conversations.
+        collection.AddSingleton(sp => Of(sp).Inbox);
+        collection.AddSingleton(sp => Of(sp).ReadingGate);
+        collection.AddSingleton(sp => Of(sp).Search);
+        collection.AddSingleton(sp => Of(sp).Feed);
         if (!replica) return client;
         collection.AddSingleton(sp => client.Of(sp).Replica!);
         collection.AddSingleton(sp => Of(sp).PreferenceSource!);
@@ -184,3 +192,7 @@ internal static class ClientPortRegistrations
 /// <summary>How a conversation names its account for Send later (the window's: App.ScheduledScopeAsync), which the composition's scheduled sends ask
 /// (<see cref="ClientHost.AccountOf"/>). Registered by the window; none where no conversation needs it.</summary>
 internal sealed record ScheduledAccountOf(Func<string, Task<string?>> Of);
+
+/// <summary>What the window hears of the port set's realtime feed before its list does (<see cref="ClientHost.WatchFeed"/>): notifications, connection
+/// health, media news and the search catalog, registered by the window (App.xaml.cs).</summary>
+internal sealed record WindowFeedWatch(Func<IRealtimeFeed, IRealtimeFeed> Over);

@@ -105,7 +105,7 @@ internal static class OptimizationChecks
         using var other = new ComposerViewModel(backend, outbox);
         await phone.SelectAsync("google-direct:a");
         await other.SelectAsync("instagram:b");
-        using var sync = new SyncViewModel(combined, backend, new AtOnceDispatcher(), chats.Inbox, history, phone, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+        using var sync = new SyncViewModel(Quick.Feed(combined, backend, chats.Inbox, outbox), backend, history, phone) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
         sync.Attach(otherHistory, other);
         sync.Start();
         await instagram.Events.Writer.WriteAsync(new(RealtimeKind.Connected));
@@ -141,8 +141,8 @@ internal static class OptimizationChecks
         await shown.OpenAsync(Chat("instagram:kept"));
         await shown.OpenAsync(Chat("google-direct:shown"));
         Check(kept.Peek("instagram:kept") is not null, "The conversation left closed is kept");
-        using var splitSync = new SyncViewModel(new CompositeRealtimeFeed(() => true, ("google-direct:", down), ("instagram:", up)),
-            split, new AtOnceDispatcher(), splitChats.Inbox, shown, splitComposer, splitOutbox, kept: kept) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+        using var splitSync = new SyncViewModel(Quick.Feed(new CompositeRealtimeFeed(() => true, ("google-direct:", down), ("instagram:", up)), split, splitChats.Inbox, splitOutbox),
+            split, shown, splitComposer, kept: kept) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
         splitSync.Start();
         await up.Events.Writer.WriteAsync(new(RealtimeKind.Connected));
         try { await Until(() => kept.Peek("instagram:kept") is null); }

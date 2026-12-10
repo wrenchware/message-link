@@ -270,7 +270,7 @@ internal static class HelperRestartPictureChecks
             identity = new StateIdentity(link.State);
             media = new MediaProxy(client, link.State);
             var ports = ClientPorts.Over(client, link.State, messaging, media, identity);
-            composed = ClientComposition.Compose(ports, new ClientRows.Replica(client, new ScheduledProxy(client)), ClientLayout.Window(folder, link.ServerId),
+            composed = ClientComposition.Compose(ports, new ClientRows.Replica(client, link.State, new ScheduledProxy(client)), ClientLayout.Window(folder, link.ServerId),
                 new ClientHost
                 {
                     Protector = new UnmarkedXorProtector(),

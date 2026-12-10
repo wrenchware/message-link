@@ -1341,7 +1341,7 @@ internal static class ProtocolReadingChecks
             && seams.Contains("new TypingProxy(client, state)", StringComparison.Ordinal), "the loopback seams do not hand the reading proxies the client and the cache");
         // The servers' reading ports and typing feed: asked of the composed servers (ServerCompositionChecks).
         Check(seams.Contains("Typing = new TypingProxy(client, state),", StringComparison.Ordinal) && seams.Contains("ReadState = messaging,", StringComparison.Ordinal)
-            && System.IO.File.ReadAllText(Path.Combine(app, "App.xaml.cs")).Contains("new PrivateReadingGate(PortSet(sp).ReadState, PortSet(sp).Typing", StringComparison.Ordinal),
+            && System.IO.File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "MessageLink.Client", "ComposedClient.cs")).Contains("new PrivateReadingGate(ports.ReadState, ports.Typing", StringComparison.Ordinal),
             "the private-reading gate does not wrap the typing proxy under the switch");
         Console.WriteLine($"PASS Offline: all {proxies.Count} proxies are made from a client and the host's state alone, none takes a real object, {windows.Count} window and view files name no concrete backend, and the composition root names none{(documented.Length > 0 ? " but the backup being removed" : "")}");
     }

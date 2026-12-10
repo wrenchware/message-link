@@ -204,9 +204,11 @@ internal static class CompositionFixtureChecks
         var server = Container(collection => ClientPortRegistrations.AddLocal(collection, sp => ProtocolSeams.Over(client, new ServerStateCache(), sp.GetRequiredService<IStateProtector>(),
             sp.GetRequiredService<PrivateReading>(), serverId: "disposal")));
         var replica = await ReleasedAsync(server.Client, server.Provider, server.Services, composed => [composed.Replica, composed.ReplicaChatPreferences, composed.ReplicaContactNames,
-            composed.ReplicaChatSnoozes, composed.Followers, composed.Scheduled, composed.Repeats, composed.ListFollower, composed.SavedMessages, composed.Outbox, composed.SendLater]);
+            composed.ReplicaChatSnoozes, composed.Followers, composed.Scheduled, composed.Repeats, composed.ListFollower, composed.SavedMessages, composed.Outbox, composed.SendLater,
+            composed.Inbox, composed.Feed]);
         var sample = Container(MessageLink.App.SampleConversations.Configure);
-        var stateFile = await ReleasedAsync(sample.Client, sample.Provider, sample.Services, composed => [composed.SavedMessages, composed.Outbox, composed.SendLater]);
+        var stateFile = await ReleasedAsync(sample.Client, sample.Provider, sample.Services, composed => [composed.SavedMessages, composed.Outbox, composed.SendLater,
+            composed.Inbox, composed.Feed]);
         SqliteConnection.ClearAllPools();
         Console.WriteLine($"PASS The window's composed client releases each of its parts once ({replica} over a replica, {stateFile} over state.db), after the container, whose disposal of the same parts each part takes as a no-op, and a second dispose releases nothing");
 

@@ -488,7 +488,7 @@ internal static class ServerFirstRunChecks
                 && start.Contains("href=\"/welcome?step=accounts\"", StringComparison.Ordinal) && !start.Contains("http-equiv=\"refresh\"", StringComparison.Ordinal), "the first step offers accounts next, and leaves who manages the server to the password's screen");
             // A picture of how the parts fit, the services' own marks in their order; then Tailscale and Firebase as
             // the person's own, each optional.
-            var picture = Regex.Match(start, "<figure class=\"fit\" role=\"img\" aria-label=\"[^\"]+\">.*?</figure>", RegexOptions.Singleline).Value;
+            var picture = Regex.Match(start, "<figure class=\"fit\" role=\"img\" aria-label=\"Google Messages, Messenger, Google Voice, Instagram and Hermes connect to this server\\. Your phone and PCs connect to it at home or through Tailscale\\.\">.*?</figure>", RegexOptions.Singleline).Value;
             Check(string.Join(",", Regex.Matches(picture, "class=\"ic (\\w+)\"").Select(match => match.Groups[1].Value)) == "gm,me,gv,ig,hm"
                 && picture.Contains(">This server<", StringComparison.Ordinal) && picture.Contains(">Your phone and PCs<", StringComparison.Ordinal) && picture.Contains(">home or Tailscale<", StringComparison.Ordinal), picture);
             Check(start.Contains("<h2>Before you start</h2>", StringComparison.Ordinal) && start.Contains("Two free services, set up as your own", StringComparison.Ordinal)
@@ -556,6 +556,10 @@ internal static class ServerFirstRunChecks
             var first = (await site.GetAsync("/welcome", session)).Body;
             Check(first.Contains("Only at home on a PC? Skip both.", StringComparison.Ordinal) && first.Contains("Reach this server away from home.", StringComparison.Ordinal),
                 "the first step must say Tailscale reaches the server away from home, and that Tailscale and Firebase can be skipped on a PC at home");
+            // This PC's server takes other devices through Tailscale alone, at home too, so its picture says only that.
+            var desktopPicture = Regex.Match(first, "<figure class=\"fit\".*?</figure>", RegexOptions.Singleline).Value;
+            Check(desktopPicture.Contains("<div class=\"link\"><span>Tailscale</span></div>", StringComparison.Ordinal) && !desktopPicture.Contains("home or Tailscale", StringComparison.Ordinal)
+                && desktopPicture.Contains("connect to it through Tailscale.\"", StringComparison.Ordinal), desktopPicture);
             var token = TokenOf((await site.GetAsync("/", session)).Body);
             var codes = site.Shown.Count("^server pairing code=");
             foreach (var path in new[] { "/phone", "/pair" })

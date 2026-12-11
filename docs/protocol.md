@@ -1111,7 +1111,7 @@ nothing again. The same id with other writes is refused.
 | --- | --- | --- | --- |
 | `clientOpId` | string | yes | Names this batch of writes. |
 | `writes` | SharedWrite[] | yes | At most 64 writes, made in one commit. |
-| `epoch` | string | no | The store epoch the `ifRev` values were read in. When it is not the store's own, every conditional write answers `conflict`. |
+| `epoch` | string | no | The store epoch the `ifRev` values were read in. When it is not the store's own, every write with an `ifRev` above 0 answers `conflict`. A create-only write (`ifRev` 0) is judged in the store it reaches, whatever epoch it names. |
 
 | SharedWrite | Type | Required | Meaning |
 | --- | --- | --- | --- |

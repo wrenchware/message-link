@@ -102,9 +102,11 @@ public enum SharedWriteCondition { NeverHeld }
 /// <paramref name="ClientOpId"/> names this batch of writes, made and kept by the client when it queued them: a repeat
 /// is answered with the first answer and writes nothing again, and the same id with other writes is refused.
 /// <paramref name="Epoch"/> is the space the <see cref="SharedWrite.IfRev"/> values were read in: revs are numbered
-/// again in a space made anew (<c>--reset-space</c>), so a rev from another one can match a different row, and when it
-/// is not the space's own every write with an <c>IfRev</c> answers <c>conflict</c> and keeps nothing. Left out (an
-/// older client), the revs are taken as the space's own; an older server ignores it.
+/// again in a space made anew (<c>--reset-space</c>, or a restore), so a rev from another one can match a different row,
+/// and when it is not the space's own every write with an <c>IfRev</c> above 0 answers <c>conflict</c> and keeps nothing.
+/// A create-only write (<c>IfRev</c> 0, with or without <see cref="SharedWrite.If"/>) names no rev and is judged in the
+/// space it reaches, so one queued before the space was made anew is still written where that space has no row. Left
+/// out (an older client), the revs are taken as the space's own; an older server ignores it.
 /// </summary>
 public sealed record StatePutParams(string ClientOpId, IReadOnlyList<SharedWrite> Writes, string? Epoch = null);
 

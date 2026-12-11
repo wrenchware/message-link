@@ -47,6 +47,7 @@ internal static class ProtocolSharedStateChecks
         await NeverHeldAsync();
         await ConditionFromAnotherSpaceAsync();
         await PendingConditionAcrossAResetAsync();
+        await CreateOnlyAcrossAResetAsync();
         await QueuedBeforeTheEpochColumnAsync();
         await ConflictWithNoRowClearsTheStaleValueAsync();
         await LargeValueAsync();
@@ -1231,8 +1232,8 @@ internal static class ProtocolSharedStateChecks
     // ---- A condition read in another space ----
 
     // Revs are numbered again in a space made anew, so a write's IfRev from the old space could match a different row
-    // of the new one. The server judges it: a put that names another epoch has
-    // every conditional write answered conflict, and keeps nothing of it.
+    // of the new one. The server judges it: a put that names another epoch has every write with a rev above 0
+    // answered conflict, and keeps nothing of it. A create-only write names no rev: it is judged in this space.
     private static async Task ConditionFromAnotherSpaceAsync()
     {
         using var folder = new Folder();
@@ -1246,11 +1247,21 @@ internal static class ProtocolSharedStateChecks
         var lost = (await store.PutAsync(new StatePutParams("op-4", [new SharedWrite(QuickKey, Value("[4]"), 3)], "another-space"))).Results.Single();
         Check(lost is { Status: SharedWriteStatus.Conflict, Current.Rev: 3 }, "a condition from another space held: " + lost.Status);
         Check((await store.GetAsync(new StateGetParams([QuickKey]))).Rows.Single() is { Rev: 3 } kept && kept.Value!.Value.GetRawText() == "[3]", "a condition from another space wrote");
-        // Create-only is a condition too; a write with none is not judged by the epoch.
-        var create = (await store.PutAsync(new StatePutParams("op-5", [new SharedWrite(other, Value("1"), 0)], "another-space"))).Results.Single();
-        Check(create.Status == SharedWriteStatus.Conflict && (await store.GetAsync(new StateGetParams([other]))).Rows.Count == 0, "a create-only write from another space was kept");
-        Check((await store.PutAsync(new StatePutParams("op-6", [new SharedWrite(QuickKey, Value("[6]"))], "another-space"))).Results.Single().Status == SharedWriteStatus.Written);
-        Console.WriteLine("PASS A put that names another epoch has every conditional write answered conflict (nothing kept, create-only included), while a put with the space's own epoch, with none (an older client) or an unconditional write is judged as before");
+        // Create-only names no rev, so it is judged in the space it reaches: written where there is no row, conflict
+        // over a live one, and with neverHeld conflict over this space's delete too. A write with no condition is not
+        // judged by the epoch.
+        var created = (await store.PutAsync(new StatePutParams("op-5", [new SharedWrite(other, Value("1"), 0)], "another-space"))).Results.Single();
+        Check(created.Status == SharedWriteStatus.Written && (await store.GetAsync(new StateGetParams([other]))).Rows.Single().Value!.Value.GetRawText() == "1", "a create-only write from another space was not kept where this space has no row");
+        Check((await store.PutAsync(new StatePutParams("op-6", [new SharedWrite(QuickKey, Value("[6]"), 0)], "another-space"))).Results.Single() is { Status: SharedWriteStatus.Conflict, Current.Rev: 3 },
+            "a create-only write from another space wrote over a live row");
+        var name = SharedCategories.ContactName.KeyOf(Profile, "contact:gone");
+        var fresh = SharedCategories.ContactName.KeyOf(Profile, "contact:fresh");
+        await store.PutAsync(new StatePutParams("op-7", [new SharedWrite(name, Value("\"Old\""))]));
+        await store.PutAsync(new StatePutParams("op-8", [new SharedWrite(name)]));
+        var moved = (await store.PutAsync(new StatePutParams("op-9", [new SharedWrite(name, Value("\"Moved\""), 0, SharedWriteCondition.NeverHeld), new SharedWrite(fresh, Value("\"Moved\""), 0, SharedWriteCondition.NeverHeld)], "another-space"))).Results;
+        Check(moved[0].Status == SharedWriteStatus.Conflict && moved[1].Status == SharedWriteStatus.Written, "neverHeld from another space was not judged by this space's rows");
+        Check((await store.PutAsync(new StatePutParams("op-10", [new SharedWrite(QuickKey, Value("[10]"))], "another-space"))).Results.Single().Status == SharedWriteStatus.Written);
+        Console.WriteLine("PASS A put that names another epoch has every write with a rev above 0 answered conflict (nothing kept), while a create-only write, neverHeld too, is judged by the rows of the space it reaches, and a put with the space's own epoch, with none (an older client) or an unconditional write is judged as before");
     }
 
     // The same, end to end: A's conditional write waits offline from the old space (its rev 1), the server's file is
@@ -1281,6 +1292,39 @@ internal static class ProtocolSharedStateChecks
         Check((await fresh.GetAsync(new StateGetParams([key]))).Rows.Single() is { Rev: 1 } row && row.Value!.Value.GetBoolean(), "the old space's condition overwrote the new space's private reading");
         await Until(async () => await a.Replica.ReadAsync(key) is { } held && Encoding.UTF8.GetString(held) == "true", "A taking the host's row");
         Console.WriteLine("PASS A conditional write that waited offline across a reset (its rev from the old space) loses to the new space's row instead of matching it by number, and the replica ends with the host's row");
+    }
+
+    // A create-only write queued offline in the old space (a moved name file, and a saved message's create-only
+    // write), then the server's file is made anew: both are written in the new space when A comes back, since neither
+    // names a rev of the old one. A create-only write that meets a row the new space holds still loses to it.
+    private static async Task CreateOnlyAcrossAResetAsync()
+    {
+        using var root = new Folder();
+        using var host = NewHost();
+        var moved = SharedCategories.ContactName.KeyOf(Profile, "contact:moved");
+        var created = SharedCategories.ContactName.KeyOf(Profile, "contact:created");
+        var taken = SharedCategories.ContactName.KeyOf(Profile, "contact:taken");
+        using var a = new Device(host, root.Sub("a"));
+        await a.SyncedAsync();
+        var (_, _, oldEpoch) = await a.Replica.ReadWithRevAsync(moved);
+        Check(oldEpoch is not null, "the setup: A holds the old space's epoch");
+        host.Down = true;
+        host.Sever();
+        await Until(() => !a.Client.IsConnected);
+        await a.Replica.WriteIfNeverHeldAsync(moved, "\"Moved\""u8.ToArray());
+        await a.Replica.WriteIfAsync(created, "\"Created\""u8.ToArray(), 0, oldEpoch);
+        await a.Replica.WriteIfNeverHeldAsync(taken, "\"Mine\""u8.ToArray());
+        Check(await a.Replica.PendingCountAsync() == 3);
+        var fresh = host.Replace();
+        await fresh.PutAsync(new StatePutParams("op-new", [new SharedWrite(taken, Value("\"Theirs\""))]));
+        host.Down = false;
+        await Until(() => a.Lines.Count("^shared sync reset=true") == 2, "the snapshot of the new space");
+        await Until(async () => await a.Replica.PendingCountAsync() == 0, "A's writes being answered");
+        var rows = (await fresh.GetAsync(new StateGetParams([moved, created, taken]))).Rows.ToDictionary(row => row.Key, row => row.Value!.Value.GetString());
+        Check(rows.GetValueOrDefault(moved) == "Moved" && rows.GetValueOrDefault(created) == "Created", "a create-only write queued before the space was made anew was dropped");
+        Check(rows[taken] == "Theirs", "a create-only write from the old space wrote over the new space's row");
+        await Until(async () => await a.Replica.ReadAsync(taken) is { } held && Encoding.UTF8.GetString(held) == "\"Theirs\"", "A taking the new space's row");
+        Console.WriteLine("PASS Create-only writes queued offline before the server's shared store was made anew are written in the new store when the client comes back, while one that meets a row the new store holds loses to it");
     }
 
     // A condition from another space that finds no row at all (the new space holds none for the key): the server

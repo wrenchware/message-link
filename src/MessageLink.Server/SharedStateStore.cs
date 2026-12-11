@@ -934,8 +934,11 @@ public sealed class SharedStateStore : ISharedState
             var written = new List<int>();
             var results = new SharedWriteResult[writes.Count];
             var rev = meta.Rev + 1;
-            // Revs start again in a space made anew, so a condition made in another space can hold by chance for a
-            // different row: it never holds.
+            // Revs start again in a space made anew, so a rev read in another space can match a different row: it never
+            // holds. A create-only write names no rev, so it is judged in this space as if made here. With neverHeld
+            // too: a space made anew keeps no deletes, and what it holds is the whole of what is shared now (a restore
+            // carries the live rows, and a delete before the backup is an absent row there), so the write holds where
+            // this space has no row, rather than being dropped with nothing left to make it again.
             var foreignEpoch = request.Epoch is { } known && !string.Equals(known, meta.Epoch, StringComparison.Ordinal);
             for (var i = 0; i < writes.Count; i++)
             {
@@ -949,7 +952,7 @@ public sealed class SharedStateStore : ISharedState
                     results[i] = new SharedWriteResult(write.Key, SharedWriteStatus.Refused, row?.Rev ?? 0);
                 // ifRev 0 creates only, and with neverHeld only where the key has no row at all: a delete's row says
                 // someone turned it off since. Any other holds only while the row is at that rev.
-                else if (write.IfRev is { } expected && (foreignEpoch || (expected == 0 ? live || write.If == SharedWriteCondition.NeverHeld && row is not null : row?.Rev != expected)))
+                else if (write.IfRev is { } expected && (expected == 0 ? live || write.If == SharedWriteCondition.NeverHeld && row is not null : foreignEpoch || row?.Rev != expected))
                     results[i] = new SharedWriteResult(write.Key, SharedWriteStatus.Conflict, row?.Rev ?? 0,
                         row is null ? null : (await RowsAsync([row], SharedLimits.InlineBytes, SharedLimits.InlineBytes, firstAlways: false).ConfigureAwait(false))[0]);
                 else

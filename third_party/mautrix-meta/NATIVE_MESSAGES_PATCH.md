@@ -1,7 +1,7 @@
 # Pinned Messenger library source
 
-This is the source of `go.mau.fi/mautrix-meta v0.2611.1-0.20261209192128-48664998597a` (upstream `main` at 4866499,
-2026-12-09), exported from the upstream repository. It remains AGPL-3.0; upstream `LICENSE` and `LICENSE.exceptions`
+This is the source of `go.mau.fi/mautrix-meta v0.2611.1-0.20261211114620-3cf90c98f5d0` (upstream `main` at 3cf90c9,
+2026-12-11), exported from the upstream repository. It remains AGPL-3.0; upstream `LICENSE` and `LICENSE.exceptions`
 are retained, and `go.mod` and `go.sum` are upstream's own except that they ask for the brotli and compress releases that fix
 GO-2026-6888 and GO-2026-6865, which the helpers build with. The helpers' `go.mod` files replace that module with this
 directory so fresh clones build the same patched source.
@@ -26,7 +26,8 @@ Limited to `pkg/messagix/syncManager.go`, `pkg/messagix/client.go`, `pkg/messagi
 - Network sync workers receive owned metadata snapshots, including an owned cursor string. Locks do not span network
   requests or event callbacks, which deliver the answers those requests await.
 - Thread-range getters and state dumps return owned snapshots. Received transaction cursors do not alias table fields,
-  including the resync after a sync reset on the live connection (`handleLiveSyncResets`).
+  including the resync after a sync reset on the live connection (`handleLiveSyncResets`). `ResyncDatabase` (upstream
+  #764) takes its resubscribe cursor through `databaseSnapshot`; upstream copies the store entry without the lock.
 - Synthetic regressions cover snapshot ownership and overlapping cursor/range updates, readers and JSON state snapshots.
 - Two upstream page reloads are left out, because each is an Instagram read nobody asked for, outside the owner's read
   budget:
@@ -41,6 +42,17 @@ Limited to `pkg/messagix/syncManager.go`, `pkg/messagix/client.go`, `pkg/messagi
   sign-in that met one, with no account check, as `connection_failed`, which the app retries within its own limits.
 
 ## Syncing
+
+2026-12-11, from 4866499 to 3cf90c9: the local changes applied without conflict. `98a15d2` (#764) is the reason for
+the move. On a login in Meta's open write experiment, new messages in some ordinary chats reach the web socket only as
+a bare database 1 sequence bump; messagix now reads the mailbox again over GraphQL (at most every 30 s) and passes on
+the rows of the conversations whose activity moved, and the Messenger helper reads those conversations' newest page
+(`activitycatchup.go`). `fbdd78f` (#775) adds a native mailbox stream that runs only when `Config.NativeMailbox` is
+set and the login is Messenger Lite; neither helper sets it, but its flatbuffers decoder makes the Messenger helper
+link `apache/thrift` and `google/flatbuffers`, which the Instagram helper already did. For Instagram, `38bc585` and
+`c9bc48b` only name two errors (rate limited, shared post not found), which the helper does not act on, and
+`6d4fa10`, `a484c1a` and `b0f3eeb` are sign-in flows neither helper runs. `cb214ed` and `3cf90c9` lower the page
+parser's memory. `go.mod` is unchanged.
 
 2026-12-10, from 21a442f to 4866499: the local changes applied without conflict, and `go.mod` is unchanged. Two of
 the five commits touch `pkg/messagix`, none `pkg/instameow`, and neither reaches a path the helpers run. `8b45710`

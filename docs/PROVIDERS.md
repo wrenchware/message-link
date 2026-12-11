@@ -365,6 +365,14 @@ first connect and has no periodic resync.
 The `arrival age chat= source=live|resync group= max_age_s= over60=` line in helper.log (0.1.399 and later) shows which
 chats and databases lag. Read it before choosing a fix, such as a periodic catch-up or subscribing to more databases.
 
+On 0.1.529 one account was in Meta's open write experiment (upstream mautrix/meta#764). For about two days no ordinary
+chat received a message live, a group included, and none arrived at any of a dozen reconnects either. Twenty messages
+in one group arrived only at the next helper start, the oldest nine hours late, and a reel shared from Facebook's own
+app arrived only when a send from Message Link read the newest page. Meanwhile the socket kept
+receiving tables with no rows the helper counts: database 1 sequence bumps. Upstream answers a bump by reading the
+mailbox again and passing on the conversations whose activity moved; the helper then reads each one's newest page and
+announces what it brings as arrivals (`activity catchup chat= behind_ms=` and `read rows= answered=` lines).
+
 ## Google Voice
 
 The helper pins libgv from `mautrix-gvoice` and runs one helper process per Voice account. Every id carries its account

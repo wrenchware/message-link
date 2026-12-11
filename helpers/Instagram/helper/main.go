@@ -91,7 +91,7 @@ func (a *adapter) call(ctx context.Context, r request) (any, string) {
 			Library     string `json:"library"`
 			Platform    string `json:"platform"`
 			OfflineOnly bool   `json:"offlineOnly"`
-		}{1, "mautrix-meta v0.2611.1-0.20261209192128-48664998597a", "instagram", true}, ""
+		}{1, "mautrix-meta v0.2611.1-0.20261211114620-3cf90c98f5d0", "instagram", true}, ""
 	case "login":
 		var params struct {
 			Cookies map[string]string `json:"cookies"`

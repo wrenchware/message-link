@@ -23,6 +23,7 @@ import (
 // message is new is a question about the store as it was.
 type arrivalRow struct {
 	chat   int64
+	id     string
 	sentMs int64
 	fresh  bool
 	self   bool
@@ -54,7 +55,7 @@ func (s *store) arrivalRows(tbl *table.LSTable) []arrivalRow {
 		// The same message twice in one batch is one arrival.
 		first := id == "" || !seen[id]
 		seen[id] = true
-		rows = append(rows, arrivalRow{chat: key, sentMs: sent, fresh: !known && first,
+		rows = append(rows, arrivalRow{chat: key, id: id, sentMs: sent, fresh: !known && first,
 			self: s.self != 0 && sender == s.self, upsert: upsert})
 	}
 	for _, row := range tbl.LSInsertMessage {

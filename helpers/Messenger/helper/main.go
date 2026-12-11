@@ -26,7 +26,7 @@ import (
 )
 
 const protocolVersion = 4
-const libraryVersion = "mautrix-meta v0.2611.1-0.20261209192128-48664998597a"
+const libraryVersion = "mautrix-meta v0.2611.1-0.20261211114620-3cf90c98f5d0"
 
 // How many conversations the list pages back to once connected.
 const listDepth = 200
@@ -157,6 +157,7 @@ type adapter struct {
 	// Pages whose refresh is already running, so the same page asked for twice does not start two.
 	refreshing      map[int64]map[int64]bool
 	recentCatchUp   *recentCatchUp
+	activity        activityCatchUp
 	historyRecovery historyRecovery
 	// The file being sent, as its chunks arrive. One at a time: the app sends one and waits for the answer.
 	upload       []byte
@@ -200,6 +201,8 @@ func (a *adapter) handle(ctx context.Context, evt any) {
 		// Which messages are new is a question about the store before this table is applied.
 		arrivals := a.chats.arrivalRows(tbl)
 		touched := a.applyTable(ctx, tbl)
+		a.activity.promote(arrivals, touched)
+		a.noteActivity(tbl)
 		a.ordinaryTyping(tbl)
 		a.record("table", summarize(tbl))
 		logRows("socket", tbl, touched)

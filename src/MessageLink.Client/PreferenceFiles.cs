@@ -28,9 +28,10 @@ internal sealed record PreferenceFolders(string Preferences, string Names);
 /// <para>Only a replica that drew from the files carries them (<paramref name="carry"/>): one whose server, as last
 /// heard, kept none of the preference rows (below protocol 3, or never heard), or one whose move is still under way
 /// (<see cref="ReplicatedStateStore.FilesOwedAsync"/>). One that drew from the rows never showed the files, so they are
-/// removed unread: carried, they would bring back a pin another device took off since. A file is carried create only
-/// (<see cref="ReplicatedStateStore.WriteIfAsync"/> at no rev), and not where the replica holds a row already, so a
-/// server's row for the same setting wins over the file and a move stopped half way carries nothing twice. The files go
+/// removed unread: carried, they would bring back a pin another device took off since. A file is carried
+/// only where the server never held the row (<see cref="ReplicatedStateStore.WriteIfNeverHeldAsync"/>), and not where
+/// the replica holds a row already, so a server's row for the same setting wins over the file, as does a setting
+/// another device turned off since (a delete's row), and a move stopped half way carries nothing twice. The files go
 /// only once their rows are on the disk, and the mark of the move goes after them. A file that cannot be parsed is what
 /// it was before, off, and goes; one that cannot be opened now stays for the next start.</para>
 /// <para>Logged once, by counts: <c>shared files moved preferences= names= carried= unreadable= left=</c>.</para>
@@ -106,7 +107,7 @@ internal static class PreferenceFiles
     private static async Task<bool> CarryAsync(ReplicatedStateStore replica, string key, byte[] value, CancellationToken cancellationToken)
     {
         if (await replica.ReadAsync(key, cancellationToken).ConfigureAwait(false) is not null) return false;
-        await replica.WriteIfAsync(key, value, 0, null, cancellationToken).ConfigureAwait(false);
+        await replica.WriteIfNeverHeldAsync(key, value, cancellationToken).ConfigureAwait(false);
         return true;
     }
 

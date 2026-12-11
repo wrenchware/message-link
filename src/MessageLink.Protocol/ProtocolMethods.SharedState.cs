@@ -85,9 +85,18 @@ public sealed record StateGetResult(IReadOnlyList<SharedRow> Rows);
 /// <summary>
 /// One write: <paramref name="Value"/> is the row's new JSON, or absent (or null) to delete it.
 /// <paramref name="IfRev"/> makes it conditional: it is written only while the row's rev is that one (0: only while
-/// there is no live row); left out, the last writer in the server's order wins.
+/// there is no live row); left out, the last writer in the server's order wins. <paramref name="If"/> narrows an
+/// <paramref name="IfRev"/> of 0 (protocol <see cref="ProtocolVersion.NeverHeld"/>): with
+/// <see cref="SharedWriteCondition.NeverHeld"/> the write holds only where the server keeps no row for the key, live or
+/// deleted, so a value carried from before the rows loses to a delete made since. With any other
+/// <paramref name="IfRev"/> the put is refused. An older server ignores it and judges the <paramref name="IfRev"/> of 0
+/// alone.
 /// </summary>
-public sealed record SharedWrite(string Key, JsonElement? Value = null, long? IfRev = null);
+public sealed record SharedWrite(string Key, JsonElement? Value = null, long? IfRev = null, SharedWriteCondition? If = null);
+
+/// <summary>What narrows a create-only write (<see cref="SharedWrite.If"/>). <c>neverHeld</c>: the server keeps no row
+/// for the key, not even a delete's.</summary>
+public enum SharedWriteCondition { NeverHeld }
 
 /// <summary>
 /// <paramref name="ClientOpId"/> names this batch of writes, made and kept by the client when it queued them: a repeat

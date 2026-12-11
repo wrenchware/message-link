@@ -141,11 +141,11 @@ internal static class ProtocolChecks
 
     private static void Versions()
     {
-        Check(ProtocolVersion.Current == 38 && ProtocolVersion.ScheduledNames == 38 && ProtocolVersion.ScheduledFiles == 37 && ProtocolVersion.RefusedRows == 35 && ProtocolVersion.HeldHistory == 33 && ProtocolVersion.HermesApprovals == 32 && ProtocolVersion.Hermes == 31 && ProtocolVersion.MultipleAccounts == 30 && ProtocolVersion.PhoneContacts == 29 && ProtocolVersion.JoinLinks == 27 && ProtocolVersion.PushTest == 27 && ProtocolVersion.ServerBackup == 26 && ProtocolVersion.Feed == 25 && ProtocolVersion.WholeHistory == 24 && ProtocolVersion.ConversationSync == 23 && ProtocolVersion.JoinFinish == 22 && ProtocolVersion.JoinRequests == 21 && ProtocolVersion.ServerAdmin == 20 && ProtocolVersion.ServerLogs == 18 && ProtocolVersion.StateImport == 11 && ProtocolVersion.Minimum == 25 && ProtocolVersion.Supported == 27);
+        Check(ProtocolVersion.Current == 39 && ProtocolVersion.NeverHeld == 39 && ProtocolVersion.ScheduledNames == 38 && ProtocolVersion.ScheduledFiles == 37 && ProtocolVersion.RefusedRows == 35 && ProtocolVersion.HeldHistory == 33 && ProtocolVersion.HermesApprovals == 32 && ProtocolVersion.Hermes == 31 && ProtocolVersion.MultipleAccounts == 30 && ProtocolVersion.PhoneContacts == 29 && ProtocolVersion.JoinLinks == 27 && ProtocolVersion.PushTest == 27 && ProtocolVersion.ServerBackup == 26 && ProtocolVersion.Feed == 25 && ProtocolVersion.WholeHistory == 24 && ProtocolVersion.ConversationSync == 23 && ProtocolVersion.JoinFinish == 22 && ProtocolVersion.JoinRequests == 21 && ProtocolVersion.ServerAdmin == 20 && ProtocolVersion.ServerLogs == 18 && ProtocolVersion.StateImport == 11 && ProtocolVersion.Minimum == 25 && ProtocolVersion.Supported == 27);
         // A server answers every client from 25 (Minimum) to its own version, and refuses one older, whatever its lowest.
         Check(Enumerable.Range(ProtocolVersion.Minimum, ProtocolVersion.Current - ProtocolVersion.Minimum + 1).All(version => ProtocolVersion.Negotiate(version) == version && ProtocolVersion.Negotiate(version, 1) == version)
             && Enumerable.Range(1, ProtocolVersion.Minimum - 1).All(version => ProtocolVersion.Negotiate(version) is null && ProtocolVersion.Negotiate(version, 1) is null)
-            && ProtocolVersion.Negotiate(39, 1) == 38 && ProtocolVersion.Negotiate(-1) is null && ProtocolVersion.Negotiate(int.MaxValue) is null);
+            && ProtocolVersion.Negotiate(40, 1) == 39 && ProtocolVersion.Negotiate(-1) is null && ProtocolVersion.Negotiate(int.MaxValue) is null);
         Console.WriteLine("PASS Version negotiation accepts the supported range and nothing else");
     }
 

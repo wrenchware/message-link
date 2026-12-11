@@ -44,6 +44,7 @@ internal static class ProtocolSharedStateChecks
         await OldConnectionAsync();
         await ResetAsync();
         await HorizonAsync();
+        await NeverHeldAsync();
         await ConditionFromAnotherSpaceAsync();
         await PendingConditionAcrossAResetAsync();
         await QueuedBeforeTheEpochColumnAsync();
@@ -174,12 +175,13 @@ internal static class ProtocolSharedStateChecks
         // 1. The categories each version brought are the catalogue's (ProtocolSharedCatalogChecks).
         // A server refuses a client below 25; one made to speak less stands in for an older server and answers down to 1.
         Check(ProtocolVersion.Negotiate(2, 1) is null && ProtocolVersion.Negotiate(1) is null && ProtocolVersion.Negotiate(24) is null && ProtocolVersion.Negotiate(25) == 25 && ProtocolVersion.Negotiate(2, 1, highest: 1) == 1
-            && ProtocolVersion.Negotiate(2, 2, highest: 1) is null && ProtocolVersion.Negotiate(3, 1, highest: 2) == 2 && ProtocolVersion.Negotiate(39) is null && ProtocolVersion.Negotiate(38) == 38 && ProtocolVersion.Negotiate(37) == 37 && ProtocolVersion.Negotiate(36) == 36 && ProtocolVersion.Negotiate(35) == 35 && ProtocolVersion.Negotiate(34) == 34 && ProtocolVersion.Negotiate(33) == 33 && ProtocolVersion.Negotiate(32) == 32 && ProtocolVersion.Negotiate(31) == 31 && ProtocolVersion.Negotiate(30) == 30 && ProtocolVersion.Negotiate(29) == 29 && ProtocolVersion.Negotiate(28) == 28 && ProtocolVersion.Negotiate(27) == 27 && ProtocolVersion.Negotiate(26) == 26 && ProtocolVersion.Negotiate(25) == 25);
+            && ProtocolVersion.Negotiate(2, 2, highest: 1) is null && ProtocolVersion.Negotiate(3, 1, highest: 2) == 2 && ProtocolVersion.Negotiate(40) is null && ProtocolVersion.Negotiate(39) == 39 && ProtocolVersion.Negotiate(38) == 38 && ProtocolVersion.Negotiate(37) == 37 && ProtocolVersion.Negotiate(36) == 36 && ProtocolVersion.Negotiate(35) == 35 && ProtocolVersion.Negotiate(34) == 34 && ProtocolVersion.Negotiate(33) == 33 && ProtocolVersion.Negotiate(32) == 32 && ProtocolVersion.Negotiate(31) == 31 && ProtocolVersion.Negotiate(30) == 30 && ProtocolVersion.Negotiate(29) == 29 && ProtocolVersion.Negotiate(28) == 28 && ProtocolVersion.Negotiate(27) == 27 && ProtocolVersion.Negotiate(26) == 26 && ProtocolVersion.Negotiate(25) == 25);
         Check(EventKinds.Shared == "shared");
         // The shapes on the wire: camelCase, enums as words, a delete without a value, and a deleted row that says so.
         Check(Json(new SharedRow("k", 3, Value("{\"a\":1}"), false, 7)) == "{\"key\":\"k\",\"rev\":3,\"value\":{\"a\":1},\"size\":7}");
         Check(Json(new SharedRow("k", 4, null, true, 0)) == "{\"key\":\"k\",\"rev\":4,\"deleted\":true,\"size\":0}");
         Check(Json(new StatePutParams("op", [new SharedWrite("k")])) == "{\"clientOpId\":\"op\",\"writes\":[{\"key\":\"k\"}]}");
+        Check(Json(new SharedWrite("k", IfRev: 0, If: SharedWriteCondition.NeverHeld)) == "{\"key\":\"k\",\"ifRev\":0,\"if\":\"neverHeld\"}");
         Check(Json(new SharedWriteResult("k", SharedWriteStatus.Written, 5)) == "{\"key\":\"k\",\"status\":\"written\",\"rev\":5}");
         Check(JsonSerializer.Deserialize<SharedWrite>("{\"key\":\"k\",\"value\":null}", ProtocolJson.Options) is { Value: null }, "an explicit null is not a delete");
         Console.WriteLine("PASS state.sync, state.get and state.put are in the catalogue and the dispatcher's routes as reads (none journaled), protocol version 2 is additive, and the shapes are the protocol's");
@@ -1193,6 +1195,39 @@ internal static class ProtocolSharedStateChecks
     }
 
 
+    // ---- Never held ----
+
+    // A create-only write with neverHeld holds only where the server keeps no row for the key at all: a delete's row
+    // means someone turned the setting off since, which a value carried from before the rows must not undo. Plain
+    // ifRev 0 still writes over a delete, and neverHeld rides only on ifRev 0.
+    private static async Task NeverHeldAsync()
+    {
+        using var folder = new Folder();
+        var store = NewStore(folder.Path);
+        var cleared = SharedCategories.ContactName.KeyOf(Profile, "contact:cleared");
+        var live = SharedCategories.ContactName.KeyOf(Profile, "contact:live");
+        var fresh = SharedCategories.ContactName.KeyOf(Profile, "contact:fresh");
+        var plain = SharedCategories.ContactName.KeyOf(Profile, "contact:plain");
+        await store.PutAsync(new StatePutParams("op-1", [new SharedWrite(cleared, Value("\"Old\"")), new SharedWrite(live, Value("\"Kept\"")), new SharedWrite(plain, Value("\"Old\""))]));
+        await store.PutAsync(new StatePutParams("op-2", [new SharedWrite(cleared), new SharedWrite(plain)]));
+        SharedWrite Moved(string key) => new(key, Value("\"Moved\""), 0, SharedWriteCondition.NeverHeld);
+        var results = (await store.PutAsync(new StatePutParams("op-3", [Moved(cleared), Moved(live), Moved(fresh), new SharedWrite(plain, Value("\"Moved\""), 0)]))).Results;
+        Check(results[0] is { Status: SharedWriteStatus.Conflict, Rev: 2, Current: { Deleted: true, Rev: 2 } }, "neverHeld wrote over a delete: " + results[0]);
+        Check(results[1] is { Status: SharedWriteStatus.Conflict, Rev: 1, Current.Deleted: false }, "neverHeld wrote over a live row");
+        Check(results[2] is { Status: SharedWriteStatus.Written, Rev: 3 } && results[3] is { Status: SharedWriteStatus.Written, Rev: 3 }, "a key never held, or plain ifRev 0 over a delete, was not written");
+        var rows = (await store.GetAsync(new StateGetParams([cleared, live, fresh]))).Rows.ToDictionary(row => row.Key);
+        Check(rows[cleared].Deleted && rows[live].Value!.Value.GetString() == "Kept" && rows[fresh].Value!.Value.GetString() == "Moved", "the rows after the put");
+        // Only beside ifRev 0: with none, or another rev, the put is refused whole.
+        foreach (var ifRev in new long?[] { null, 1 })
+        {
+            var refused = false;
+            try { await store.PutAsync(new StatePutParams("op-bad-" + ifRev, [new SharedWrite(fresh, Value("\"x\""), ifRev, SharedWriteCondition.NeverHeld)])); }
+            catch (ProtocolException) { refused = true; }
+            Check(refused, "neverHeld was taken beside ifRev " + (ifRev?.ToString() ?? "none"));
+        }
+        Console.WriteLine("PASS A create-only write with neverHeld is written only where the key has no row at all: it loses to a delete's row and to a live one, while plain ifRev 0 still writes over a delete, and neverHeld beside no ifRev or another rev is refused");
+    }
+
     // ---- A condition read in another space ----
 
     // Revs are numbered again in a space made anew, so a write's IfRev from the old space could match a different row
@@ -1293,13 +1328,13 @@ internal static class ProtocolSharedStateChecks
             await older.Replica.WriteIfAsync(key, "false"u8.ToArray(), rev, epoch);
             Check(await older.Replica.PendingCountAsync() == 1);
         }
-        // The file as the older build left it: no epoch on the queued write.
+        // The file as the older build left it: no epoch on the queued write, and no never_held column.
         SqliteConnection.ClearAllPools();
         using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = Path.Combine(folder, ReplicatedStateStore.FileName), Pooling = false }.ToString()))
         {
             connection.Open();
             using var drop = connection.CreateCommand();
-            drop.CommandText = "ALTER TABLE pending DROP COLUMN epoch";
+            drop.CommandText = "ALTER TABLE pending DROP COLUMN epoch; ALTER TABLE pending DROP COLUMN never_held";
             drop.ExecuteNonQuery();
         }
         var fresh = host.Replace();

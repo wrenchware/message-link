@@ -30,6 +30,7 @@ internal static class ProtocolSharedPreferenceChecks
         await TwoClientsAsync();
         await LaunchAsync();
         await FilesMovedAsync();
+        await ClearedSinceAsync();
         await StaleFilesAsync();
         await HeldFileAsync();
         await ImportAsync();
@@ -305,6 +306,48 @@ internal static class ProtocolSharedPreferenceChecks
         await again.SyncedAsync();
         Check((await DrawAsync(again.Reader)).Rows["messenger:pin"].IsPinned && !again.Lines.Has("^shared files"), "the next start moved files again");
         Console.WriteLine("PASS A client from before shared rows shows the pins, mutes, marks, archives and names of its files from its rows before and after the first sync, the server's own row winning; the files are gone and the next start moves nothing");
+    }
+
+    // Two PCs kept files. A moved first, then archived a chat and named a person and took both off again, which the
+    // server keeps as deletes. B moves its files after: its archive and name lose to those deletes on every device,
+    // while the rest of its files, which the server never held, still move.
+    private static async Task ClearedSinceAsync()
+    {
+        using var root = new Folder();
+        using var host = new TestServer();
+        var archived = SharedCategories.ChatPreferenceKey(Profile, "instagram:archived", nameof(ChatSetting.Archived));
+        var named = SharedCategories.ContactName.KeyOf(Profile, AvatarOverrideIdentity.ForChat(List[6]));
+        using (var a = new TestClient(host, root.Sub("a"), chats: new ListedChats(List)))
+        {
+            await a.SyncedAsync();
+            await a.Preferences.SetAsync(Profile, "instagram:archived", ChatSetting.Archived, true);
+            await a.Names.SetAsync(Profile, AvatarOverrideIdentity.ForChat(List[6]), "Named Seven");
+            await a.SettledAsync("A's archive and name reaching the host");
+            await a.Preferences.SetAsync(Profile, "instagram:archived", ChatSetting.Archived, false);
+            await a.Names.SetAsync(Profile, AvatarOverrideIdentity.ForChat(List[6]), "");
+            await a.SettledAsync("A's clears reaching the host");
+        }
+        Check((await host.Store.GetAsync(new StateGetParams([archived, named]))).Rows is { Count: 2 } kept && kept.All(row => row.Deleted), "the setup: the host keeps A's clears as deletes");
+
+        var protector = new CopyingProtector();
+        var folder = root.Sub("b");
+        var fromFiles = await FilesAsync(folder, protector);
+        using var b = new TestClient(host, folder, startCut: true, chats: new ListedChats(List), protector: protector);
+        Check((await DrawAsync(b.Reader)).Json == fromFiles.Json, "B before its first sync shows other than its files");
+        b.Mend();
+        await b.SyncedAsync();
+        await b.SettledAsync("B's moved rows answered");
+        await Until(async () => (await b.Preferences.GetAsync(Profile, "instagram:archived")).ArchivedAt is null && await b.Names.GetAsync(Profile, AvatarOverrideIdentity.ForChat(List[6])) is null,
+            "B taking the host's clears");
+        Check((await host.Store.GetAsync(new StateGetParams([archived, named]))).Rows is { Count: 2 } cleared && cleared.All(row => row.Deleted), "B's file undid a clear another device made since");
+        var after = (await DrawAsync(b.Reader)).Rows;
+        Check(after["messenger:pin"].IsPinned && after["google-direct:unread"].IsMarkedUnread && after["messenger:timed"].MutedUntil == MuteEnds
+            && !after["instagram:archived"].IsArchived && after["messenger:named"].Title != "Named Seven", "B after the sync: " + JsonSerializer.Serialize(after.Values));
+        using var again = new TestClient(host, root.Sub("a"), chats: new ListedChats(List));
+        await again.SyncedAsync();
+        var onA = (await DrawAsync(again.Reader)).Rows;
+        Check(onA["messenger:pin"].IsPinned && !onA["instagram:archived"].IsArchived && onA["messenger:named"].Title != "Named Seven", "A after B's move: " + JsonSerializer.Serialize(onA.Values));
+        Console.WriteLine("PASS A PC moving its files after another device turned an archive and a name off since keeps them off on both devices, while the files' settings the server never held still move");
     }
 
     // A client whose server already kept the rows never showed its files: they go, and nothing of them comes back.

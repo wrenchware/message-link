@@ -882,7 +882,7 @@ public sealed class SharedStateStore : ISharedState
     {
         var writes = request.Writes ?? [];
         if (request.ClientOpId is not { Length: > 0 and <= 128 } || writes.Count is 0 or > SharedLimits.PutWrites
-            || writes.Any(write => write?.Key is not { Length: > 0 and <= SharedLimits.KeyLength } || write.IfRev < 0)
+            || writes.Any(write => write?.Key is not { Length: > 0 and <= SharedLimits.KeyLength } || write.IfRev < 0 || write.If is not null && write.IfRev != 0)
             || writes.Select(write => write.Key).Distinct(StringComparer.Ordinal).Count() != writes.Count)
             throw Refused("put", "shape");
         var fingerprint = OperationJournal.Fingerprint(ProtocolMethods.StatePut, ProtocolJson.ToElement(request));
@@ -947,8 +947,9 @@ public sealed class SharedStateStore : ISharedState
                     results[i] = new SharedWriteResult(write.Key, SharedWriteStatus.Refused, 0);
                 else if (values[i] is { Length: > SharedLimits.ValueBytes })
                     results[i] = new SharedWriteResult(write.Key, SharedWriteStatus.Refused, row?.Rev ?? 0);
-                // ifRev 0 creates only; any other holds only while the row is at that rev.
-                else if (write.IfRev is { } expected && (foreignEpoch || (expected == 0 ? live : row?.Rev != expected)))
+                // ifRev 0 creates only, and with neverHeld only where the key has no row at all: a delete's row says
+                // someone turned it off since. Any other holds only while the row is at that rev.
+                else if (write.IfRev is { } expected && (foreignEpoch || (expected == 0 ? live || write.If == SharedWriteCondition.NeverHeld && row is not null : row?.Rev != expected)))
                     results[i] = new SharedWriteResult(write.Key, SharedWriteStatus.Conflict, row?.Rev ?? 0,
                         row is null ? null : (await RowsAsync([row], SharedLimits.InlineBytes, SharedLimits.InlineBytes, firstAlways: false).ConfigureAwait(false))[0]);
                 else

@@ -102,8 +102,10 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
     // IfRev: the rev the write was made from (compare-and-set rows only). Tag: the newest change of the row's follower
     // it holds. Epoch: the space IfRev was read in, kept with the write because the replica's own epoch moves on at a
     // snapshot while the write waits, and a rev of the old space can match a different row of the new one (null: none,
-    // or a write queued before this was kept).
-    private sealed record Pending(long Seq, string ClientOpId, string Key, byte[]? Payload, int Folded, long? IfRev = null, long? Tag = null, string? Epoch = null);
+    // or a write queued before this was kept). NeverHeld: an IfRev of 0 that also loses to a delete's row
+    // (WriteIfNeverHeldAsync).
+    private sealed record Pending(long Seq, string ClientOpId, string Key, byte[]? Payload, int Folded, long? IfRev = null, long? Tag = null, string? Epoch = null,
+        bool NeverHeld = false);
     private sealed record Arrival(SharedChange Change, long At);
 
     private readonly string path;
@@ -336,6 +338,16 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         WriteAsync(key, value, keepPlace: false, null, cancellationToken, ifRev, epoch);
 
     /// <summary>
+    /// A write of a last-writer-wins row that goes to the server only where it has never held the row: no row, and no
+    /// delete's row either (<see cref="SharedWriteCondition.NeverHeld"/>, beside an <c>ifRev</c> of 0, which a server
+    /// before protocol 39 judges alone). For a value carried from before the rows, which must not undo a setting
+    /// another device turned off since. The replica holds the value at once; one that loses is dropped and the
+    /// server's row, or its delete, taken.
+    /// </summary>
+    public Task WriteIfNeverHeldAsync(string key, byte[] value, CancellationToken cancellationToken = default) =>
+        WriteAsync(key, value, keepPlace: false, null, cancellationToken, 0, null, neverHeld: true);
+
+    /// <summary>
     /// A write of a last-writer-wins row this device made and the server has not taken yet (the replica holds no rev
     /// for it), made from what that write says. It goes only while the server's row is as that write leaves it: when a
     /// write of the row is on its way (sent, no answer yet) it waits for the answer and is made against the rev the
@@ -372,7 +384,8 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         finally { ReleaseGate(); }
     }
 
-    private async Task WriteAsync(string key, byte[] value, bool keepPlace, long? tag, CancellationToken cancellationToken, long? ifRev = null, string? ifEpoch = null)
+    private async Task WriteAsync(string key, byte[] value, bool keepPlace, long? tag, CancellationToken cancellationToken, long? ifRev = null, string? ifEpoch = null,
+        bool neverHeld = false)
     {
         using var writes = Writing(key);
         if (value.Length > MaxValue) throw new InvalidDataException("Local snapshot exceeds the storage limit.");
@@ -397,7 +410,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                         ? "INSERT INTO rows(key, payload, rev, updated) VALUES($key, $payload, 0, $now) ON CONFLICT(key) DO UPDATE SET payload = excluded.payload"
                         : "INSERT INTO rows(key, payload, rev, updated) VALUES($key, $payload, 0, $now) ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, updated = excluded.updated",
                     ("$key", key), ("$payload", sealedValue), ("$now", Now()));
-                if (shared) Queue(connection, transaction, key, sealedValue, category!, tag, ifRev, ifEpoch);
+                if (shared) Queue(connection, transaction, key, sealedValue, category!, tag, ifRev, ifEpoch, neverHeld);
                 if (shared && tag is { } queued) queuedTags[key] = queued;
                 TrimCache(connection, transaction);
                 transaction.Commit();
@@ -747,7 +760,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
     // (<paramref name="ifRevOverride"/>): the private reading choice's less private answer is made against the rev it
     // was chosen against, so a stale one never lands over a newer write of another device's (SharedPrivateReading).
     private static void Queue(SqliteConnection connection, SqliteTransaction transaction, string key, byte[]? sealedValue, SharedCategory category, long? tag,
-        long? ifRevOverride = null, string? ifEpochOverride = null)
+        long? ifRevOverride = null, string? ifEpochOverride = null, bool neverHeld = false)
     {
         long? ifRev = category.Policy == SharedConflictPolicy.CompareAndSet
             ? Scalar(connection, transaction, "SELECT rev FROM rows WHERE key = $key", ("$key", key)) is long rev ? rev : 0
@@ -766,9 +779,9 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         // at this moment, so is its epoch; a write that waits for another's rev gets both when that one is answered
         // (SettleAsync).
         var epoch = ifRev is >= 0 ? ifEpochOverride ?? Scalar(connection, transaction, "SELECT epoch FROM meta WHERE id = 1") as string : null;
-        Execute(connection, transaction, "INSERT INTO pending(client_op_id, key, payload, sent, if_rev, tag, epoch) VALUES($id, $key, $payload, 0, $ifRev, $tag, $epoch)",
+        Execute(connection, transaction, "INSERT INTO pending(client_op_id, key, payload, sent, if_rev, tag, epoch, never_held) VALUES($id, $key, $payload, 0, $ifRev, $tag, $epoch, $neverHeld)",
             ("$id", ProtocolClient.NewOperationId()), ("$key", key), ("$payload", (object?)sealedValue ?? DBNull.Value), ("$ifRev", (object?)ifRev ?? DBNull.Value),
-            ("$tag", (object?)tag ?? DBNull.Value), ("$epoch", (object?)epoch ?? DBNull.Value));
+            ("$tag", (object?)tag ?? DBNull.Value), ("$epoch", (object?)epoch ?? DBNull.Value), ("$neverHeld", neverHeld && ifRev == 0 ? 1 : (object)DBNull.Value));
     }
 
     // ---- The connection's side ----
@@ -1308,7 +1321,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
             StatePutResult result;
             // The epoch the write's condition was read in, not the replica's now (a snapshot of a new space moves that
             // on while the write waits): the server judges a rev of another space as lost.
-            try { result = await remote.PutAsync(new StatePutParams(next.ClientOpId, [new SharedWrite(next.Key, value, next.IfRev)], next.Epoch), cancellationToken: token).ConfigureAwait(false); }
+            try { result = await remote.PutAsync(new StatePutParams(next.ClientOpId, [new SharedWrite(next.Key, value, next.IfRev, next.NeverHeld ? SharedWriteCondition.NeverHeld : null)], next.Epoch), cancellationToken: token).ConfigureAwait(false); }
             catch (Exception ex) when (ex is not OperationCanceledException || !token.IsCancellationRequested)
             {
                 // The connection went, or the server could not answer or would not read the request: this and
@@ -1677,12 +1690,12 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                         if (sendable(reader.GetString(1))) first = reader.GetInt64(0);
                 }
                 if (first is null) return null;
-                var head = Next(connection, transaction, "SELECT seq, client_op_id, key, payload, sent, if_rev, tag, epoch FROM pending WHERE seq = $seq", ("$seq", first.Value));
+                var head = Next(connection, transaction, "SELECT seq, client_op_id, key, payload, sent, if_rev, tag, epoch, never_held FROM pending WHERE seq = $seq", ("$seq", first.Value));
                 if (head is null) return null;
                 if (head.Value.Sent) return head.Value.Write;
                 // The newest keeps its own condition and tag: the condition every unsent write of the key has, and the
                 // newest change it holds.
-                var newest = Next(connection, transaction, "SELECT seq, client_op_id, key, payload, sent, if_rev, tag, epoch FROM pending WHERE key = $key ORDER BY seq DESC LIMIT 1",
+                var newest = Next(connection, transaction, "SELECT seq, client_op_id, key, payload, sent, if_rev, tag, epoch, never_held FROM pending WHERE key = $key ORDER BY seq DESC LIMIT 1",
                     ("$key", head.Value.Write.Key))!.Value.Write;
                 var folded = Execute(connection, transaction, "DELETE FROM pending WHERE key = $key AND seq < $seq", ("$key", newest.Key), ("$seq", newest.Seq));
                 Execute(connection, transaction, "UPDATE pending SET sent = 1 WHERE seq = $seq", ("$seq", newest.Seq));
@@ -1701,7 +1714,8 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
             using var reader = command.ExecuteReader();
             return reader.Read()
                 ? (new Pending(reader.GetInt64(0), reader.GetString(1), reader.GetString(2), reader.IsDBNull(3) ? null : (byte[])reader[3], 0,
-                    reader.IsDBNull(5) ? null : reader.GetInt64(5), reader.IsDBNull(6) ? null : reader.GetInt64(6), reader.IsDBNull(7) ? null : reader.GetString(7)), reader.GetInt64(4) != 0)
+                    reader.IsDBNull(5) ? null : reader.GetInt64(5), reader.IsDBNull(6) ? null : reader.GetInt64(6), reader.IsDBNull(7) ? null : reader.GetString(7),
+                    !reader.IsDBNull(8) && reader.GetInt64(8) != 0), reader.GetInt64(4) != 0)
                 : null;
         }
     }
@@ -1867,7 +1881,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                     // then, and the version the server last spoke (ServerView).
                     command.CommandText =
                         "CREATE TABLE IF NOT EXISTS rows (key TEXT PRIMARY KEY, payload BLOB, rev INTEGER NOT NULL, updated INTEGER NOT NULL);" +
-                        "CREATE TABLE IF NOT EXISTS pending (seq INTEGER PRIMARY KEY AUTOINCREMENT, client_op_id TEXT NOT NULL, key TEXT NOT NULL, payload BLOB, sent INTEGER NOT NULL, if_rev INTEGER, tag INTEGER, epoch TEXT);" +
+                        "CREATE TABLE IF NOT EXISTS pending (seq INTEGER PRIMARY KEY AUTOINCREMENT, client_op_id TEXT NOT NULL, key TEXT NOT NULL, payload BLOB, sent INTEGER NOT NULL, if_rev INTEGER, tag INTEGER, epoch TEXT, never_held INTEGER);" +
                         "CREATE INDEX IF NOT EXISTS pending_key ON pending(key);" +
                         "CREATE TABLE IF NOT EXISTS overtaken (key TEXT PRIMARY KEY, rev INTEGER NOT NULL);" +
                         "CREATE TABLE IF NOT EXISTS meta (id INTEGER PRIMARY KEY CHECK (id = 1), epoch TEXT, rev INTEGER NOT NULL, snapshot INTEGER NOT NULL, profile TEXT, host_protocol INTEGER);" +
@@ -1889,9 +1903,11 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                 // passed over while a write was pending, whether the newest rev passed over said private (1) or not
                 // (0); see PrivateReadingRows. pending.epoch: the space a queued write's condition was read in
                 // (Pending); text, which an INTEGER column would turn into a number when it looks like one. meta.files_owed:
-                // 1 while a move of the preference files is under way (FilesOwedAsync).
+                // 1 while a move of the preference files is under way (FilesOwedAsync). pending.never_held: 1 for a write that
+                // holds only where the server never held the row (WriteIfNeverHeldAsync).
                 foreach (var (table, column, type) in new[] { ("meta", "host_protocol", "INTEGER"), ("pending", "if_rev", "INTEGER"), ("pending", "tag", "INTEGER"),
-                    ("overtaken", "priv", "INTEGER"), ("pending", "epoch", "TEXT"), ("meta", "files_owed", "INTEGER") })
+                    ("overtaken", "priv", "INTEGER"), ("pending", "epoch", "TEXT"), ("meta", "files_owed", "INTEGER"),
+                    ("pending", "never_held", "INTEGER") })
                 {
                     if (ColumnPresent(command, table, column)) continue;
                     command.CommandText = $"ALTER TABLE {table} ADD COLUMN {column} {type}";

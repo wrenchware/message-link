@@ -1,7 +1,7 @@
 # The Message Link protocol
 
 This is the wire contract between a Message Link server and its clients: the Windows app, the Android app and the
-terminal client `mlink`. It describes protocol version 38. A client in any language that follows it can talk to either
+terminal client `mlink`. It describes protocol version 39. A client in any language that follows it can talk to either
 server (`MessageLinkServer.exe` or the `messages-server` Linux image), because both run the same
 [server engine](GLOSSARY.md#terms).
 
@@ -290,7 +290,7 @@ A client moves through these states in order. The server's side of each is the s
    [Admission and joining](#admission-and-joining)). The door answers with an error status, or upgrades.
 3. **Negotiate.** The client MUST send `hello` first, with the highest version it speaks in `protocol` and the lowest it
    accepts in `minProtocol`. The server chooses the highest version both speak and answers with its own `hello` naming
-   it. The server serves 25 through 38. If there is no common version, or the server holds an account that needs a newer
+   it. The server serves 25 through 39. If there is no common version, or the server holds an account that needs a newer
    client (an added account beside a service's first needs 30), it answers a `hello` with `error`
    `protocol_unsupported` and no common version, and serves nothing more. A client MUST then stop and ask the person to
    update; it MUST NOT reconnect in a loop. A client MUST likewise refuse a server whose chosen version is below the
@@ -1118,6 +1118,7 @@ nothing again. The same id with other writes is refused.
 | `key` | string | yes | The row's key. |
 | `value` | any | no | The row's new JSON. Absent or null deletes the row. |
 | `ifRev` | integer | no | Write only while the row's rev is this; 0 means only while there is no live row. Absent: the last writer wins. |
+| `if` | [SharedWriteCondition](#string-enums) | no | Narrows `ifRev` 0; with no `ifRev` or another one, the put is refused. `neverHeld`: write only while the server keeps no row for the key, not even a deleted one (a delete is kept 90 days), so a value carried from before the rows loses to a delete made since. Protocol 39; an older server ignores it and judges `ifRev` 0 alone. |
 
 | StatePutResult | Type | Required | Meaning |
 | --- | --- | --- | --- |
@@ -1985,6 +1986,7 @@ careful case (no capability, unknown state), unless this table says otherwise.
 | SearchKind | `conversations`, `participants`, `messages` |
 | SearchContent | `all`, `photos`, `videos`, `links`, `files`, `audio`, `calls`, `voicemail` |
 | SharedWriteStatus | `written`, `conflict`, `refused` |
+| SharedWriteCondition | `neverHeld` |
 | WindowReads | `never`, `always`, `perChat` |
 | MessengerEncryption | `unknown`, `off`, `connecting`, `ready`, `down`, `deviceGone`, `deviceMissing` |
 
@@ -2098,6 +2100,7 @@ version they speak in `hello`, and the server picks the highest both speak.
 | 36 | The heartbeat push. |
 | 37 | Files in scheduled sends. |
 | 38 | Names in scheduled sends. |
+| 39 | `if: neverHeld` on a create-only `state.put` write. |
 
 Both servers and all three clients move to a new version together: the Windows app and the server share one version
 number, and Android's `PROTOCOL` and `mlink` follow in the same change.

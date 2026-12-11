@@ -47,8 +47,10 @@ import java.time.ZoneOffset
  * a row names them (ScheduledRow.files), each read by media.read under ScheduledFiles.idOf, and an edit says which it took back (ScheduledText.files).
  * 38: a scheduled row names its state and reason ("notSent", "late") where they were numbers (ScheduledRow.status); the server writes its saved rows again
  * with names once, and server, PC and phone update together.
+ * 39: a create-only state.put write may carry if: neverHeld, which holds only where the server never kept the row; the phone sends none
+ * (a PC moving its old preference files does), so nothing here changes.
  */
-const val PROTOCOL = 38
+const val PROTOCOL = 39
 /** The first protocol whose Send later carries photos and files: below it the composer keeps files for a send now. */
 const val SCHEDULED_FILES = 37
 /** The first protocol whose server sends the heartbeat a phone asks for: below it none comes, and a deadline would only raise false notices. */

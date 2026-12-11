@@ -207,10 +207,17 @@ namespace MessageLink.Protocol;
 /// <para>38 writes a scheduled row's <c>State</c> and <c>Reason</c> as names in the protocol's casing (<c>"notSent"</c>, <c>"late"</c>,
 /// <c>ScheduledRowJson</c>) where they were numbers. The server writes its saved rows again with names once, when its schedule first loads. Server, PC
 /// and phone update together: a client below 38 reads no scheduled row of a server of 38, and a client of 38 none of an older server.</para>
+/// <para>39 adds the write condition <c>neverHeld</c> (<c>"if": "neverHeld"</c> beside <c>ifRev</c> 0 in a
+/// <c>state.put</c> write): written only where the server keeps no row for the key, not even a delete's, so a PC moving
+/// its preference and name files into rows loses to a setting another device turned off since. Additive: a client below
+/// 39 never sends it, and a server below 39 ignores it and judges the <c>ifRev</c> of 0 alone, as before, so a client
+/// sends it to any server.</para>
 /// </remarks>
 public static class ProtocolVersion
 {
-    public const int Current = 38;
+    public const int Current = 39;
+    /// <summary>The first version that judges a create-only write's condition <c>neverHeld</c> (SharedWriteCondition).</summary>
+    public const int NeverHeld = 39;
     /// <summary>The first version whose scheduled rows name their state and reason (ScheduledRowJson).</summary>
     public const int ScheduledNames = 38;
     /// <summary>The first version whose scheduled messages carry photos and files

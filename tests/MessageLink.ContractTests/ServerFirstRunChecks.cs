@@ -306,6 +306,8 @@ internal static class ServerFirstRunChecks
                 var (taken, passwordPage) = await site.PostAsync("/setup", new Dictionary<string, string> { ["code"] = code.ToLowerInvariant().Replace("-", "", StringComparison.Ordinal) });
                 var held = CookieOf(taken, ServerPage.SetupCookie);
                 Check(taken.StatusCode == HttpStatusCode.OK && held is not null && passwordPage.Contains("name=\"again\"", StringComparison.Ordinal), taken.StatusCode.ToString());
+                // Who the password is for, said where it is chosen, under its field.
+                Check(Regex.IsMatch(passwordPage, "<input id=\"password\"[^>]*aria-describedby=\"password-for\"[^>]*><p class=\"hint under\" id=\"password-for\">The password for this page manages the server\\. Phones and PCs you add can read and send messages but can&#39;t change the server&#39;s settings\\.</p><label for=\"again\">"), passwordPage);
                 Check(taken.Headers.GetValues("Set-Cookie").Any(value => value.Contains("httponly", StringComparison.OrdinalIgnoreCase) && value.Contains("samesite=strict", StringComparison.OrdinalIgnoreCase)
                     && value.Contains("path=/setup", StringComparison.OrdinalIgnoreCase)), "the setup cookie's flags");
                 Dump("setup-password.html", passwordPage);
@@ -336,6 +338,8 @@ internal static class ServerFirstRunChecks
                     "the password reached a log");
                 var (welcome, welcomeBody) = await site.GetAsync("/welcome", session);
                 Check(welcome.StatusCode == HttpStatusCode.OK && welcomeBody.Contains("Step 1 of ", StringComparison.Ordinal), welcome.StatusCode.ToString());
+                // No backups on this server, so no restore beside Next.
+                Check(!welcomeBody.Contains("/restore", StringComparison.Ordinal) && welcomeBody.Contains("<nav class=\"steps\"><a class=\"button\" href=\"/welcome?step=", StringComparison.Ordinal), "restore offered with no backups");
 
                 // Refused once the page has its password: the setup screens send home, and no code is taken or printed.
                 var printed = site.Shown.Count("^server setup code=");
@@ -480,10 +484,19 @@ internal static class ServerFirstRunChecks
             await using var site = await Site.StartAsync(root, clock, tailnet: board, withBackups: true);
             var session = await SetUpAsync(site);
             var (_, start) = await site.GetAsync("/welcome", session);
-            Check(start.Contains("Set up your server", StringComparison.Ordinal) && start.Contains("can&#39;t change the server&#39;s settings", StringComparison.Ordinal)
-                && start.Contains("href=\"/welcome?step=accounts\"", StringComparison.Ordinal) && !start.Contains("http-equiv=\"refresh\"", StringComparison.Ordinal), "the first step must explain ownership and offer accounts before phone setup");
-            Check(start.Contains("Before you start", StringComparison.Ordinal) && start.Contains("Why you set up Tailscale and Firebase yourself", StringComparison.Ordinal) && !start.Contains("Using just this Windows PC", StringComparison.Ordinal), "the introduction must say why Tailscale and Firebase are the person's own, without calling a Linux server this PC");
-            Check(start.Contains("href=\"/restore\"", StringComparison.Ordinal) && start.Contains("before you connect accounts", StringComparison.Ordinal)
+            Check(start.Contains("Set up your server", StringComparison.Ordinal) && !start.Contains("manages the server", StringComparison.Ordinal)
+                && start.Contains("href=\"/welcome?step=accounts\"", StringComparison.Ordinal) && !start.Contains("http-equiv=\"refresh\"", StringComparison.Ordinal), "the first step offers accounts next, and leaves who manages the server to the password's screen");
+            // A picture of how the parts fit, the services' own marks in their order; then Tailscale and Firebase as
+            // the person's own, each optional.
+            var picture = Regex.Match(start, "<figure class=\"fit\" role=\"img\" aria-label=\"[^\"]+\">.*?</figure>", RegexOptions.Singleline).Value;
+            Check(string.Join(",", Regex.Matches(picture, "class=\"ic (\\w+)\"").Select(match => match.Groups[1].Value)) == "gm,me,gv,ig,hm"
+                && picture.Contains(">This server<", StringComparison.Ordinal) && picture.Contains(">Your phone and PCs<", StringComparison.Ordinal) && picture.Contains(">home or Tailscale<", StringComparison.Ordinal), picture);
+            Check(start.Contains("<h2>Before you start</h2>", StringComparison.Ordinal) && start.Contains("Two free services, set up as your own", StringComparison.Ordinal)
+                && start.Contains("Tailscale<small>Reach this server away from home.</small></div><span class=\"v\">Optional</span>", StringComparison.Ordinal)
+                && start.Contains("Firebase<small>Notifications on your phone.</small></div><span class=\"v\">Optional</span>", StringComparison.Ordinal)
+                && start.Contains("nothing passes through us", StringComparison.Ordinal) && !start.Contains("Using just this Windows PC", StringComparison.Ordinal), "the introduction must say why Tailscale and Firebase are the person's own, without calling a Linux server this PC");
+            // Restore sits beside Next, only where the server has backups.
+            Check(start.Contains("<nav class=\"steps\"><a href=\"/restore\">Restore from a backup instead</a><a class=\"button\" href=\"/welcome?step=accounts\">Next</a></nav>", StringComparison.Ordinal)
                 && (await site.GetAsync("/restore", session)).Response.StatusCode == HttpStatusCode.OK, "restore must be reachable before any account, even before a destination is chosen");
             // Tailscale: the sign-in as a button and a QR code of the same link, and the screen looks again by itself
             // until it is done.
@@ -541,8 +554,8 @@ internal static class ServerFirstRunChecks
             await using var site = await Site.StartAsync(root, new ManualClock(new(2026, 10, 30, 12, 0, 0, TimeSpan.Zero)), tailnet: board, desktop: true);
             var session = await SetUpAsync(site);
             var first = (await site.GetAsync("/welcome", session)).Body;
-            Check(first.Contains("Only using it at home on a PC? You can skip both.", StringComparison.Ordinal) && first.Contains("lets your phone and laptop reach this server", StringComparison.Ordinal),
-                "the first step must say Tailscale serves a phone and a laptop away from home, and that Tailscale and Firebase can be skipped on a PC at home");
+            Check(first.Contains("Only at home on a PC? Skip both.", StringComparison.Ordinal) && first.Contains("Reach this server away from home.", StringComparison.Ordinal),
+                "the first step must say Tailscale reaches the server away from home, and that Tailscale and Firebase can be skipped on a PC at home");
             var token = TokenOf((await site.GetAsync("/", session)).Body);
             var codes = site.Shown.Count("^server pairing code=");
             foreach (var path in new[] { "/phone", "/pair" })

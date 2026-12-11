@@ -470,9 +470,13 @@ messagix, which has no Instagram endpoint map.
 
 ### Decisions
 
-- Background reads are limited to 5 per connect and 30 an hour, for catch-up and arrivals together. These limits are
-  the app's own policy, not a threshold Meta has confirmed safe. Raising them needs the maintainer's approval; it is
-  not a tuning change.
+- This account's own message sent from the Instagram app or the web is found by the same list poll and put in its
+  conversation as history, with no notification. On 0.1.530 a share sent from the phone was missing from an open
+  conversation until a message was sent from the app. A text costs no request; a share, photo or video is read whole
+  from the hourly budget below. One sent from Message Link is held already and is not read again.
+- Background reads are limited to 5 per connect and 30 an hour, for catch-up, arrivals and own messages sent
+  elsewhere together. These limits are the app's own policy, not a threshold Meta has confirmed safe. Raising them
+  needs the maintainer's approval; it is not a tuning change.
 - The poll, search and resume limits (`AGENTS.md`, `InstagramPollSchedule.cs`) are the app's own policy too. They are
   set low because throttling risks a checkpoint, and Meta publishes no safe rate.
 - The PC keeps no archive. Instagram serves its whole history on request, so keeping message bodies on the PC added

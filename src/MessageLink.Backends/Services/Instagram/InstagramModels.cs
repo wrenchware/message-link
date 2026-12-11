@@ -327,21 +327,26 @@ internal static class InstagramArrivals
     /// Every conversation whose newest message is someone else's, is unread, is shown, and is newer than the one last
     /// considered there — or whose conversation was not known at all. The time as well as the id: a newest message
     /// taken back leaves an older one newest again, which is not an arrival.
+    /// Sent is this account's own new newest message in a shown conversation, by the same rule. One sent from this app
+    /// is held already; one sent from the Instagram app or the web reaches no conversation any other way, since a
+    /// moved conversation is never read for it (Instagram's reads cost the budget).
     /// </summary>
-    public static (InstagramMessage[] Arrived, Dictionary<string, InstagramNewest> Newest) Find(
+    public static (InstagramMessage[] Arrived, InstagramMessage[] Sent, Dictionary<string, InstagramNewest> Newest) Find(
         IReadOnlyDictionary<string, InstagramNewest> considered, IEnumerable<InstagramChat> fresh)
     {
         var newest = new Dictionary<string, InstagramNewest>(considered, StringComparer.Ordinal);
-        var arrived = new List<InstagramMessage>();
+        List<InstagramMessage> arrived = [], sent = [];
         foreach (var chat in fresh)
         {
             if (chat.Last is not { Id.Length: > 0 } last) continue;
             var known = considered.TryGetValue(chat.Id, out var before);
             if (known && (before.Id == last.Id || before.At >= last.At)) continue;
             newest[chat.Id] = new(last.Id, last.At);
-            if (!last.Outgoing && chat.Unread && InstagramIdentity.IsShown(chat)) arrived.Add(last with { ChatId = chat.Id });
+            if (!InstagramIdentity.IsShown(chat)) continue;
+            if (last.Outgoing) sent.Add(last with { ChatId = chat.Id });
+            else if (chat.Unread) arrived.Add(last with { ChatId = chat.Id });
         }
-        return ([.. arrived], newest);
+        return ([.. arrived], [.. sent], newest);
     }
 
     /// <summary>Where a new connection starts from: everything it can already see counts as considered.</summary>

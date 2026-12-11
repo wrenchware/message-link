@@ -650,7 +650,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
                 // changed conversation below. It redraws the messages it covers instead.
                 AdoptReads(fresh, announce: true);
                 var (arrived, partial) = Arrivals(started, known, fresh);
-                tally = tally with { Arrivals = tally.Arrivals + arrived.Count };
+                tally = tally with { Arrivals = tally.Arrivals + arrived.Count(change => change.IsNewMessage == true) };
                 // Reporting a conversation as changed is not free: the list marks the row as updating and reads it
                 // again, so saying so when nothing moved makes the inbox look like it is refreshing forever. Only the
                 // newest message's time and the unread flag decide it — the preview is derived from the same message,
@@ -700,24 +700,28 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     // Messages that arrived, as the list's newest message in each conversation shows them, announced as new messages so
     // they can notify. A text message is remembered, so answering "what arrived" reads nothing. Any other kind is kept
     // apart, since the list's copy of it has no pictures: it answers only while its conversation cannot be on screen.
-    // Partial names the conversations those came in, for the poll to read whole before announcing them.
+    // Partial names the conversations those came in, for the poll to read whole before announcing them. This account's
+    // own messages sent from another device go the same way as history, which notifies nobody; one sent from this app
+    // is held whole already, by the read that follows its send, and costs nothing.
     private (List<RealtimeEvent> Events, string[] Partial) Arrivals(HelperConnection started, InstagramIdentity known, InstagramChat[] fresh)
     {
-        var (arrived, newest) = InstagramArrivals.Find(considered, fresh);
+        var (arrived, sent, newest) = InstagramArrivals.Find(considered, fresh);
         // A connection that started meanwhile has seeded its own; this answer belongs to the one before it.
         if (!ReferenceEquals(helper, started)) return ([], []);
         considered = newest;
-        if (arrived.Length == 0) return ([], []);
-        var mapped = arrived.Select(message => (Whole: InstagramArrivals.Complete(message),
-            Message: known.WithReaders(known.Map(message), knowledge.ReadsOf(message.ChatId)))).ToArray();
+        var elsewhere = sent.Where(message => knowledge.Find(known.Message(message.Id)) is null).ToArray();
+        if (arrived.Length + elsewhere.Length == 0) return ([], []);
+        var found = arrived.Select(message => (Message: message, New: true)).Concat(elsewhere.Select(message => (Message: message, New: false))).ToArray();
+        var mapped = found.Select(item => (Whole: InstagramArrivals.Complete(item.Message),
+            Message: known.WithReaders(known.Map(item.Message), knowledge.ReadsOf(item.Message.ChatId)))).ToArray();
         var complete = mapped.Where(item => item.Whole).Select(item => item.Message).ToArray();
         // Never over a copy a conversation read supplied, which is the whole message rather than the list's view of it.
         knowledge.Arrived(complete, mapped.Where(item => !item.Whole).Select(item => item.Message));
-        InstagramLog.Write($"instagram arrivals announced={arrived.Length} complete={complete.Length}");
+        InstagramLog.Write($"instagram arrivals announced={arrived.Length} sent_elsewhere={elsewhere.Length} complete={complete.Length}");
         var now = DateTimeOffset.UtcNow;
-        return ([.. arrived.Select(message => new RealtimeEvent(RealtimeKind.MessageChanged, known.Chat(message.ChatId),
-            [known.Message(message.Id)], true, now))],
-            [.. arrived.Where(message => !InstagramArrivals.Complete(message)).Select(message => message.ChatId).Distinct(StringComparer.Ordinal)]);
+        return ([.. found.Select(item => new RealtimeEvent(RealtimeKind.MessageChanged, known.Chat(item.Message.ChatId),
+            [known.Message(item.Message.Id)], item.New, now))],
+            [.. found.Where(item => !InstagramArrivals.Complete(item.Message)).Select(item => item.Message.ChatId).Distinct(StringComparer.Ordinal)]);
     }
 
     // One line of the request ledger: what the helper asked of Instagram since the last line. The helper answers this

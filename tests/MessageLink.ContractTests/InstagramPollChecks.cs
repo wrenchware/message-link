@@ -31,33 +31,40 @@ internal static class InstagramPollChecks
         Check(InstagramArrivals.Find(seeded, [Chat("a", Said("a1", 1000)), Chat("b", Said("b1", 1000, outgoing: true))]).Arrived.Length == 0);
 
         // Someone else's new message in an unread conversation is one arrival, carrying its own conversation.
-        var (arrived, newest) = InstagramArrivals.Find(seeded, [Chat("a", Said("a2", 2000) with { ChatId = "elsewhere" })]);
+        var (arrived, _, newest) = InstagramArrivals.Find(seeded, [Chat("a", Said("a2", 2000) with { ChatId = "elsewhere" })]);
         Check(arrived.Length == 1 && arrived[0] is { Id: "a2", ChatId: "a" } && newest["a"] == new InstagramNewest("a2", 2000));
         // Announced once: the next poll sees the same newest message and says nothing.
         Check(InstagramArrivals.Find(newest, [Chat("a", Said("a2", 2000))]).Arrived.Length == 0);
 
         // This account's own message, a message already read on the phone, and a message request are not arrivals —
         // but each is considered, so it is not announced later either.
-        var (quiet, after) = InstagramArrivals.Find(seeded, [
+        var (quiet, sent, after) = InstagramArrivals.Find(seeded, [
             Chat("a", Said("a3", 3000, outgoing: true)),
             Chat("b", Said("b2", 3000)) with { Unread = false },
             Chat("r", Said("r1", 3000)) with { Folder = "pending" }]);
         Check(quiet.Length == 0 && after["a"].Id == "a3" && after["b"].Id == "b2" && after["r"].Id == "r1");
+        // This account's own new message is sent from somewhere else (the Instagram app, the web), so it is found
+        // apart, to be put in its conversation without a notification; a request's is not, since it is not shown.
+        Check(sent.Length == 1 && sent[0] is { Id: "a3", ChatId: "a" });
+        Check(InstagramArrivals.Find(seeded, [Chat("r", Said("r2", 3000, outgoing: true)) with { Folder = "pending" }]).Sent.Length == 0);
+        // Found once, and never when it was already the newest the connection could see.
+        Check(InstagramArrivals.Find(after, [Chat("a", Said("a3", 3000, outgoing: true))]).Sent.Length == 0);
+        Check(InstagramArrivals.Find(seeded, [Chat("b", Said("b1", 1000, outgoing: true))]).Sent.Length == 0);
         // A conversation never seen before, unread with someone else's message, is one arrival.
         Check(InstagramArrivals.Find(seeded, [Chat("new", Said("n1", 500))]).Arrived.Single().Id == "n1");
 
         // The newest message taken back leaves an older one newest again, which is not an arrival, and the newer one
         // stays the mark, so the older one is not announced when it comes back either.
-        var (unsent, kept) = InstagramArrivals.Find(newest, [Chat("a", Said("a1", 1000))]);
+        var (unsent, _, kept) = InstagramArrivals.Find(newest, [Chat("a", Said("a1", 1000))]);
         Check(unsent.Length == 0 && kept["a"] == new InstagramNewest("a2", 2000));
         // A list with no newest message for a conversation leaves what was considered there as it was.
-        var (none, carried) = InstagramArrivals.Find(newest, [Chat("a", null)]);
+        var (none, _, carried) = InstagramArrivals.Find(newest, [Chat("a", null)]);
         Check(none.Length == 0 && carried["a"].Id == "a2");
 
         // Only text is whole in the list's copy; a photograph there has no picture and must not reach a conversation.
         Check(InstagramArrivals.Complete(Said("t", 1)) && !InstagramArrivals.Complete(Said("p", 1) with { Kind = "photo", Text = null }));
         Check(!InstagramArrivals.Complete(Said("u", 1) with { Kind = null }));
-        Console.WriteLine("PASS Instagram arrivals: someone else's new unread message once, never a seen, own, read, request or taken-back one");
+        Console.WriteLine("PASS Instagram arrivals: someone else's new unread message once, own ones sent elsewhere apart, never a seen, read, request or taken-back one");
     }
 
     private static void Storage()

@@ -85,9 +85,23 @@ internal static class TailnetDoorChecks
         try
         {
             var board = new TailnetBoard(true);
+            // Every door launched, and whether one was launched while an earlier one still ran.
+            var launched = new List<Process>();
+            var beside = false;
+            // The door disposes of a process once it has ended with it.
+            static bool Ended(Process door) { try { return door.HasExited; } catch (InvalidOperationException) { return true; } }
             var doors = new TailnetSwitch(board, () => TailnetDoor.Start(stand, Path.Combine(root, "Tailnet"), "relay.sock", "messages-server", 8787, log.Add, log.Add,
                 // A door that takes about a second to close its node once its input ends.
-                given => Stand(given, "type " + report + "& more >nul& ping -n 2 127.0.0.1 >nul"), board), kept.Add, log.Add);
+                given =>
+                {
+                    lock (launched)
+                    {
+                        beside |= launched.Any(earlier => !Ended(earlier));
+                        var door = Stand(given, "type " + report + "& more >nul& ping -n 2 127.0.0.1 >nul");
+                        launched.Add(door);
+                        return door;
+                    }
+                }, board), kept.Add, log.Add);
             doors.Begin(true);
             await Until(() => board.Latest is { NeedsLogin: true } && Attention(board), "the door waiting for a sign-in");
             Check(kept.Count == 0, "the start kept a choice, so MESSAGES_TAILNET would no longer count");
@@ -100,10 +114,11 @@ internal static class TailnetDoorChecks
             Check(board.Turn!(true) && board.Enabled && kept.SequenceEqual([false, true]), "turning on again");
             await Until(() => board.Latest is { NeedsLogin: true } && log.Count("^server tailnet started$") == 2, "the door started again");
             // Off and straight back on: the new door starts only once the old one has closed, never beside it.
-            Check(board.Turn!(false) && board.Turn!(true) && log.Count("^server tailnet stopped code=0") == 2, "a door started while the one turned off was still closing");
+            Check(board.Turn!(false) && board.Turn!(true), "off and on again");
             await Until(() => log.Count("^server tailnet started$") == 3, "the door started a third time");
+            Check(!beside, "a door started while the one turned off was still closing");
             await doors.StopAsync();
-            Check(log.Count("^server tailnet stopped code=0") == 3, "the stop left the door running");
+            Check(launched.All(Ended), "the stop left a door running");
         }
         finally { try { Directory.Delete(root, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
         Console.WriteLine("PASS The page's Tailscale switch stops the door and clears its Needs attention item when turned off, starts it again when turned on, and keeps each choice but never the start's");

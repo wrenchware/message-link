@@ -9,7 +9,8 @@ import java.util.zip.DeflaterOutputStream
 /**
  * The demo's pictures and recordings (the PC's sample server has the same, SamplePictures.cs and SampleAudio.cs): its people's faces and the photos sent
  * in its conversations, carried in resources/sample-faces and sample-photos (Unsplash License); link cards' pictures, soft two-color gradients made here
- * as PNGs; and a two-note chime a second as a WAV, so a voicemail plays something real without a recording of anybody.
+ * as PNGs; and a soft hum in syllables, words and phrases as a WAV, so a voicemail plays something real without a recording of anybody and its
+ * waveform rises and falls as speech does.
  */
 object SampleMedia {
     /** A picture's attachment id: `sample-media:<art>:<width>x<height>`. */
@@ -97,16 +98,49 @@ object SampleMedia {
         val wav = ByteBuffer.allocate(44 + samples * 2).order(ByteOrder.LITTLE_ENDIAN)
         wav.put("RIFF".toByteArray()).putInt(36 + samples * 2).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(RATE).putInt(RATE * 2)
             .putShort(2).putShort(16).put("data".toByteArray()).putInt(samples * 2)
+        val syllables = syllables(seconds)
+        var next = 0
+        var phase = 0.0
         for (i in 0 until samples) {
-            val within = i % RATE / RATE.toDouble()
-            val (pitch, start, length) = when {
-                within < 0.5 -> Triple(523.25, 0.0, 0.5)
-                within < 0.75 -> Triple(783.99, 0.5, 0.25)
-                else -> Triple(0.0, 0.75, 0.25)
+            val time = i / RATE.toDouble()
+            while (next < syllables.size && time >= syllables[next].end) next++
+            var value = 0.0
+            val now = syllables.getOrNull(next)
+            if (now != null && time >= now.start) {
+                // A syllable swells and fades, its pitch falling a little, with two overtones so it hums rather than beeps.
+                val x = (time - now.start) / (now.end - now.start)
+                phase += 2 * Math.PI * now.pitch * (1 - 0.15 * x) / RATE
+                value = Math.sin(Math.PI * x) * now.loudness * (Math.sin(phase) + 0.5 * Math.sin(2 * phase) + 0.25 * Math.sin(3 * phase)) / 1.75 * 0.3
             }
-            val fade = if (pitch == 0.0) 0.0 else Math.exp(-6 * (within - start) / length)
-            wav.putShort((Math.sin(2 * Math.PI * pitch * i / RATE) * fade * 0.25 * Short.MAX_VALUE).toInt().toShort())
+            wav.putShort((value * Short.MAX_VALUE).toInt().toShort())
         }
         return wav.array()
+    }
+
+    private class Syllable(val start: Double, val end: Double, val loudness: Double, val pitch: Double)
+
+    // Speech's rhythm, as the sample server's SampleAudio.cs makes it from the same generator: words of one to three syllables with a short gap after each,
+    // and a breath after every three to seven words, each phrase louder or softer than the last, so a recording sounds the same every time and on both samples.
+    private fun syllables(seconds: Int): List<Syllable> {
+        var state = seconds.toLong() + 1
+        fun next(): Double { state = (state * 1103515245 + 12345) and 0x7fffffff; return state / 2147483648.0 }
+        val syllables = mutableListOf<Syllable>()
+        var at = 0.2
+        while (at < seconds - 0.4) {
+            val phrase = 0.35 + next() * 0.65
+            val words = 3 + (next() * 5).toInt()
+            var word = 0
+            while (word < words && at < seconds - 0.4) {
+                repeat(1 + (next() * 3).toInt()) {
+                    val length = 0.1 + next() * 0.14
+                    syllables += Syllable(at, at + length, phrase * (0.2 + next() * 0.8), 140 + next() * 60)
+                    at += length + 0.015
+                }
+                at += 0.05 + next() * 0.1
+                word++
+            }
+            at += 0.45 + next() * 0.8
+        }
+        return syllables
     }
 }

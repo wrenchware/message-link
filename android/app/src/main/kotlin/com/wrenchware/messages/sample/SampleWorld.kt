@@ -113,7 +113,11 @@ internal class SampleWorld(val now: Instant) {
         say(beccaChat, null, ago(hours = 14, minutes = -2, days = 1), "Wouldn't miss it")
         say(beccaChat, null, ago(hours = 14, minutes = -2, days = 1).plusSeconds(5), "Should I bring anything?")
         say(beccaChat, "Becca", ago(minutes = 97), "Mom's garden is going wild", listOf(photo("garden", 800, 600, "Mom's garden is going wild")))
+        say(beccaChat, "Becca", ago(minutes = 97).plusSeconds(6), null, listOf(photo("garden-beds", 800, 533)))
+        say(beccaChat, "Becca", ago(minutes = 97).plusSeconds(12), null, listOf(photo("garden-sunflower", 800, 533)))
+        say(beccaChat, "Becca", ago(minutes = 96).minusSeconds(20), null, listOf(photo("garden-tomatoes", 540, 811)))
         say(beccaChat, "Becca", ago(minutes = 96), "She wants you to take the tomatoes home", reactions = listOf("😂"))
+        say(beccaChat, "Becca", ago(minutes = 95), "And the zucchini. So much zucchini", listOf(photo("garden-zucchini", 800, 669, "And the zucchini. So much zucchini")))
         say(beccaChat, "Becca", ago(minutes = 3), "You're the best")
         say(beccaChat, "Becca", ago(minutes = 2), "Can you pick up Grandma on the way?")
         beccaChat.unread = 2

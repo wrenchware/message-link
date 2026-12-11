@@ -354,7 +354,9 @@ internal sealed class SampleWorld
             var delivery = !outgoing ? new MessageDelivery(null, null, null, null, new Dictionary<string, bool?>())
                 : new MessageDelivery("SUCCESS", state is "delivered" or "read" ? 1 : null, state == "read" && chat.Transport != "SMS" && chat.Network != GoogleVoiceIds.Network ? true : null, null,
                     new Dictionary<string, bool?>());
-            chat.Messages.Add(new ChatMessage(id ?? chat.Id + ":s" + next++, chat.Id, sender, outgoing ? "You" : from!.Name, at, SortKey(at), text, type, outgoing,
+            // Numbered within the conversation, so a message added to one sample conversation leaves every other one's ids as a joined phone
+            // or the data folder already has them.
+            chat.Messages.Add(new ChatMessage(id ?? chat.Id + ":s" + chat.Messages.Count, chat.Id, sender, outgoing ? "You" : from!.Name, at, SortKey(at), text, type, outgoing,
                 false, false, null, replyTo, attachments ?? [], [.. (reactions ?? []).Select((key, i) => new MessageReaction(key, chat.People[i % chat.People.Count].Id))],
                 delivery, chat.Transport, CallKind: callKind));
         }
@@ -384,7 +386,11 @@ internal sealed class SampleWorld
         Say(becca, null, Ago(hours: 14, minutes: -2, days: 1), "Wouldn't miss it");
         Say(becca, null, Ago(hours: 14, minutes: -2, days: 1).AddSeconds(5), "Should I bring anything?");
         Say(becca, Becca, Ago(minutes: 97), "Mom's garden is going wild", [Photo("garden", 800, 600, "Mom's garden is going wild")]);
+        Say(becca, Becca, Ago(minutes: 97).AddSeconds(6), null, [Photo("garden-beds", 800, 533)]);
+        Say(becca, Becca, Ago(minutes: 97).AddSeconds(12), null, [Photo("garden-sunflower", 800, 533)]);
+        Say(becca, Becca, Ago(minutes: 96).AddSeconds(-20), null, [Photo("garden-tomatoes", 540, 811)]);
         Say(becca, Becca, Ago(minutes: 96), "She wants you to take the tomatoes home", reactions: ["😂"]);
+        Say(becca, Becca, Ago(minutes: 95), "And the zucchini. So much zucchini", [Photo("garden-zucchini", 800, 669, "And the zucchini. So much zucchini")]);
         Say(becca, Becca, Ago(minutes: 3), "You're the best");
         Say(becca, Becca, Ago(minutes: 2), "Can you pick up Grandma on the way?");
         becca.Unread = 2;

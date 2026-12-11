@@ -577,6 +577,13 @@ internal static class ServerFirstRunChecks
             Check(ServerSetup.Pasted(line)?.Address == "messagelink-server.example.ts.net:9876", "the other PC needs the reachable name and port");
             // The other PC reaches that name through Message Link's own Tailscale: no Tailscale app to install there.
             Check(pc.Contains("Message Link on the other PC signs in to Tailscale itself", StringComparison.Ordinal) && !pc.Contains("Install Tailscale", StringComparison.Ordinal), "the Add a PC note");
+            // Read on the PC that is the server, "the PC" would mean this one: every line names the other PC.
+            var said = WebUtility.HtmlDecode(pc);
+            Check(said.Contains("Message Link on another Windows PC asks this server to join, and you approve it here.", StringComparison.Ordinal)
+                && said.Contains("Install Message Link on the other PC<", StringComparison.Ordinal) && said.Contains("Connect from the other PC<", StringComparison.Ordinal)
+                && said.Contains("On the other PC, choose", StringComparison.Ordinal)
+                && said.Contains("The other PC's request shows on this page with a code. Approve it if the code matches the one on the other PC, then type the finish code it gives you into the other PC.", StringComparison.Ordinal),
+                "Add a PC names the other PC on a Windows server");
         }
         finally { Remove(root); }
         Console.WriteLine("PASS A Windows server waits for Tailscale before issuing a join code, and gives phones and PCs its reachable name and custom port, never loopback");

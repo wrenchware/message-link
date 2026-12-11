@@ -46,14 +46,16 @@ internal sealed partial class ServerPage
     private string PcScreen(HttpContext context, string token, bool fromSetup, string? code = null, string? problem = null)
     {
         var address = PairAddress(context.Request);
+        // On the Windows server the page is read on the PC that is the server, where "the PC" would mean this one.
+        var pc = DesktopTrust ? "the other PC" : "the PC";
         var body = new StringBuilder("<section class=\"sec pc\"><h2>").Append(PcTitle).Append("</h2>")
-            .Append(Para("Message Link on a Windows PC asks this server to join, and you approve it here."))
+            .Append(Para((DesktopTrust ? "Message Link on another Windows PC" : "Message Link on a Windows PC") + " asks this server to join, and you approve it here."))
             .Append("<div class=\"box\"><ol class=\"pc\">");
-        PcStep(body, 1, "Install Message Link on the PC",
+        PcStep(body, 1, "Install Message Link on " + pc,
             "<a href=\"" + JoinLink.Downloads + "\" target=\"_blank\" rel=\"noopener noreferrer\">Get Message Link for Windows</a>");
         // The words of Message Link for Windows: its welcome's choice, its settings, and its join screen's button.
-        PcStep(body, 2, "Connect from the PC",
-            "<span class=\"quiet\">On the PC, choose <strong>Connect to a Message Link Server</strong>, or open "
+        PcStep(body, 2, "Connect from " + pc,
+            "<span class=\"quiet\">On " + pc + ", choose <strong>Connect to a Message Link Server</strong>, or open "
             + "<span class=\"path\"><b>Settings</b><i>›</i><b>Connections</b><i>›</i><b>Message Link Server</b></span>, and enter this address:</span>"
             + CopyBox(address, "")
             // The address is this server's Tailscale name: the other PC reaches it through Message Link's own
@@ -62,7 +64,7 @@ internal sealed partial class ServerPage
                 ? "Message Link on the other PC signs in to Tailscale itself. Choose Sign in to Tailscale on the same screen, with the same Tailscale account as this server, then choose Connect."
                 : "Then choose Connect.") + "</span>");
         PcStep(body, 3, "Approve it here",
-            "<span class=\"quiet\">" + Html("The PC's request shows on this page with a code. Approve it if the code matches the one on the PC, then type the finish code it gives you into the PC.") + "</span>");
+            "<span class=\"quiet\">" + Html(char.ToUpperInvariant(pc[0]) + pc[1..] + "'s request shows on this page with a code. Approve it if the code matches the one on " + pc + ", then type the finish code it gives you into " + pc + ".") + "</span>");
         body.Append("</ol></div>");
 
         // The fallback: the three in one line, which the PC's server screen takes pasted into Address.
@@ -71,7 +73,7 @@ internal sealed partial class ServerPage
         {
             body.Append(CopyBox(JoinLink.Line(address, fingerprint(), code), " line"))
                 .Append("<p class=\"quiet\">It works once, for the next ").Append((int)PairingCodes.Lifetime.TotalMinutes).Append(" minutes. Making another replaces it.</p>")
-                .Append(Para("Paste it into Address on the PC."))
+                .Append(Para("Paste it into Address on " + pc + "."))
                 .Append(Para("Check that the fingerprint it shows is this one:"))
                 .Append("<p class=\"copy block\">").Append(Html(fingerprint())).Append("</p>")
                 .Append("<details><summary>Enter it by hand instead</summary><dl>");

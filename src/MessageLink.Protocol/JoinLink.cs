@@ -22,6 +22,10 @@ public static class JoinLink
 
     public const string SetupGuide = "https://wrenchware.github.io/message-link/setup/";
 
+    /// <summary>The website's downloads, which Add a PC on the server's page sends a PC to: the Store listing goes there
+    /// once it is public.</summary>
+    public const string Downloads = "https://wrenchware.github.io/message-link/downloads/";
+
     /// <summary>The original link version; a non-default Tailscale port needs version 2 so older phones ask for an
     /// update.</summary>
     public const string Version = "1";

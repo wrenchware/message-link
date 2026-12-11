@@ -377,7 +377,7 @@ internal sealed partial class ServerPage
             catch (Exception failure) when (failure is not OperationCanceledException) { }
         var progress = Progress(accounts?.Count);
         var body = new StringBuilder();
-        if (progress.Number(step) is var number and > 0) body.Append("<p class=\"quiet\">Step ").Append(number).Append(" of ").Append(progress.Shown.Length).Append("</p>");
+        StepNumber(body, progress, step);
         var done = progress.DoneInWalkthrough(step);
         var waiting = false;
         switch (step)
@@ -435,8 +435,7 @@ internal sealed partial class ServerPage
                 break;
             case "pc":
                 if (progress.DesktopJoinUnavailable) { body.Append("<section>").Append(DesktopJoinHelp).Append("</section>"); break; }
-                body.Append("<section>").Append(Para("Message Link on a Windows PC joins with one line copied from here and pasted into Settings → Connections → Message Link Server. The line holds a one-time pairing code, so the server's password is asked for first."))
-                    .Append(PasswordForm(request.HttpContext, PasswordAgain.Pair, "/pair", token, "Show the line", before: FromSetupField)).Append("</section>");
+                body.Append(PcScreen(request.HttpContext, token, fromSetup: true));
                 break;
             default:
                 if (backups is not null)
@@ -450,7 +449,19 @@ internal sealed partial class ServerPage
                 else body.Append("<section>").Append(Para(progress.Left(step)!)).Append("</section>");
                 break;
         }
-        // Forms elsewhere on the screen end at "Cancel"; the walkthrough's own way on is below them.
+        StepNav(body, step, progress, done, token);
+        return (body.ToString(), waiting && (!done || step == "tailscale"));
+    }
+
+    private static void StepNumber(StringBuilder body, SetupProgress progress, string step)
+    {
+        if (progress.Number(step) is var number and > 0) body.Append("<p class=\"quiet\">Step ").Append(number).Append(" of ").Append(progress.Shown.Length).Append("</p>");
+    }
+
+    // The walkthrough's own way on, below the screen's forms (which elsewhere end at "Cancel"): Back, then Next once the
+    // step is done, else Skip for now.
+    private void StepNav(StringBuilder body, string step, SetupProgress progress, bool done, string token)
+    {
         body.Append("<nav class=\"steps\">");
         if (progress.Before(step) is { } back) body.Append("<a href=\"/welcome?step=").Append(back).Append("\">Back</a>");
         // The first screen has nothing to go back to; a server with backups offers starting from one there instead.
@@ -465,7 +476,6 @@ internal sealed partial class ServerPage
             body.Append("<a class=\"button").Append(done ? "" : " quiet").Append("\" href=\"").Append(after is null ? "/" : "/welcome?step=" + after).Append("\">")
                 .Append(after is null ? "Finish" : done ? "Next" : "Skip for now").Append("</a>");
         body.Append("</nav>");
-        return (body.ToString(), waiting && (!done || step == "tailscale"));
     }
 
     // Setup's picture of how the parts fit: the services by their marks (the page's sprite, in the services' order),

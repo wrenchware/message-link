@@ -857,7 +857,7 @@ The request lasts 10 minutes, and **Cancel** withdraws it. You can ask to join o
 There are two other ways to connect:
 
 - Choose **Use a pairing code instead**, enter the server's **Fingerprint** and a **Pairing code** from its page, and choose **Connect**.
-- Paste the line from the server's **Add a PC** page into **Address**. The address, fingerprint and pairing code fill in, and **Connect** joins. A phone's join link pasted there works the same way.
+- On the server's **Add a PC** page, open **Use a join line instead**, enter the server's password and choose **Show the line**. Paste the line into **Address**. The address, fingerprint and pairing code fill in, and **Connect** joins. A phone's join link pasted there works the same way.
 
 Either way, Message Link checks that the server answers, then saves it. A new server accepts requests to join only once its page has a password. Until then, a device joins with the pairing code shown when the server was installed.
 
@@ -885,6 +885,8 @@ You connect and remove accounts only on the server's page. **Settings → Connec
 **Manage server…** on Connections › Server opens the page. This PC's own server opens it in a Message Link window. A server elsewhere opens it in your browser, which warns about the page's certificate the first time, because the server makes its own certificate. From a browser on your home network, you can also open `https://` followed by the server's address and port 8787.
 
 On the first visit, the page asks for the setup code the server printed when it started. You then set the page's password, and the page explains who manages the server. It then walks you through your accounts, Tailscale, notifications, a phone, a PC and backups. You can skip any step, and a checklist on the page keeps what's left.
+
+**Add a PC** shows this server's address to copy. Enter it on the PC, which asks to join, and approve the request on the page. **Use a join line instead**, under the steps, gives a line to paste into the PC.
 
 The page asks for its password every time you add or approve a device, restore or reset the server, or set up notifications or a Tailscale OAuth client. Removing an account or a device asks for it unless you typed it in the last 10 minutes.
 

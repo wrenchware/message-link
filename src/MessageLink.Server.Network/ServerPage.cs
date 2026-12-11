@@ -675,27 +675,6 @@ internal sealed partial class ServerPage
     private static string Link(string href, string text) =>
         "<a class=\"button small\" href=\"" + Html(href) + "\" target=\"_blank\" rel=\"noopener noreferrer\">" + Html(text) + "</a>";
 
-
-    private string PairBody(HttpRequest request, string code, bool fromSetup = false)
-    {
-        var body = new StringBuilder("<section>");
-        // Add a PC: the three in one line, which the PC's server dialog takes pasted whole.
-        body.Append(Para($"In Message Link on the PC, open Settings → Connections → Message Link Server, and paste this line where it asks for the server's address. The code in it works once, for the next {(int)PairingCodes.Lifetime.TotalMinutes} minutes; making another replaces it."));
-        body.Append("<p class=\"copy block line\">").Append(Html(JoinLink.Line(PairAddress(request), fingerprint(), code))).Append("</p>");
-        // The address is this server's Tailscale name: the other PC reaches it through Message Link's own Tailscale,
-        // with no Tailscale app of its own.
-        if (DesktopTrust) body.Append(Para("Message Link on the other PC signs in to Tailscale itself. Before you paste the line, choose Sign in to Tailscale on the same screen, with the same Tailscale account as this server."));
-        body.Append(Para("Or choose to use a pairing code there, and enter these three:"));
-        body.Append("<dl>");
-        Row(body, "Pairing code", code, copy: true, large: true);
-        Row(body, "Address", PairAddress(request), copy: true);
-        Row(body, "Fingerprint", fingerprint(), copy: true);
-        body.Append("</dl>");
-        body.Append(Para("Check that the fingerprint Message Link shows is this one before you accept it."));
-        body.Append(fromSetup ? "</section><nav class=\"steps\"><a href=\"/welcome?step=pc\">Back</a><a class=\"button\" href=\"/welcome?step=backups\">Next</a></nav>" : "</section><p><a href=\"/\">Back</a></p>");
-        return body.ToString();
-    }
-
     // How long ago, in the page's plain words.
     private string Ago(DateTimeOffset at)
     {
@@ -705,8 +684,6 @@ internal sealed partial class ServerPage
             : span < TimeSpan.FromDays(1) ? $"{(int)span.TotalHours} h ago"
             : When(at);
     }
-
-    private string PairAsk(HttpContext context) => "A pairing code lets a device read every conversation on the server" + AskedAgain(context, PasswordAgain.Pair);
 
     private const string UnpairGoogle = "To remove Google Messages, unpair the server on your phone: Google Messages → Device pairing.";
 
@@ -721,13 +698,14 @@ internal sealed partial class ServerPage
         return body.Append("</section>").ToString();
     }
 
-    // The password asked again (PasswordAgainField), and the button that then does it.
-    private string PasswordForm(HttpContext context, string purpose, string action, string token, string button, string? id = null, bool danger = false, string before = "")
+    // The password asked again (PasswordAgainField), and the button that then does it. `folded`: drawn inside a fold
+    // with a way back of its own (Add a PC), so no Cancel, and the field takes focus only once it was refused.
+    private string PasswordForm(HttpContext context, string purpose, string action, string token, string button, string? id = null, bool danger = false, string before = "", bool folded = false, bool refused = false)
     {
         var form = new StringBuilder("<form method=\"post\" action=\"").Append(action).Append("\"><input type=\"hidden\" name=\"form\" value=\"").Append(Html(token)).Append("\">");
         if (id is not null) form.Append("<input type=\"hidden\" name=\"id\" value=\"").Append(Html(id)).Append("\">");
-        return form.Append(before).Append(PasswordAgainField(context, purpose, autofocus: true))
-            .Append("<button type=\"submit\"").Append(danger ? " class=\"danger\"" : "").Append('>').Append(Html(button)).Append("</button><a class=\"cancel\" href=\"/\">Cancel</a></form>").ToString();
+        return form.Append(before).Append(PasswordAgainField(context, purpose, autofocus: !folded, invalid: refused))
+            .Append("<button type=\"submit\"").Append(danger ? " class=\"danger\"" : "").Append('>').Append(Html(button)).Append(folded ? "</button></form>" : "</button><a class=\"cancel\" href=\"/\">Cancel</a></form>").ToString();
     }
 
     // The server's check of its copy against each service: what the newest one found, and a button to check now.
@@ -930,7 +908,7 @@ internal sealed partial class ServerPage
         var watch = nav is not null && response.Headers.ContentSecurityPolicy.ToString().Contains(JoinScriptHash, StringComparison.Ordinal) ? JoinAsk : "";
         var html = "<!doctype html><html lang=\"en\"" + (ThemeOf(context.Request) is { } theme ? " class=\"t-" + theme + "\"" : "") + "><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><meta name=\"robots\" content=\"noindex\">"
             + (refresh is { } seconds ? $"<meta http-equiv=\"refresh\" content=\"{seconds};url={Html(refreshTo)}\">" : "")
-            + $"<link rel=\"icon\" href=\"{LogoPath}\"><title>{Html(whole)}</title><style>{Style}{SetupStyle}{HermesStyle}{FilesStyle}{LoginStyle}{BackupBrowseStyle}{ThemeStyle}</style></head><body class=\"{(nav is null ? "solo" : "framed")}\">{nav}<div class=\"pane\">"
+            + $"<link rel=\"icon\" href=\"{LogoPath}\"><title>{Html(whole)}</title><style>{Style}{SetupStyle}{PcStyle}{HermesStyle}{FilesStyle}{LoginStyle}{BackupBrowseStyle}{ThemeStyle}</style></head><body class=\"{(nav is null ? "solo" : "framed")}\">{nav}<div class=\"pane\">"
             + $"<header class=\"top\">{logo}<h1>{crumbs}</h1></header><main>{watch}{body}</main></div></body></html>";
         return response.WriteAsync(html, Encoding.UTF8, context.RequestAborted);
     }

@@ -573,7 +573,7 @@ internal static class ServerFirstRunChecks
             var link = Read(Regex.Match(phone, "<div class=\"qr[^\"]*\"><svg.*?</svg>", RegexOptions.Singleline).Value);
             Check(JoinLink.Parse(link) is { Address: null, TailnetName: "messagelink-server", TailnetPort: 9876 }, "a phone must never be offered the Windows server's loopback address");
             var (_, pc) = await site.PostAsync("/pair", new Dictionary<string, string> { ["form"] = token }, session);
-            var line = WebUtility.HtmlDecode(Regex.Match(pc, "<p class=\"copy block line\">(.*?)</p>").Groups[1].Value);
+            var line = WebUtility.HtmlDecode(Regex.Match(pc, "<div class=\"copybox line\"><span class=\"copy\">(.*?)</span>").Groups[1].Value);
             Check(ServerSetup.Pasted(line)?.Address == "messagelink-server.example.ts.net:9876", "the other PC needs the reachable name and port");
             // The other PC reaches that name through Message Link's own Tailscale: no Tailscale app to install there.
             Check(pc.Contains("Message Link on the other PC signs in to Tailscale itself", StringComparison.Ordinal) && !pc.Contains("Install Tailscale", StringComparison.Ordinal), "the Add a PC note");
@@ -648,7 +648,7 @@ internal static class ServerFirstRunChecks
             // A PC's line: the address, the fingerprint and a new code, which the PC's dialog takes pasted.
             clock.Now += PairingCodes.LongestWait;
             var (pc, pcPage) = await site.PostAsync("/pair", new Dictionary<string, string> { ["form"] = token, ["password"] = Password }, session);
-            var line = WebUtility.HtmlDecode(Regex.Match(pcPage, "<p class=\"copy block line\">([^<]+)</p>").Groups[1].Value);
+            var line = WebUtility.HtmlDecode(Regex.Match(pcPage, "<div class=\"copybox line\"><span class=\"copy\">([^<]+)</span>").Groups[1].Value);
             Check(pc.StatusCode == HttpStatusCode.OK && ServerSetup.Pasted(line) is { } pasted && pasted.Address == $"127.0.0.1:{site.Host.Port}" && pasted.Fingerprint == site.Host.Fingerprint
                 && site.Host.Pairing.Take(pasted.Code) is not null, line);
             Dump("pair-pc.html", pcPage);

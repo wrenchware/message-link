@@ -234,27 +234,6 @@ internal sealed partial class ServerPage
         await SignInAsync(context, call.Form!, section).ConfigureAwait(false);
     }
 
-    private async Task PairAsync(Call call)
-    {
-        var (context, token) = (call.Context, call.Token);
-        if (DesktopJoinUnavailable)
-        {
-            await PageAsync(context, StatusCodes.Status200OK, "Add a PC", "<section>" + DesktopJoinHelp + "</section>").ConfigureAwait(false);
-            return;
-        }
-        // A code lets a device read everything: the password itself is asked for, not only the sign-in a copied cookie
-        // would be.
-        if (!call.Post)
-        {
-            await PageAsync(context, StatusCodes.Status200OK, "Add a PC", AskBody(context, PasswordAgain.Pair, "/pair", token, PairAsk(context), "Show the line", null)).ConfigureAwait(false);
-            return;
-        }
-        var pairFromSetup = FromSetup(call.Request, call.Form);
-        if (!await PasswordAgainAsync(context, call.Form!, PasswordAgain.Pair, "Add a PC", problem => AskBody(context, PasswordAgain.Pair, "/pair", token, PairAsk(context), "Show the line", problem, before: pairFromSetup ? FromSetupField : "")).ConfigureAwait(false)) return;
-        var code = pairing.Issue();
-        await PageAsync(context, StatusCodes.Status200OK, "Add a PC", PairBody(call.Request, code, pairFromSetup)).ConfigureAwait(false);
-    }
-
     private async Task MirrorAsync(Call call)
     {
         // Reads each service's most recently active conversations again, as the walk does every half hour: nothing is

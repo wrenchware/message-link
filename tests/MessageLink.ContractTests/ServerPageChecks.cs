@@ -25,6 +25,7 @@ internal static partial class ServerPageChecks
         await DeviceDetailsAsync();
         await FrameAsync();
         await JoinsAsync();
+        await AddAPcAsync();
         await JoinReplacesAsync();
         await TailnetAsync();
         await PushAsync();
@@ -1651,7 +1652,7 @@ internal static partial class ServerPageChecks
         // Just signed in, inside the grace: Add a PC still asks (PasswordAgain.EveryTime), and an empty form sent to it
         // is asked for, not counted as a wrong try. The grace itself is PasswordAgainRule's.
         var (_, ask) = await site.GetAsync("/pair", cookie);
-        Check(Asks(ask) && ask.Contains("asked for again", StringComparison.Ordinal), "a fresh sign-in was not asked for the password to add a PC");
+        Check(Asks(ask) && ask.Contains("Enter your server password.", StringComparison.Ordinal), "a fresh sign-in was not asked for the password to add a PC");
         var codes = site.Lines.Count("^server pairing code=");
         var (empty, emptyBody) = await site.PostAsync("/pair", new Dictionary<string, string> { ["form"] = token, ["password"] = "" }, cookie);
         Check(empty.StatusCode == HttpStatusCode.Unauthorized && emptyBody.Contains("Enter the server password.", StringComparison.Ordinal) && site.Lines.Count("^server pairing code=") == codes
@@ -2170,7 +2171,7 @@ internal static partial class ServerPageChecks
         Check(issuers.SequenceEqual([
             "NetworkServer.cs: if (devices.Count == 0 && !pairing.Open) pairing.Issue();",
             "NetworkServer.cs: public string IssuePairingCode() => pairing.Issue();",
-            "ServerPage.Routes.cs: var code = pairing.Issue();",
+            "ServerPage.AddPc.cs: var code = pairing.Issue();",
             "ServerPage.Setup.cs: var code = pairing.Issue();",
         ]), "pairing codes are issued somewhere else: " + string.Join(" | ", issuers));
         foreach (var header in new[] { "Forwarded", "X-Forwarded-For", "X-Real-IP", "Via", "CF-Connecting-IP" })

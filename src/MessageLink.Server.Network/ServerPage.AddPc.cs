@@ -83,7 +83,7 @@ internal sealed partial class ServerPage
         else
         {
             if (problem is not null) body.Append(Notice(problem));
-            if (AsksPassword(context, PasswordAgain.Pair)) body.Append(Para("Enter your server password."));
+            else if (AsksPassword(context, PasswordAgain.Pair)) body.Append(Para("Enter your server password."));
             body.Append(PasswordForm(context, PasswordAgain.Pair, "/pair", token, "Show the line", before: fromSetup ? FromSetupField : "", folded: true, refused: problem is not null));
         }
         return body.Append("</details></section>").ToString();
@@ -99,7 +99,7 @@ internal sealed partial class ServerPage
     private const string PcStyle =
         "section.sec.pc>h2:first-child{font-size:20px;margin:0 2px 12px}section.sec.pc>h2+p{color:var(--soft);margin:0 2px 16px}"
         + "ol.pc{list-style:none;margin:0;padding:0}ol.pc>li{display:flex;gap:14px;padding:14px 16px}ol.pc>li+li{border-top:1px solid var(--hair)}ol.pc .grow{gap:4px}"
-        + ".num{flex:none;width:24px;height:24px;border-radius:50%;background:var(--field);border:1px solid var(--fieldline);color:var(--soft);font-size:12.5px;font-weight:600;display:flex;align-items:center;justify-content:center}"
+        + "ol.pc .num{flex:none;width:24px;height:24px;border-radius:50%;background:var(--field);border:1px solid var(--fieldline);color:var(--soft);font-size:12.5px;font-weight:600;display:flex;align-items:center;justify-content:center}"
         + ".path b{font-weight:600;color:var(--fg)}.path i{font-style:normal;color:var(--faint);margin:0 6px}"
         + ".copybox{display:flex;align-items:center;gap:10px;max-width:100%;padding:6px 6px 6px 12px;margin:4px 0 2px;border:1px solid var(--fieldline);border-radius:8px;background:var(--inset)}ol.pc .copybox{align-self:flex-start}"
         + ".copybox .copy{flex:1;min-width:0;font-size:13px;overflow-wrap:anywhere;color:var(--fg)}.copybox button{flex:none;padding:3px 10px;font-size:12.5px}.copybox.line{margin:4px 0 10px}"

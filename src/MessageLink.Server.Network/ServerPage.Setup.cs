@@ -243,7 +243,9 @@ internal sealed partial class ServerPage
         "<section>" + (problem is null ? "" : Notice(problem))
         + Para($"Choose the password for this page: at least {MinimumPassword} characters, not one you use on other sites. Keep it somewhere safe: the server keeps only a scrambled form of it, so it can't tell it to you again.")
         + "<form method=\"post\" action=\"/setup/password\"><input type=\"hidden\" name=\"form\" value=\"" + Html(token) + "\">"
-        + "<label for=\"password\">Password</label><input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"new-password\" minlength=\"" + MinimumPassword + "\" required autofocus>"
+        + "<label for=\"password\">Password</label><input id=\"password\" name=\"password\" type=\"password\" autocomplete=\"new-password\" minlength=\"" + MinimumPassword + "\" required autofocus aria-describedby=\"password-for\">"
+        // Who the password is for, said where it is chosen rather than in the walkthrough after it.
+        + "<p class=\"hint under\" id=\"password-for\">" + Html("The password for this page manages the server. Phones and PCs you add can read and send messages but can't change the server's settings.") + "</p>"
         + "<label for=\"again\">The same again</label><input id=\"again\" name=\"again\" type=\"password\" autocomplete=\"new-password\" required>"
         + "<button type=\"submit\">Set the password</button></form>"
         + "<p class=\"quiet\">Forgot it later? Set MESSAGES_ADMIN_PASSWORD where the server was installed and start it again: that password then works instead.</p></section>";
@@ -381,21 +383,15 @@ internal sealed partial class ServerPage
         switch (step)
         {
             case "start":
-                // Setup's introduction: what the server is, why Tailscale and Firebase are
-                // the person's own, what it takes, who can do what.
-                body.Append("<section><h2>Before you start</h2>")
-                    .Append(Para("This server connects to your messaging accounts and keeps your history in one place. Message Link on your phone and PCs connects to it, so every device shows the same conversations."))
-                    .Append("<p><strong>Why you set up Tailscale and Firebase yourself</strong></p>")
-                    .Append(Para("Message Link has no servers of its own, so your conversations and sign-ins never pass through us. Two free services fill that gap. You create your own copy of each, so they answer only to you:"))
-                    .Append("<ul><li><strong>Tailscale:</strong> lets your phone and laptop reach this server when you're away from home, without opening it to the internet.</li>")
-                    .Append("<li><strong>Firebase:</strong> wakes your phone when a message arrives. Each notification is locked so only your phone can read it.</li></ul>")
-                    .Append(Para("Only using it at home on a PC? You can skip both."))
-                    .Append(Para("Setup takes some time, most of it on those two services. Each step says what to click, and any step can be skipped and finished later from this page."))
-                    .Append(Para("The password for this page manages the server. Phones and PCs you add can read and send messages but can't change the server's settings."));
-                if (backups is not null)
-                    body.Append("<p><strong>Moving from another server or PC?</strong> Restore your backup before you connect accounts, and stop the old server first.</p>")
-                        .Append("<p><a class=\"button quiet\" href=\"/restore\">Restore from a backup</a></p>");
-                body.Append("<p><a href=\"").Append(JoinLink.SetupGuide).Append("\" target=\"_blank\" rel=\"noopener noreferrer\">Learn more</a></p></section>");
+                // Setup's introduction: how the parts fit, then Tailscale and Firebase as the person's own. Who the
+                // page's password is for is said where it is chosen (SetupPasswordBody); restore sits beside Next.
+                body.Append("<section class=\"sec start\"><h2>Before you start</h2>").Append(FitPicture(DesktopTrust))
+                    .Append(Para("This server signs in to your accounts and keeps your history. Every phone and PC you add shows the same conversations."))
+                    .Append("<div class=\"sh\"><h2>Two free services, set up as your own</h2></div><div class=\"box\">")
+                    .Append(OptionalRow(NetGlyph, "Tailscale", "Reach this server away from home."))
+                    .Append(OptionalRow(BellGlyph, "Firebase", "Notifications on your phone."))
+                    .Append("</div><p class=\"hint\">").Append(Html("Message Link has no servers of its own, so nothing passes through us. Only at home on a PC? Skip both. Any step can be finished later."))
+                    .Append(" <a href=\"").Append(JoinLink.SetupGuide).Append("\" target=\"_blank\" rel=\"noopener noreferrer\">Learn more</a></p></section>");
                 break;
             case "tailscale":
                 if (tailnet is not null)
@@ -457,6 +453,8 @@ internal sealed partial class ServerPage
         // Forms elsewhere on the screen end at "Cancel"; the walkthrough's own way on is below them.
         body.Append("<nav class=\"steps\">");
         if (progress.Before(step) is { } back) body.Append("<a href=\"/welcome?step=").Append(back).Append("\">Back</a>");
+        // The first screen has nothing to go back to; a server with backups offers starting from one there instead.
+        else if (step == "start" && backups is not null) body.Append("<a href=\"/restore\">Restore from a backup instead</a>");
         var after = progress.After(step);
         // Skipping notifications is saying there is no phone: kept, so the phone's step is passed too, and Back and the
         // checklist pass them both.
@@ -469,6 +467,28 @@ internal sealed partial class ServerPage
         body.Append("</nav>");
         return (body.ToString(), waiting && (!done || step == "tailscale"));
     }
+
+    // Setup's picture of how the parts fit: the services by their marks (the page's sprite, in the services' order),
+    // this server, and the person's phone and PCs. Drawn here rather than as a picture, since the door takes two
+    // connections per address at a time (MaxPendingPerAddress), and in the page's colors, so it follows the theme.
+    // Narrow, it stacks top to bottom (SetupStyle). This PC's server takes other devices through Tailscale alone, at
+    // home too (DesktopJoinHelp), so its picture says only that.
+    private static string FitPicture(bool tailscaleOnly) =>
+        "<figure class=\"fit\" role=\"img\" aria-label=\"Google Messages, Messenger, Google Voice, Instagram and Hermes connect to this server. Your phone and PCs connect to it "
+        + (tailscaleOnly ? "through Tailscale" : "at home or through Tailscale") + ".\">"
+        + "<ul><li><span class=\"ic gm\"></span>Google Messages</li><li><span class=\"ic me\"></span>Messenger</li><li><span class=\"ic gv\"></span>Google Voice</li>"
+        + "<li><span class=\"ic ig\"></span>Instagram</li><li><span class=\"ic hm\"></span>Hermes</li></ul>"
+        // Each service's line meets the server's middle; stretched to the list's height, the lines start at each row's.
+        + "<svg class=\"in\" viewBox=\"0 0 100 100\" preserveAspectRatio=\"none\"><path vector-effect=\"non-scaling-stroke\" d=\"M0 10C55 10 45 50 100 50M0 30C55 30 45 50 100 50M0 50H100M0 70C55 70 45 50 100 50M0 90C55 90 45 50 100 50\"/></svg>"
+        + "<i class=\"down\"></i>"
+        + "<div class=\"node\"><svg viewBox=\"0 0 120 70\" width=\"120\" height=\"70\"><rect class=\"server\" x=\"2\" y=\"2\" width=\"116\" height=\"66\" rx=\"10\"/><path d=\"M22 22h76M22 35h76M22 48h40\"/></svg><b>This server</b></div>"
+        + "<div class=\"link\"><span>" + (tailscaleOnly ? "Tailscale" : "home or Tailscale") + "</span></div>"
+        + "<div class=\"node\"><svg viewBox=\"0 0 118 58\" width=\"118\" height=\"58\"><rect x=\"4\" y=\"6\" width=\"26\" height=\"46\" rx=\"5\"/><path d=\"M14 46h6\"/><rect x=\"48\" y=\"12\" width=\"58\" height=\"36\" rx=\"3\"/><path d=\"M40 56h74\"/></svg><b>Your phone and PCs</b></div>"
+        + "</figure>";
+
+    // One of the two services setup offers, with its own outline and "Optional" in the state's column.
+    private static string OptionalRow(string glyph, string name, string under) =>
+        "<div class=\"row\"><span class=\"tile\">" + Glyph(glyph, 20) + "</span><div class=\"g\">" + Html(name) + "<small>" + Html(under) + "</small></div><span class=\"v\">Optional</span></div>";
 
     // A server that can send notifications but has none set up yet shows no phone's code
     // (SetupProgress.PhoneWaitsForNotifications), and says why.
@@ -570,7 +590,18 @@ internal sealed partial class ServerPage
         ".qr-card{display:flex;gap:20px;align-items:flex-start;margin:0 0 12px}.qr{flex:0 0 auto;width:220px;max-width:100%;background:#fff;border-radius:8px;padding:6px;box-sizing:border-box}"
         + ".qr.small{width:150px}.qr svg{display:block;width:100%;height:auto}"
         + "nav.steps{display:flex;justify-content:space-between;align-items:center;gap:16px;margin:4px 0 16px}nav.steps a.button:only-child{margin-left:auto}"
-        + ""
+        // The first screen (FitPicture and the two services' lines) and the password screen's line under its field.
+        // The picture stacks by the width it is given, not the window's: the side list takes its share first.
+        + "section.sec.start{container:start/inline-size}section.sec.start>h2:first-child{font-size:20px;margin:0 2px 12px}section.start>.fit+p{color:var(--soft);margin:12px 2px 22px}.hint.under{margin:-8px 0 14px;max-width:360px}"
+        + ".tile{width:36px;height:36px;border-radius:9px;background:var(--field);border:1px solid var(--fieldline);display:flex;align-items:center;justify-content:center;flex:none;color:var(--soft)}"
+        + ".fit{display:grid;grid-template-columns:max-content minmax(36px,1fr) auto minmax(124px,1.3fr) auto;align-items:center;margin:0;padding:22px 24px;background:var(--box);border:1px solid var(--line);border-radius:12px}"
+        + ".fit ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}.fit li{display:flex;align-items:center;gap:10px;height:28px;color:var(--soft);font-size:13px;padding-right:4px}"
+        + ".fit svg{display:block;fill:none;stroke:var(--soft);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}.fit svg.in{align-self:stretch;width:calc(100% - 8px);margin-left:8px;height:100%;stroke:var(--faint);stroke-width:1.2;stroke-dasharray:3 4}"
+        + ".fit .server{stroke:var(--acc)}.fit .node path{stroke:var(--faint)}.fit .node:last-child path{stroke:var(--soft)}.fit .node{position:relative}"
+        + ".fit b{position:absolute;top:100%;left:50%;transform:translateX(-50%);margin-top:10px;white-space:nowrap;font-size:13px;font-weight:600}"
+        + ".fit .link{position:relative;border-top:1.2px solid var(--faint);margin:0 10px}.fit .link span{position:absolute;bottom:6px;left:0;right:0;text-align:center;white-space:nowrap;color:var(--muted);font-size:12.5px}.fit .down{display:none}"
+        + "@container start (max-width:640px){.fit{grid-template-columns:auto;justify-content:center;justify-items:center;padding:20px 16px}.fit svg.in{display:none}.fit .down{display:block;height:28px;border-left:1.2px dashed var(--faint);margin:10px 0}"
+        + ".fit b{position:static;display:block;transform:none;margin-top:8px;text-align:center}.fit .link{height:52px;border-top:0;border-left:1.2px solid var(--faint);margin:12px 0}.fit .link span{bottom:auto;top:50%;left:12px;right:auto;transform:translateY(-50%)}}"
         + "details{margin:6px 0 0}summary{cursor:pointer;color:var(--accent)}summary.button{display:inline-block;padding:5px 13px;border-radius:var(--rb,7px);border:1px solid var(--line);list-style:none;margin:0 0 8px;color:var(--fg);font-size:13px}.actions .button{margin:0 8px 6px 0}"
         + ".copy.line{font-size:14px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--inset);margin:0 0 12px}"
         + "@media(max-width:520px){.qr-card{flex-direction:column;align-items:stretch}.qr{width:100%;max-width:300px;align-self:center}.qr.small{max-width:200px}}";

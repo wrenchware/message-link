@@ -10,6 +10,9 @@ object Website {
     /** The page that helps choose where to run a server, which "Send this to my computer" hands over. */
     const val SETUP = "$BASE/setup"
 
+    /** The privacy policy, which Google Play wants linked from inside the app as well as from the listing (Settings, About). */
+    const val PRIVACY = "$BASE/privacy/"
+
     /** Where a server's "Add a phone" code points; its values follow in the fragment (protocol/JoinLink.kt). */
     const val JOIN = "$BASE/join"
 

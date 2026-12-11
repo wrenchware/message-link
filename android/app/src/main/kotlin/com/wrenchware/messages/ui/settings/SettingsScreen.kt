@@ -251,9 +251,12 @@ fun SettingsScreen(store: InboxStore, onBack: () -> Unit, onServices: () -> Unit
 
             Section("About") {
                 val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: ""
-                SettingRow(0, 2, Symbols.Info, "Message Link", "Version $version")
+                SettingRow(0, 3, Symbols.Info, "Message Link", "Version $version")
                 // The phone's diary, filtered again as it leaves (DiaryExport), handed to whatever app the person picks.
-                SettingRow(1, 2, Symbols.Share, "Share diagnostic log", "Send the app's connection log to help find a problem. It has times and counts, never messages or names.",
+                SettingRow(1, 3, Symbols.LockOutline, "Privacy policy", null, tag = "settings.privacy", trailing = Symbols.OpenInNew) {
+                    com.wrenchware.messages.ui.common.WebPages.open(context, com.wrenchware.messages.Website.PRIVACY)
+                }
+                SettingRow(2, 3, Symbols.Share, "Share diagnostic log", "Send the app's connection log to help find a problem. It has times and counts, never messages or names.",
                     tag = "settings.diary") { scope.launch { shareDiary(context) } }
             }
             Spacer(Modifier.height(16.dp))
@@ -533,14 +536,17 @@ private fun appLabel(context: android.content.Context, packageName: String): Str
 // Every row's icon and switch sit centered on it: Material puts them at the top of a row of three lines, which leaves them level with
 // some titles and not others.
 @Composable
-private fun SettingRow(index: Int, count: Int, icon: ImageVector?, title: String, detail: String?, tag: String? = null, onClick: (() -> Unit)? = null) {
+private fun SettingRow(index: Int, count: Int, icon: ImageVector?, title: String, detail: String?, tag: String? = null, trailing: ImageVector? = null,
+    onClick: (() -> Unit)? = null) {
     val shapes = ListItemDefaults.segmentedShapes(index, count)
     val modifier = if (tag != null) Modifier.testTag(tag) else Modifier
     val leading: (@Composable () -> Unit)? = icon?.let { { Icon(it, null) } }
     val supporting: (@Composable () -> Unit)? = detail?.let { { Text(it) } }
+    // The shortcut icon: the row opens a page in the browser rather than another screen.
+    val trailingIcon: (@Composable () -> Unit)? = trailing?.let { { Icon(it, null) } }
     val colors = rowColours()
     if (onClick != null) SegmentedListItem(onClick = onClick, shapes = shapes, colors = colors, modifier = modifier, leadingContent = leading, supportingContent = supporting,
-        verticalAlignment = Alignment.CenterVertically) { Text(title) }
+        trailingContent = trailingIcon, verticalAlignment = Alignment.CenterVertically) { Text(title) }
     else SegmentedListItem(shapes = shapes, colors = colors, modifier = modifier, leadingContent = leading, supportingContent = supporting,
         verticalAlignment = Alignment.CenterVertically) { Text(title) }
 }

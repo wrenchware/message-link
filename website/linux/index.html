@@ -65,7 +65,7 @@ MESSAGES_TAILNET=1</code></pre>
 <pre><code>sudo systemctl restart messages-server</code></pre>
       <dl class="fields">
         <div><dt><code>MESSAGES_HOSTNAMES</code></dt><dd>The names and addresses your devices reach the server by, separated by commas.</dd></div>
-        <div><dt><code>MESSAGES_TAILNET</code></dt><dd>1 puts the server on your Tailscale network, so your phone reaches it from anywhere. The page signs it in. Only the first start reads it: after that, the server's page turns Tailscale on or off.</dd></div>
+        <div><dt><code>MESSAGES_TAILNET</code></dt><dd>1 puts the server on your Tailscale network, so your phone reaches it from anywhere. The page signs it in. Once the server's page has turned Tailscale on or off, its choice wins over this setting.</dd></div>
         <div><dt><code>MESSAGES_TAILNET_AUTHKEY</code></dt><dd>Optional. A Tailscale auth key, for a computer you won't open a browser for. See <a href="../tailscale/#auth-key">Tailscale</a>.</dd></div>
         <div><dt><code>MESSAGES_PORT</code></dt><dd>8787 by default. Allow it in your firewall for the home network only.</dd></div>
         <div><dt><code>MESSAGES_ADMIN_PASSWORD</code></dt><dd>Optional. The page's password, if you'd rather set it here than on the page.</dd></div>

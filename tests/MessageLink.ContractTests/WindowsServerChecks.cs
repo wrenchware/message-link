@@ -120,7 +120,9 @@ internal static class WindowsServerChecks
             var board = new MessageLink.Server.Network.TailnetBoard(false);
             var doors = MessageLink.Server.Windows.ServerNetwork.Switch(switched, new(0, false, "messages-pc"), Path.Combine(switched, "keys"), Path.Combine(switched, "relay.sock"), board, lines.Add);
             Check(board.Turn is not null, "the Windows server's switch is not the page's");
-            Check(!board.Turn!(true) && !board.Enabled && lines.Contains("server tailnet refused reason=no_door") && MessageLink.Server.Windows.ServerNetworkSettings.Load(switched, true, "pc").Tailnet);
+            // A door that can't start keeps nothing: the page says nothing changed, and the next start agrees.
+            Check(!board.Turn!(true) && !board.Enabled && lines.Contains("server tailnet refused reason=no_door") && !MessageLink.Server.Windows.ServerNetworkSettings.Load(switched, true, "pc").Tailnet);
+            MessageLink.Server.Windows.ServerNetworkSettings.Save(switched, new(0, true, "messages-pc"));
             Check(board.Turn!(false) && !board.Enabled && !MessageLink.Server.Windows.ServerNetworkSettings.Load(switched, true, "pc").Tailnet && lines.Contains("server tailnet turned on=no"));
             // The choice is the person's, and the port and name kept beside it stay as they were.
             Check(MessageLink.Server.Windows.ServerNetworkSettings.Load(switched, true, "pc") is { Port: 0, TailnetName: "messages-pc" }, "turning the switch changed the port or the name");

@@ -4,7 +4,7 @@ namespace MessageLink.Server.Linux;
 
 /// <summary>
 /// The Linux server's Tailscale choice from its page, in <c>&lt;data&gt;/Server/tailnet.json</c>. Once the page's
-/// switch has been used it wins over <c>MESSAGES_TAILNET</c>, which then only sets the first start: Unraid never
+/// switch has been used it wins over <c>MESSAGES_TAILNET</c>, which no longer counts from then on: Unraid never
 /// rewrites a template value after install, so the page's choice has to be the one that counts. A file that is not
 /// there or cannot be read is no choice; nothing here is secret. Not in a backup, as the Windows server's
 /// <c>network.json</c> is not.

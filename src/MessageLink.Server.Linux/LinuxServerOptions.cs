@@ -71,7 +71,7 @@ namespace MessageLink.Server.Linux;
 /// <param name="Tailnet">
 /// <c>MESSAGES_TAILNET=1</c>: put the server on its owner's tailnet through a door of its own
 /// (<see cref="TailnetDoor"/>), a Tailscale node in this container that devices reach on <see cref="Port"/> by its
-/// tailnet name. Off by default. It sets only how the server first starts: once the page's switch has been used, its
+/// tailnet name. Off by default. It decides each start until the page's switch is used; from then on the switch's
 /// choice wins (<see cref="TailnetChoice"/>). The first start prints a Tailscale sign-in link in the container's log. Its auth key
 /// for a headless setup (<c>MESSAGES_TAILNET_AUTHKEY</c>) is deliberately not an option: a record's text would print it
 /// (<see cref="LinuxServerRun.TailnetAuthKeyVariable"/>).

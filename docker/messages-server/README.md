@@ -356,8 +356,8 @@ The server's page is the switch. On its **Remote access** screen, **Turn on Tail
 once, and **Turn off Tailscale** stops it, which also clears Tailscale from **Needs attention**. The server keeps the
 choice in its data folder, so it lasts through restarts and updates.
 
-`MESSAGES_TAILNET` sets only how the server first starts: `1` starts with Tailscale on, `0` or nothing with it off. Once
-the page's switch has been used, its choice wins, and changing `MESSAGES_TAILNET` does nothing more. The Community
+`MESSAGES_TAILNET` decides whether the server starts with Tailscale on (`1`) or off (`0` or nothing) until the page's
+switch is used. From then on the page's choice wins, and changing `MESSAGES_TAILNET` does nothing more. The Community
 Applications template starts with it on (**Reach from your tailnet**), and the Proxmox script sets it when you choose it
 at install. With Compose it is in `.env`, and on Linux or Proxmox in `/etc/messages-server/environment`.
 

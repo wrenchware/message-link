@@ -57,8 +57,8 @@ The server never starts Chrome without its sandbox. When the kernel refuses, the
   nowhere else). Without it, the page asks for the setup code from the server's log on its first visit.
 - `MESSAGES_TAILNET=1`: the server joins your Tailscale network as a machine of its own (`MESSAGES_TAILNET_NAME`,
   `messages-server` by default), so Message Link on a phone reaches it from anywhere. The page walks you through
-  signing it in; the sign-in link is also in the log. Only the first start reads it: after that, the server's page
-  turns Tailscale on or off.
+  signing it in; the sign-in link is also in the log. Once the server's page has turned Tailscale on or off, its
+  choice wins over this setting.
 - `MESSAGES_TAILNET_AUTHKEY`: a Tailscale auth key (`tskey-auth-...`, made in Tailscale's admin console under
   Settings, Keys) that signs the server in the first time, for a machine with no browser at hand. Only the server's
   Tailscale helper receives it. A tagged key makes a tagged machine, and the server then can't tell who owns it, so it

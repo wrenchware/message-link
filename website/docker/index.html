@@ -100,7 +100,7 @@ MESSAGES_TAILNET=1
 TZ=America/Chicago</code></pre>
       <dl class="fields">
         <div><dt><code>MESSAGES_BIND_IP</code></dt><dd>The computer's address on your home network. Without it the port is published on every network the computer has, a VPN's included.</dd></div>
-        <div><dt><code>MESSAGES_TAILNET</code></dt><dd>1 puts the server on your Tailscale network, so your phone reaches it from anywhere. The page signs it in. Only the first start reads it: after that, the server's page turns Tailscale on or off.</dd></div>
+        <div><dt><code>MESSAGES_TAILNET</code></dt><dd>1 puts the server on your Tailscale network, so your phone reaches it from anywhere. The page signs it in. Once the server's page has turned Tailscale on or off, its choice wins over this setting.</dd></div>
         <div><dt><code>MESSAGES_TAILNET_AUTHKEY</code></dt><dd>Optional. A Tailscale auth key, for a computer you won't open a browser for. See <a href="../tailscale/#auth-key">Tailscale</a>.</dd></div>
         <div><dt><code>MESSAGES_ADMIN_PASSWORD</code></dt><dd>Optional. The server page's password, if you'd rather set it here than on the page.</dd></div>
         <div><dt><code>MESSAGES_PORT</code></dt><dd>The port on this computer, 8787 by default.</dd></div>

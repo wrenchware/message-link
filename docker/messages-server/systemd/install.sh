@@ -301,8 +301,8 @@ if ! grep -q 'MESSAGES_TAILNET' "$settings/environment"; then
     cat >> "$settings/environment" <<'EOF'
 
 # 1 puts the server on your Tailscale network as a machine of its own, so Message Link on a phone reaches it from anywhere
-# (README.md, "Your tailnet"). The server's page then walks you through signing it in. Only the first start reads it:
-# after that, the server's page turns Tailscale on or off.
+# (README.md, "Your tailnet"). The server's page then walks you through signing it in. Once the server's page has turned
+# Tailscale on or off, its choice wins over this setting.
 #MESSAGES_TAILNET=1
 # Its name there: lowercase letters, digits and dashes.
 #MESSAGES_TAILNET_NAME=messagelink-server

@@ -89,11 +89,11 @@ internal sealed class ServerNetwork : IAsyncDisposable
     public const string PagePasswordFile = "page-password.protected";
 
     private readonly NetworkServer host;
-    private readonly DoorSwitch doors;
+    private readonly TailnetSwitch doors;
 
     private readonly string relay;
 
-    private ServerNetwork(NetworkServer host, DoorSwitch doors, string relay) { this.host = host; this.doors = doors; this.relay = relay; }
+    private ServerNetwork(NetworkServer host, TailnetSwitch doors, string relay) { this.host = host; this.doors = doors; this.relay = relay; }
 
     public int Port => host.Port;
 
@@ -233,68 +233,35 @@ internal sealed class ServerNetwork : IAsyncDisposable
         // Owned from here, before anything else can fail: a door already listening that the run held no ServerNetwork
         // for was never drained or stopped. What follows is the door's extras, and a failure of one is logged and
         // leaves the door serving.
-        var opened = new ServerNetwork(network, new DoorSwitch(root, settings, keys, relay, tailnet, log, protocolServer.Tailnet), relay);
+        var opened = new ServerNetwork(network, Switch(root, settings, keys, relay, tailnet, log, protocolServer.Tailnet), relay);
         try { LocalPageLink.WritePort(root, network.Port, network.Fingerprint); }
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { log($"server network port_file failed type={failure.GetType().Name}"); }
         // Inside the pipe's own bound at the stop (ServerRun.StopNetworkAsync): the door has two seconds to close its
         // node before it is ended.
         TailnetDoor.StopWait = TimeSpan.FromSeconds(2);
         log($"server listening transport=network port={network.Port.ToString(CultureInfo.InvariantCulture)} tailnet={(settings.Tailnet ? "on" : "off")}");
-        // The page's Tailscale card is this switch on Windows: kept in Server\network.json and applied at once.
-        tailnet.Turn = opened.doors.Turn;
-        if (settings.Tailnet)
-            try { opened.doors.Turn(true); }
-            catch (Exception failure) when (failure is not OperationCanceledException) { log($"server tailnet start failed type={failure.GetType().Name}"); }
+        // The page's Tailscale card is the switch; the door starts here as Server\network.json says.
+        try { opened.doors.Begin(settings.Tailnet); }
+        catch (Exception failure) when (failure is not OperationCanceledException) { log($"server tailnet start failed type={failure.GetType().Name}"); }
         return opened;
     }
 
     /// <summary>
-    /// The tailnet door, on or off as the page's switch says: the choice written to <c>Server\network.json</c> first,
-    /// so a failed start is still the person's choice at the next start, then the door started or stopped. One change
-    /// at a time.
+    /// The page's Tailscale switch on this PC: the door started from beside the program, the choice kept in
+    /// <c>Server\network.json</c> beside the port and name, which stay as they were.
     /// </summary>
-    internal sealed class DoorSwitch(string root, ServerNetworkSettings settings, string keys, string relay, TailnetBoard board, Action<string> log,
+    internal static TailnetSwitch Switch(string root, ServerNetworkSettings settings, string keys, string relay, TailnetBoard board, Action<string> log,
         MessageLink.Server.TailnetOutbound? outbound = null)
     {
-        private readonly object gate = new();
-        private TailnetDoor? running;
-        private ServerNetworkSettings current = settings;
-
-        public bool Turn(bool on)
-        {
-            TailnetDoor? stopping = null;
-            lock (gate)
-            {
-                try { ServerNetworkSettings.Save(root, current = current with { Tailnet = on }); }
-                catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
-                {
-                    log($"server tailnet turn failed type={failure.GetType().Name}");
-                    return false;
-                }
-                if (on && running is null)
-                {
-                    running = TailnetDoor.Start(Path.Combine(AppContext.BaseDirectory, TailnetDoor.Executable + ".exe"), Path.Combine(keys, TailnetDoor.StateFolder), relay,
-                        current.TailnetName, current.Port == 0 ? MessageLink.Protocol.NetworkEndpoint.DefaultPort : current.Port, log,
-                        // The sign-in link and the Tailnet Lock key: the page shows them (its Tailscale card reads the
-                        // board); a Windows server has no console to print them to.
-                        _ => { }, board: board, outbound: outbound);
-                    if (running is null) return false;
-                }
-                else if (!on && running is not null) (stopping, running) = (running, null);
-                board.SetEnabled(on);
-            }
-            // Its node closed outside the lock, within the door's own bound.
-            stopping?.StopAsync().GetAwaiter().GetResult();
-            log($"server tailnet turned on={(on ? "yes" : "no")}");
-            return true;
-        }
-
-        public async Task StopAsync()
-        {
-            TailnetDoor? door;
-            lock (gate) (door, running) = (running, null);
-            if (door is not null) await door.StopAsync().ConfigureAwait(false);
-        }
+        var current = settings;
+        return new TailnetSwitch(board,
+            () => TailnetDoor.Start(Path.Combine(AppContext.BaseDirectory, TailnetDoor.Executable + ".exe"), Path.Combine(keys, TailnetDoor.StateFolder), relay,
+                settings.TailnetName, settings.Port == 0 ? MessageLink.Protocol.NetworkEndpoint.DefaultPort : settings.Port, log,
+                // The sign-in link and the Tailnet Lock key: the page shows them (its Tailscale card reads the board); a
+                // Windows server has no console to print them to.
+                _ => { }, board: board, outbound: outbound),
+            // Called under the switch's own lock, one change at a time.
+            on => ServerNetworkSettings.Save(root, current = current with { Tailnet = on }), log);
     }
 
     /// <summary>The stop, after the pipe's: the door's clients get the same drain, then the tailnet door closes its

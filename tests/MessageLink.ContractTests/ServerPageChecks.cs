@@ -1357,10 +1357,10 @@ internal static partial class ServerPageChecks
         {
             var (cookie, _) = await SignedInAsync(site);
             var card = Card((await site.GetAsync("/manage/tailscale", cookie)).Body);
-            // Named for each way the server is installed: Unraid's field, compose's variable, and the Linux and Proxmox
-            // settings file.
-            Check(card.Contains("Away from home", StringComparison.Ordinal) && card.Contains("Reach from your tailnet", StringComparison.Ordinal)
-                && card.Contains("MESSAGES_TAILNET=1", StringComparison.Ordinal) && card.Contains("/etc/messages-server/environment", StringComparison.Ordinal), card);
+            // A switch on the page, as on Windows: nothing to edit where the server was installed.
+            Check(card.Contains("Away from home", StringComparison.Ordinal) && card.Contains("Turn on Tailscale", StringComparison.Ordinal)
+                && !card.Contains("Reach from your tailnet", StringComparison.Ordinal) && !card.Contains("MESSAGES_TAILNET", StringComparison.Ordinal)
+                && !card.Contains("/etc/messages-server/environment", StringComparison.Ordinal) && !card.Contains("this PC", StringComparison.Ordinal), card);
         }
 
         var board = new TailnetBoard(true);
@@ -1870,13 +1870,23 @@ internal static partial class ServerPageChecks
             Check(login.Contains("Enter the password chosen when this server was installed.", StringComparison.Ordinal) && login.Contains("type=\"password\" autocomplete=\"current-password\"", StringComparison.Ordinal)
                 && !login.Contains("from Message Link on this PC", StringComparison.Ordinal), "the Linux sign-in changed");
         }
-        // Where the door is an install setting (Docker, Linux), the card explains it and no switch exists.
-        await using (var docker = await Site.StartAsync(Password, tailnet: new TailnetBoard(false)))
+        // Docker and Linux have the same switch, in a server's words rather than a PC's.
+        var linuxTurned = new List<bool>();
+        var linuxBoard = new TailnetBoard(true);
+        linuxBoard.Turn = on => { linuxTurned.Add(on); linuxBoard.SetEnabled(on); return true; };
+        await using (var docker = await Site.StartAsync(Password, tailnet: linuxBoard))
         {
-            var (cookie, token) = await SignedInAsync(docker);
+            var (cookie, _) = await SignedInAsync(docker);
             var (_, front) = await docker.GetAsync("/manage/tailscale", cookie);
-            Check(front.Contains("MESSAGES_TAILNET=1", StringComparison.Ordinal) && !front.Contains("Turn on Tailscale", StringComparison.Ordinal) && !(await docker.GetAsync("/", cookie)).Body.Contains("Connect Messenger", StringComparison.Ordinal));
-            Check((await docker.PostAsync("/tailnet/turn", new Dictionary<string, string> { ["form"] = token, ["do"] = "on" }, cookie)).Response.StatusCode == HttpStatusCode.SeeOther);
+            Check(front.Contains("Turn off Tailscale", StringComparison.Ordinal) && front.Contains("Tailscale runs inside this server.", StringComparison.Ordinal)
+                && !front.Contains("Message Link Server on this PC", StringComparison.Ordinal) && !(await docker.GetAsync("/", cookie)).Body.Contains("Connect Messenger", StringComparison.Ordinal), "the Linux card has no switch");
+            Check((await docker.PostAsync("/tailnet/turn", new Dictionary<string, string> { ["form"] = TokenOf(front), ["do"] = "off" }, cookie)).Response.StatusCode == HttpStatusCode.SeeOther
+                && linuxTurned.SequenceEqual([false]) && !linuxBoard.Enabled);
+            var (_, after) = await docker.GetAsync("/manage/tailscale", cookie);
+            Check(after.Contains("Turn on Tailscale", StringComparison.Ordinal) && !after.Contains("MESSAGES_TAILNET", StringComparison.Ordinal) && !after.Contains("start the server again", StringComparison.Ordinal),
+                "the Linux card still says to edit the install");
+            Check((await docker.PostAsync("/tailnet/turn", new Dictionary<string, string> { ["form"] = TokenOf(after), ["do"] = "on" }, cookie)).Response.StatusCode == HttpStatusCode.SeeOther
+                && linuxTurned.SequenceEqual([false, true]) && linuxBoard.Enabled);
         }
 
         // Without the desktop trust (every other host), the password is still asked again, and a code is not a sign-in.

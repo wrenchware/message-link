@@ -188,7 +188,7 @@ internal sealed partial class NetworkServer : IAsyncDisposable
         // The first run: with no password where the server was installed, the page sets one up; its setup code is shown
         // as a pairing code is.
         var setup = options.FirstRun
-            ? new ServerPageSetup(options.ShowCode, options.Tailnet is { Enabled: true } ? new TailscaleAdmin(keys, options.Protector, log, options.TailscaleHandler) : null)
+            ? new ServerPageSetup(options.ShowCode, options.Tailnet is not null ? new TailscaleAdmin(keys, options.Protector, log, options.TailscaleHandler) : null)
             : null;
         var parts = new ServerPageParts(keys, devices, pairing, joins, () => Fingerprint, options.Time, log)
         {

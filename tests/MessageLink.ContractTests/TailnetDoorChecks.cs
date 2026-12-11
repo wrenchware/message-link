@@ -30,8 +30,74 @@ internal static class TailnetDoorChecks
         await RelayListenerAsync();
         Routes();
         await SupervisorAsync();
+        Choice();
+        await SwitchAsync();
         await OutboundAsync();
         Packaging();
+    }
+
+    // The Linux server's kept choice: the page's switch wins over MESSAGES_TAILNET once used, and only then.
+    private static void Choice()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "messages-choice-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Check(TailnetChoice.At(root, given: true) && !TailnetChoice.At(root, given: false), "the install's setting does not decide the first start");
+            TailnetChoice.Save(root, false);
+            Check(!TailnetChoice.At(root, given: true), "MESSAGES_TAILNET=1 turned the door back on after the page turned it off");
+            TailnetChoice.Save(root, true);
+            Check(TailnetChoice.At(root, given: false), "the page's choice to turn it on was not kept");
+            File.WriteAllText(Path.Combine(root, "Server", TailnetChoice.FileName), "{broken");
+            Check(TailnetChoice.At(root, given: true) && !TailnetChoice.At(root, given: false), "a damaged choice was not the install's setting");
+        }
+        finally { try { Directory.Delete(root, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
+        Console.WriteLine("PASS The Linux server keeps the page's Tailscale choice in its data folder, and it wins over MESSAGES_TAILNET once the page has been used");
+    }
+
+    // The page's switch, one for every server: off stops the door and clears its Needs attention item, on starts it
+    // again; the choice is kept on each turn and never at the start.
+    private static async Task SwitchAsync()
+    {
+        static bool Attention(TailnetBoard board) => new ServerAttention(new AttentionFacts { TailnetEnabled = board.Enabled, Tailnet = board.Latest }, DateTimeOffset.UtcNow)
+            .Items.Any(item => item.Kind == AttentionKinds.Tailscale);
+        var log = new Lines();
+        var kept = new List<bool>();
+        var missing = new TailnetBoard(true);
+        var none = new TailnetSwitch(missing, () => TailnetDoor.Start(Path.Combine(Path.GetTempPath(), "no-such-door-" + Guid.NewGuid().ToString("N")), "state", "relay.sock", "messages-server", 8787,
+            log.Add, log.Add), kept.Add, log.Add);
+        Check(missing.Turn is not null, "the switch is not the page's");
+        none.Begin(true);
+        Check(!missing.Enabled && kept.Count == 0, "a door that could not start still showed as starting, or the start kept a choice");
+        Check(!missing.Turn!(true) && kept.SequenceEqual([true]) && !missing.Enabled, "a failed turn on was not kept, or showed as on");
+        if (!OperatingSystem.IsWindows())
+        {
+            Console.WriteLine("PASS The page's Tailscale switch keeps the choice and says when the door can't start (its process checks use cmd.exe, so they run on Windows only)");
+            return;
+        }
+        var root = Path.Combine(Path.GetTempPath(), "messages-switch-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var stand = Path.Combine(root, "messages-tailnet.exe");
+        File.WriteAllText(stand, "");
+        var report = Path.Combine(root, "report.txt");
+        File.WriteAllText(report, "tailnet page {\"state\":\"NeedsLogin\",\"login\":\"https://login.tailscale.com/a/0123abcd\"}" + Environment.NewLine);
+        kept.Clear();
+        try
+        {
+            var board = new TailnetBoard(true);
+            var doors = new TailnetSwitch(board, () => TailnetDoor.Start(stand, Path.Combine(root, "Tailnet"), "relay.sock", "messages-server", 8787, log.Add, log.Add,
+                given => Stand(given, "type " + report + "& more >nul"), board), kept.Add, log.Add);
+            doors.Begin(true);
+            await Until(() => board.Latest is { NeedsLogin: true } && Attention(board), "the door waiting for a sign-in");
+            Check(kept.Count == 0, "the start kept a choice, so MESSAGES_TAILNET would no longer count");
+            Check(board.Turn!(false) && !board.Enabled && board.Latest is null && !Attention(board) && kept.SequenceEqual([false]), "turning off left the door or its Needs attention item");
+            Check(log.Count("^server tailnet stopped code=0") == 1 && log.Count("^server tailnet turned on=no$") == 1, string.Join(" | ", log.All()));
+            Check(board.Turn!(true) && board.Enabled && kept.SequenceEqual([false, true]), "turning on again");
+            await Until(() => board.Latest is { NeedsLogin: true } && log.Count("^server tailnet started$") == 2, "the door started again");
+            await doors.StopAsync();
+            Check(log.Count("^server tailnet stopped code=0") == 2, "the stop left the door running");
+        }
+        finally { try { Directory.Delete(root, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } }
+        Console.WriteLine("PASS The page's Tailscale switch stops the door and clears its Needs attention item when turned off, starts it again when turned on, and keeps each choice but never the start's");
     }
 
     // The way out to a Hermes on another computer: the Hermes backend's connections to a tailnet address (or a MagicDNS
@@ -742,7 +808,7 @@ internal static class TailnetDoorChecks
         Check(main.Contains("logtail.Disable()", StringComparison.Ordinal) && Regex.IsMatch(main, @"commands\(input, func\(\) \{[\s\S]*?\}\)\s*cancel\(\)\s*listener\.Close\(\)"),
             "the door uploads Tailscale's log or ignores its input ending");
         Check(Read("src", "MessageLink.Server.Linux", "LinuxServerRun.cs") is var run
-            && run.IndexOf("await network.StopAsync(", StringComparison.Ordinal) < run.IndexOf("await door.StopAsync()", StringComparison.Ordinal), "the door stops before the host's drain");
+            && run.IndexOf("await network.StopAsync(", StringComparison.Ordinal) < run.IndexOf("await doors.StopAsync()", StringComparison.Ordinal), "the door stops before the host's drain");
         Console.WriteLine("PASS Both images build the tailnet door from source with its modules' licences; the Unraid template, the install script and compose carry its switch, off; Dependabot watches it and a change to it rebuilds the images; it ends with the server, uploads nothing, and stops after the host's drain");
     }
 }

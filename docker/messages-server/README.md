@@ -350,16 +350,19 @@ The server joins on its own rather than through Unraid's Tailscale with the port
 - A port published on the tailnet address keeps the container from starting after a boot where Tailscale has no
   address yet, for example with no internet.
 
-### Turn it on
+### Turn it on or off
 
-1. Set `MESSAGES_TAILNET` to `1`:
-   - On Unraid's Docker tab, edit messages-server. Keep the port on the LAN address in Extra Parameters (for example
-     `-p 192.0.2.10:8787:8787`). Set **Reach from your tailnet** to `1` and choose Apply. If the template has no such
-     field, choose **Add another Path, Port, Variable, Label or Device**, then Variable, with the key
-     `MESSAGES_TAILNET` and the value `1`.
-   - With Compose, set `MESSAGES_TAILNET=1` in `.env` and run `docker compose up -d`.
-   - On Linux or Proxmox, set `MESSAGES_TAILNET=1` in `/etc/messages-server/environment` and run
-     `systemctl restart messages-server`. The Proxmox script sets it when you choose it at install.
+The server's page is the switch. On its **Remote access** screen, **Turn on Tailscale** starts the server's machine at
+once, and **Turn off Tailscale** stops it, which also clears Tailscale from **Needs attention**. The server keeps the
+choice in its data folder, so it lasts through restarts and updates.
+
+`MESSAGES_TAILNET` sets only how the server first starts: `1` starts with Tailscale on, `0` or nothing with it off. Once
+the page's switch has been used, its choice wins, and changing `MESSAGES_TAILNET` does nothing more. The Community
+Applications template starts with it on (**Reach from your tailnet**), and the Proxmox script sets it when you choose it
+at install. With Compose it is in `.env`, and on Linux or Proxmox in `/etc/messages-server/environment`.
+
+1. Turn it on, from the page or with `MESSAGES_TAILNET=1` before the first start. On Unraid, keep the port on the LAN
+   address in Extra Parameters (for example `-p 192.0.2.10:8787:8787`).
 2. Open the server's page in a browser at home. Its **Tailscale** card, and the first run's Tailscale screen, walk you
    through the rest. Each step is checked off once the server sees it done, or links to the exact page of Tailscale's
    console:
@@ -435,8 +438,8 @@ and give your own account one rule to it, with no other rule, such as the defaul
 ### Its identity and logs
 
 The server keeps the machine's identity in the keys volume (`Tailnet/`), so it survives updates and reboots. Turning
-`MESSAGES_TAILNET` off leaves the machine offline in your list. To drop it, choose **Use another Tailscale account** on
-the page first, then turn the switch off and remove the machine in **Machines**. A restored keys volume carries the
+Tailscale off leaves the machine offline in your list. To drop it, choose **Use another Tailscale account** on the page
+first, then choose **Turn off Tailscale** and remove the machine in **Machines**. A restored keys volume carries the
 identity too, so never run it beside the original.
 
 At start the log says `server network listening port=8787 relay=on` and `server tailnet started`. A device that came

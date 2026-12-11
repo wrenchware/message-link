@@ -9,7 +9,7 @@ namespace MessageLink.Server.Linux;
 
 /// <summary>
 /// The server's door on its owner's tailnet: <c>messages-tailnet</c> beside the server, a Tailscale node of its own in
-/// this container (helpers/Tailnet/door), run while <c>MESSAGES_TAILNET=1</c>. It passes each tailnet device's
+/// this container (helpers/Tailnet/door), run while the page's switch is on (<see cref="TailnetSwitch"/>). It passes each tailnet device's
 /// connection to the network host's relay socket behind a line naming the device (<see cref="TailnetRelay"/>), so
 /// Unraid publishes the port on the home network only and the server still tells devices apart.
 /// <para>

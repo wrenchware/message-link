@@ -118,9 +118,13 @@ internal static class WindowsServerChecks
         {
             var lines = new List<string>();
             var board = new MessageLink.Server.Network.TailnetBoard(false);
-            var doors = new MessageLink.Server.Windows.ServerNetwork.DoorSwitch(switched, new(0, false, "messages-pc"), Path.Combine(switched, "keys"), Path.Combine(switched, "relay.sock"), board, lines.Add);
-            Check(!doors.Turn(true) && !board.Enabled && lines.Contains("server tailnet refused reason=no_door") && MessageLink.Server.Windows.ServerNetworkSettings.Load(switched, true, "pc").Tailnet);
-            Check(doors.Turn(false) && !board.Enabled && !MessageLink.Server.Windows.ServerNetworkSettings.Load(switched, true, "pc").Tailnet && lines.Contains("server tailnet turned on=no"));
+            var doors = MessageLink.Server.Windows.ServerNetwork.Switch(switched, new(0, false, "messages-pc"), Path.Combine(switched, "keys"), Path.Combine(switched, "relay.sock"), board, lines.Add);
+            Check(board.Turn is not null, "the Windows server's switch is not the page's");
+            Check(!board.Turn!(true) && !board.Enabled && lines.Contains("server tailnet refused reason=no_door") && MessageLink.Server.Windows.ServerNetworkSettings.Load(switched, true, "pc").Tailnet);
+            Check(board.Turn!(false) && !board.Enabled && !MessageLink.Server.Windows.ServerNetworkSettings.Load(switched, true, "pc").Tailnet && lines.Contains("server tailnet turned on=no"));
+            // The choice is the person's, and the port and name kept beside it stay as they were.
+            Check(MessageLink.Server.Windows.ServerNetworkSettings.Load(switched, true, "pc") is { Port: 0, TailnetName: "messages-pc" }, "turning the switch changed the port or the name");
+            doors.StopAsync().GetAwaiter().GetResult();
         }
         // One relay socket per data root, in the user's own temporary folder, short enough for a Unix socket.
         var a = MessageLink.Server.Windows.ServerNetwork.RelaySocket(".A");

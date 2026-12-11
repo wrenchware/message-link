@@ -45,9 +45,10 @@ internal sealed partial class ServerPage
     private void TailnetCard(StringBuilder body, TailnetBoard board, string token, bool walkthrough = false)
     {
         TailnetCardBody(body, board, token, walkthrough);
-        // Where the page is the switch (the Windows server), turning it off is offered under the card once it is on.
-        if (board.Enabled && board.Turn is not null && !walkthrough)
-            body.Append("<p class=\"quiet\">").Append(Html("Tailscale runs inside Message Link Server on this PC.")).Append("</p>").Append(TailnetTurnForm(token, on: false));
+        // The page is the switch on every server: turning it off is offered under the card once it is on.
+        if (board.Enabled && !walkthrough)
+            body.Append("<p class=\"quiet\">").Append(Html(DesktopTrust ? "Tailscale runs inside Message Link Server on this PC." : "Tailscale runs inside this server.")).Append("</p>")
+                .Append(TailnetTurnForm(token, on: false));
         // What Tailscale is and what it can see, on a screen of its own: this page reloads while it waits, which would
         // fold a <details> shut mid-read.
         body.Append("<section><div class=\"box\">").Append(Go("How remote access works", "What Tailscale is, and who can reach the server.", null,
@@ -74,23 +75,16 @@ internal sealed partial class ServerPage
 
     private void TailnetCardBody(StringBuilder body, TailnetBoard board, string token, bool walkthrough)
     {
-        if (!board.Enabled && board.Turn is not null)
-        {
-            // The Windows server: a switch, here and now; Tailscale runs inside the server, with nothing else to
-            // install.
-            body.Append("<section id=\"tailnet\"><h2>Away from home</h2>")
-                .Append(Para("Message Link on a phone or laptop reaches this PC's Message Link Server through Tailscale, so it works anywhere without opening this PC to the internet. "
-                    + "Tailscale runs inside Message Link Server: there is nothing else to install. Once it is on, this page walks you through signing it in."))
-                .Append(TailnetTurnForm(token, on: true))
-                .Append("</section>");
-            return;
-        }
         if (!board.Enabled)
         {
+            // A switch, here and now, on every server; Tailscale runs inside the server, with nothing else to install.
             body.Append("<section id=\"tailnet\"><h2>Away from home</h2>")
-                .Append(Para("Message Link on a phone or laptop reaches this server through Tailscale, so it works anywhere without opening the server to the internet."))
-                .Append(Para("To use it, turn it on where this server was installed, then start the server again: on Unraid, set Reach from your tailnet to 1 in the container's settings; "
-                    + "with Docker Compose, MESSAGES_TAILNET=1 in the .env file; on Linux or Proxmox, MESSAGES_TAILNET=1 in /etc/messages-server/environment. This page then walks you through the rest."))
+                .Append(Para(DesktopTrust
+                    ? "Message Link on a phone or laptop reaches this PC's Message Link Server through Tailscale, so it works anywhere without opening this PC to the internet. "
+                        + "Tailscale runs inside Message Link Server: there is nothing else to install. Once it is on, this page walks you through signing it in."
+                    : "Message Link on a phone or laptop reaches this server through Tailscale, so it works anywhere without opening the server to the internet. "
+                        + "Tailscale runs inside the server: there is nothing else to install. Once it is on, this page walks you through signing it in."))
+                .Append(TailnetTurnForm(token, on: true))
                 .Append("</section>");
             return;
         }
@@ -267,8 +261,8 @@ internal sealed partial class ServerPage
         var post = form is not null;
         switch (path)
         {
-            // The Windows server's switch (TailnetBoard.Turn): kept for the next start and applied now. A form of this
-            // page, from a signed-in browser.
+            // The server's switch (TailnetBoard.Turn): kept for the next start and applied now. A form of this page,
+            // from a signed-in browser.
             case "/tailnet/turn" when post && tailnet?.Turn is { } turn:
             {
                 var on = form!["do"] == "on";

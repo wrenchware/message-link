@@ -85,6 +85,7 @@
   <dl class="fields">
     <div><dt>"Session expired" when signing in</dt><dd>Your browser is signed in to another Tailscale account. Open <strong>Sign in to Tailscale</strong> in a private window instead.</dd></div>
     <div><dt>Tailscale signed the server out</dt><dd>The page says so with a <strong>Sign in again</strong> button. No restart needed.</dd></div>
+    <div><dt>Using the server only at home</dt><dd><strong>Turn off Tailscale</strong> on <strong>Remote access</strong> stops the server's machine at once, and <strong>Turn on Tailscale</strong> starts it again. The server keeps the choice through restarts and updates, whatever its install settings say.</dd></div>
     <div><dt>A different Tailscale account</dt><dd><strong>Change…</strong> beside the Tailscale account, then <strong>Sign out of Tailscale</strong>, signs the server out and forgets its Tailscale identity, so it can join another network.</dd></div>
     <div><dt>A PC that already has the Tailscale app</dt><dd>It can use the server's Tailscale name, <code>messages-server</code>, as its address instead, and Message Link then leaves Tailscale to the app.</dd></div>
     <div><dt>New hardware</dt><dd>Remove the old machine in Tailscale's console before the new server signs in, or the new one is named <code>messages-server-1</code> and your phone won't find it by name.</dd></div>

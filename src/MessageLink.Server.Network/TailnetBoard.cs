@@ -112,8 +112,7 @@ internal sealed record TailnetPhone(string Name, string? Address = null, string?
 
 /// <summary>
 /// Where the door's reports wait for the page: made before either (the network server starts first), given to both.
-/// <see cref="Enabled"/> says whether the server was started with its tailnet door (<c>MESSAGES_TAILNET=1</c>); a
-/// server without it shows the page how to turn it on.
+/// <see cref="Enabled"/> says whether the tailnet door is on; the page turns it on and off (<see cref="Turn"/>).
 /// </summary>
 internal sealed class TailnetBoard(bool enabled, int port = MessageLink.Protocol.NetworkEndpoint.DefaultPort)
 {
@@ -124,10 +123,8 @@ internal sealed class TailnetBoard(bool enabled, int port = MessageLink.Protocol
     public bool Enabled => enabled;
 
     /// <summary>
-    /// The door turned on or off from the page, on a server that can (the Windows server: it keeps the choice in
-    /// <c>Server\network.json</c> and starts or stops the door at once); null where it is a setting of the install
-    /// (Docker's <c>MESSAGES_TAILNET</c>), which the page then explains instead. False when the change could not be
-    /// made.
+    /// The door turned on or off from the page: the choice kept for later starts and applied at once (TailnetSwitch, set
+    /// by every server; null only before it is). False when the change could not be made.
     /// </summary>
     public Func<bool, bool>? Turn { get; set; }
 

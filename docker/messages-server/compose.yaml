@@ -11,7 +11,8 @@
 #   TZ                time zone for log timestamps (default UTC)
 #   MESSAGES_BACKUPS_DIR  host folder for /backups, where the server writes its own backups. Owned by 2787:2787, mode 700
 #                     (default: /mnt/user/backups/messages, Unraid's backups share)
-#   MESSAGES_TAILNET  1 to reach the server over your tailnet too (README, "Your tailnet"); then MESSAGES_BIND_IP can stay the LAN address
+#   MESSAGES_TAILNET  1 to start with the server on your tailnet too (README, "Your tailnet"); then MESSAGES_BIND_IP can stay the LAN address.
+#                     Only the first start reads it: after that, the server's page turns Tailscale on or off
 #   MESSAGES_TAILNET_AUTHKEY  a Tailscale auth key (tskey-auth-...) that signs the door in by itself the first time, for a
 #                     host with no browser at hand. Only the door is given it; a tagged key turns off its same-user check
 #                     (README, "Your tailnet"). Keep it in .env, never in this file.

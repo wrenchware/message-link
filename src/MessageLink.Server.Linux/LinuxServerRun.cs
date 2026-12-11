@@ -45,12 +45,13 @@ internal sealed class LinuxServerRun(string root, LinuxServerKeys keys, LinuxSer
     /// applied before anything opens); false when it cannot.</param>
     public static Serve Network(LinuxServerOptions options, LinuxServerKeys keys, Action<string> log, Func<string, string?>? environment = null, Func<string, bool>? restart = null) => async (host, stop) =>
     {
-        // The server's owner's tailnet, when asked for: the host also listens on a relay socket that only the door
-        // beside it reaches.
-        var relay = options.Tailnet ? TailnetDoor.RelaySocket : null;
+        // The server's owner's tailnet: the host always listens on a relay socket that only the door beside it
+        // reaches, so the page's switch can start the door without starting the server again.
+        var relay = TailnetDoor.RelaySocket;
+        // On at this start as the page's switch last said, or, before the page was used, as MESSAGES_TAILNET says.
+        var tailnetOn = TailnetChoice.At(options.DataRoot, options.Tailnet);
         // What the door reports, for the server's page: made before both, since the page exists before the door starts.
-        // Without the door, the page says how to turn it on.
-        var tailnet = new MessageLink.Server.Network.TailnetBoard(options.Tailnet, options.Port);
+        var tailnet = new MessageLink.Server.Network.TailnetBoard(tailnetOn, options.Port);
         // Notifications to phones: the server's owner's Firebase project, from two files. The server's page keeps them
         // in the keys volume (one is the project's private key, and nothing on the data volume is left readable); files
         // put by hand in the data volume's push folder are read when the keys volume has none. MESSAGES_PUSH names one
@@ -88,16 +89,19 @@ internal sealed class LinuxServerRun(string root, LinuxServerKeys keys, LinuxSer
         await using (network.ConfigureAwait(false))
         {
             log("server listening transport=network");
-            // Its sign-in link and Tailnet Lock key are shown as a code is; its node's state is kept with the keys.
-            var door = relay is null ? null
-                : TailnetDoor.Start(Path.Combine(AppContext.BaseDirectory, TailnetDoor.Executable), Path.Combine(keys.Folder, TailnetDoor.StateFolder), relay,
-                    options.TailnetName, options.Port, log, Show, board: tailnet,
-                    authKey: (environment ?? Environment.GetEnvironmentVariable)(TailnetAuthKeyVariable), defaultName: options.TailnetNameGiven is null, outbound: host.Tailnet);
+            // The page's Tailscale switch, its choice kept in the data folder. The door's sign-in link and Tailnet Lock
+            // key are shown as a code is; its node's state is kept with the keys.
+            var authKey = (environment ?? Environment.GetEnvironmentVariable)(TailnetAuthKeyVariable);
+            var doors = new TailnetSwitch(tailnet,
+                () => TailnetDoor.Start(Path.Combine(AppContext.BaseDirectory, TailnetDoor.Executable), Path.Combine(keys.Folder, TailnetDoor.StateFolder), relay,
+                    options.TailnetName, options.Port, log, Show, board: tailnet, authKey: authKey, defaultName: options.TailnetNameGiven is null, outbound: host.Tailnet),
+                on => TailnetChoice.Save(options.DataRoot, on), log);
+            doors.Begin(tailnetOn);
             try { await Task.Delay(Timeout.Infinite, stop).ConfigureAwait(false); }
             catch (OperationCanceledException) { }
             await network.StopAsync(ShutdownBudget.Normal.Sends).ConfigureAwait(false);
             // After the host's drain, whose answers to tailnet devices go out through the door.
-            if (door is not null) await door.StopAsync().ConfigureAwait(false);
+            await doors.StopAsync().ConfigureAwait(false);
         }
     };
 

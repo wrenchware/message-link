@@ -236,15 +236,17 @@ in `DockerClient.php` returns at once), so a changed default reaches new install
 Never install the listing on an Unraid that already runs `install-unraid.sh`'s container: it would reuse that
 server's `messages-server-keys` volume. Try it on another machine.
 
-Before submitting, in order:
+The listing was submitted and approved at 0.1.532 (`wrenchware/unraid-templates`). The portal installs its GitHub App
+on the template repository, with read access to its contents and write access to its issues, to check the templates
+and report the repository's health. The app is installed on that one repository only.
+
+When the template or the profile changes here, copy `docker/messages-server/unraid/ca/` into the template repository
+again and push it. Before that copy goes out:
 
 1. The image the listing pulls (`latest`) is the last release (above), from a `main` that has passed the full harness.
 2. The `messages-server` package is public, and the image workflow's "Refuse an existing package that is not public"
    step stops a build if it ever turns private again.
-3. The maintainer creates `wrenchware/unraid-templates` (public, issues on), and copies
-   `docker/messages-server/unraid/ca/` into its root.
-4. The maintainer submits it at https://ca.unraid.net/submit/new (sign in with an Unraid account, then the repository's
-   address; the portal validates and scans it). Approved apps appear after the next catalog build.
+3. A changed default reaches new installs only (above).
 
 ## community-scripts listing
 

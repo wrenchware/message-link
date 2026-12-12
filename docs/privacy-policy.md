@@ -61,4 +61,4 @@ If this policy changes, the new version will be posted here with a new date.
 
 ## Contact
 
-Questions: [natvlabs@gmail.com](mailto:natvlabs@gmail.com).
+Questions: [info@natvlabs.com](mailto:info@natvlabs.com).

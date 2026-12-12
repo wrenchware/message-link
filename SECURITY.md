@@ -3,7 +3,7 @@
 ## Report a security problem
 
 Report it privately through GitHub: on this repository's **Security** tab, choose **Report a vulnerability**. If you
-can't use GitHub, email **natvlabs@gmail.com**. Include what you found and how to reproduce it, and please don't
+can't use GitHub, email **info@natvlabs.com**. Include what you found and how to reproduce it, and please don't
 open a public issue or post it anywhere until a fix is out. You'll get a reply, and credit in the fix's notes if you'd
 like it.
 

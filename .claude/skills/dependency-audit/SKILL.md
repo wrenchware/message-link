@@ -1,12 +1,12 @@
 ---
 name: dependency-audit
-description: Judge the week's dependency updates with a blind three-reviewer panel, then land what it clears. Use for /dependency-audit, the weekly scheduled audit, or "should we merge the Dependabot pull requests".
+description: Judge the week's dependency updates with a blind two-reviewer panel, then land what it clears. Use for /dependency-audit, the weekly scheduled audit, or "should we merge the Dependabot pull requests".
 ---
 
 # Dependency audit
 
 Every library stays at upstream's latest unless a stated reason says otherwise (AGENTS.md "Build and test"). Each week
-this audit decides which updates land: one **facts sheet**, three **blind** verdicts on it, then a comparison.
+this audit decides which updates land: one **facts sheet**, two **blind** verdicts on it, then a comparison.
 AGENTS.md holds over every step; AGENTS.local.md, when present, says who decides and where builds run.
 
 Steps 1 to 4 are read-only: change no files in the checkout, and merge, close, comment on or push nothing.
@@ -40,21 +40,20 @@ release notes read.
 
 ## 3. Panel
 
-Three reviewers, started together. Each gets the facts sheet's path and this file's "Verdict rules" section, and nothing
+Two reviewers, started together. Each gets the facts sheet's path and this file's "Verdict rules" section, and nothing
 from the others (**blind**):
 
 - Claude: the `Agent` tool, model `opus`;
-- Codex: T3's `delegate_task`, provider `codex`;
 - Neon: T3's `delegate_task`, provider `antigravity`, model `gemini-4-neon`.
 
 Each answers one line per item: the verdict, its confidence (high, medium or low) and one sentence of reason. Done:
-three complete answers, or a reviewer reported missing with its error after one retry.
+both answers complete, or a reviewer reported missing with its error after one retry.
 
 ## 4. Report
 
-A table: item, what moves, reaches, Claude, Codex, Neon, **consensus**.
+A table: item, what moves, reaches, Claude, Neon, **consensus**.
 
-- Three alike: that verdict is the consensus.
+- Both alike: that verdict is the consensus.
 - A split: the consensus is the most cautious verdict whose reason names a concrete break or risk in the facts sheet,
   otherwise **owner**. Under the table, one line per split giving each side's reason.
 

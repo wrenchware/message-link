@@ -42,7 +42,7 @@
     <Compile Remove="Probes/**" />
   </ItemGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
     <ProjectReference Include="../MessageLink.Presentation/MessageLink.Presentation.csproj" />
     <ProjectReference Include="../MessageLink.Backends/MessageLink.Backends.csproj" />
     <ProjectReference Include="../MessageLink.Client/MessageLink.Client.csproj" />

@@ -29,7 +29,7 @@
     <Version>$([System.Text.RegularExpressions.Regex]::Replace($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../MessageLink.App/MessageLink.App.csproj')), '(?s)^.*?&lt;Version&gt;([^&lt;]+)&lt;/Version&gt;.*$', '$1'))</Version>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
     <ProjectReference Include="../MessageLink.Core/MessageLink.Core.csproj" />
     <ProjectReference Include="../MessageLink.Protocol/MessageLink.Protocol.csproj" />
     <ProjectReference Include="../MessageLink.Backends/MessageLink.Backends.csproj" />

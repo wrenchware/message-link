@@ -5,7 +5,7 @@
     <AppendPlatformToOutputPath>false</AppendPlatformToOutputPath></PropertyGroup>
   <ItemGroup>
     <!-- The container the window's local composition registers is built here, as the app builds its own (ProtocolLocalChecks). -->
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.15" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.16" />
     <!-- The Linux host's photo re-encoder runs here on Windows (PhotoReencoderChecks), on the same Skia as there. The macOS native is left out,
          and the Windows natives' symbols (about 290 MB) are dropped below. -->
     <PackageReference Include="SkiaSharp" Version="4.159.0" />

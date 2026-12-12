@@ -19,7 +19,7 @@ internal static class ProtocolSupportWindowChecks
 {
     /// <summary>The protocol of the installed Windows release. Update it and retain that release's wire
     /// fixture when a newer release is installed; Release.ps1 refuses a protocol with no fixture.</summary>
-    public const int InstalledRelease = 38;
+    public const int InstalledRelease = 39;
 
     /// <summary>The protocol the phone's build speaks (`PROTOCOL` in android's Wire.kt), behind the PC's.
     /// Its wire stays held while the phone runs it.</summary>

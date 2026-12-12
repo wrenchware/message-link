@@ -3,7 +3,7 @@ agp = "9.5.3"
 # The Kotlin the app compiles with, above the 2.2.10 AGP 9.5 brings (its plugins on the classpath raise it): kotlinx-serialization 1.12 needs 2.4.10.
 # The Compose and serialization plugins must match it.
 kotlin = "2.4.21"
-composeBom = "2026.11.01"
+composeBom = "2026.12.00"
 # Material 3 Expressive's components, out of experimental in 1.5; 1.5.0 stable, the version Compose BOM 2026.11.01 maps.
 material3 = "1.5.0"
 adaptive = "1.3.0"

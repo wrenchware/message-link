@@ -20,13 +20,16 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** The join screen's Tailscale steps, drawn from a given step: nothing starts Tailscale or opens a page. Run on an emulator only. */
+/** The join screen's Tailscale steps, drawn from a given step: nothing starts Tailscale or opens a page. Run on an unjoined emulator install only. */
 @RunWith(AndroidJUnit4::class)
 class JoinScreenTest {
     private val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
 
     private fun tailscaleStep(step: TailnetStep, check: () -> Unit) {
         check(android.os.Build.FINGERPRINT.contains("generic") || android.os.Build.MODEL.contains("sdk")) { "Emulator only" }
+        // The store opens a joined installation's server as it is made.
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        check(!java.io.File(context.noBackupFilesDir, "server.json").exists()) { "Use an unjoined installation" }
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 val store = ViewModelProvider(activity)[InboxStore::class.java]

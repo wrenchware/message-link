@@ -28,7 +28,7 @@ concurrency:
 
 jobs:
   promote:
-    if: github.ref == 'refs/heads/main' && github.repository == 'wrenchware/message-link'
+    if: github.ref == 'refs/heads/main' && github.repository == 'natvlabs/message-link'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # The release environment, limited to main, holds the package's signing key: no job on another branch can read it.

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Copyright (c) 2026 Wrenchware. MIT License; see LICENSE.
+# Copyright (c) 2026 natv labs. MIT License; see LICENSE.
 #
 # Sets up Message Link reports for one Hermes profile, or adds Hermes profiles to Message Link, on the computer that
 # runs Hermes. Run by the command the Message Link server's page shows, which checks this file's SHA-256 before running

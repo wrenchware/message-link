@@ -5,7 +5,7 @@ package com.wrenchware.messages
  * links to. Every address the app opens or reads is made from [BASE], here alone.
  */
 object Website {
-    const val BASE = "https://wrenchware.github.io/message-link"
+    const val BASE = "https://messagelink.natvlabs.com"
 
     /** The page that helps choose where to run a server, which "Send this to my computer" hands over. */
     const val SETUP = "$BASE/setup"

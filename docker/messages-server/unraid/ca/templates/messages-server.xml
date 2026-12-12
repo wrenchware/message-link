@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Container version="2">
   <Name>messages-server</Name>
-  <Repository>ghcr.io/wrenchware/messages-server:latest</Repository>
-  <Registry>https://github.com/users/wrenchware/packages/container/package/messages-server</Registry>
+  <Repository>ghcr.io/natvlabs/messages-server:latest</Repository>
+  <Registry>https://github.com/orgs/natvlabs/packages/container/package/messages-server</Registry>
   <Network>bridge</Network>
   <MyIP/>
   <Shell>bash</Shell>
   <Privileged>false</Privileged>
-  <Support>https://github.com/wrenchware/unraid-templates/issues</Support>
-  <Project>https://wrenchware.github.io/message-link/</Project>
+  <Support>https://github.com/natvlabs/unraid-templates/issues</Support>
+  <Project>https://messagelink.natvlabs.com/</Project>
   <Overview>Message Link Server keeps your Google Messages, Messenger, Google Voice and Instagram accounts signed in on this server, so the Message Link apps on your PCs and Android phone use them from one place, at home or away through Tailscale.[br][br]
 [b]Setting up:[/b][br]
 1. In Settings, Docker, set Docker Stop Timeout to at least 60 seconds, so messages being sent can finish when the container stops. Then Apply this template.[br]
@@ -19,8 +19,8 @@
 [b]Chrome's sandbox:[/b] the server shows each service's sign-in in its own Google Chrome, which runs every page in Chrome's sandbox. For that, the container runs without Docker's default system call filter (seccomp=unconfined). It still runs as its own user, with every capability dropped.</Overview>
   <Category>Network:Messenger Network:Other</Category>
   <WebUI>https://[IP]:[PORT:8787]/</WebUI>
-  <TemplateURL>https://raw.githubusercontent.com/wrenchware/unraid-templates/main/templates/messages-server.xml</TemplateURL>
-  <Icon>https://raw.githubusercontent.com/wrenchware/message-link/main/assets/app-icon.png</Icon>
+  <TemplateURL>https://raw.githubusercontent.com/natvlabs/unraid-templates/main/templates/messages-server.xml</TemplateURL>
+  <Icon>https://raw.githubusercontent.com/natvlabs/message-link/main/assets/app-icon.png</Icon>
   <ExtraParams>--init --user=2787:2787 --stop-timeout=60 --security-opt=no-new-privileges:true --security-opt=seccomp=unconfined --cap-drop=ALL --memory=4g --memory-swap=4g --pids-limit=2048 -v messages-server-data:/data -v messages-server-keys:/keys</ExtraParams>
   <PostArgs/>
   <CPUset/>

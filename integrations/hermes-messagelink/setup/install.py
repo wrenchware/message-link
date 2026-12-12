@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright (c) 2026 Wrenchware. MIT License; see LICENSE.
+# Copyright (c) 2026 natv labs. MIT License; see LICENSE.
 """Sets up Message Link reports for one Hermes profile, or adds Hermes profiles to Message Link, where Hermes runs.
 
 Run by the command the Message Link server's page shows (through install.sh on Linux and macOS, or directly on

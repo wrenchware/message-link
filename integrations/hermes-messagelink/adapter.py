@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Wrenchware. MIT License; see LICENSE.
+# Copyright (c) 2026 natv labs. MIT License; see LICENSE.
 """Message Link delivery for Hermes: a platform that only sends.
 
 ``hermes send --to messagelink "..."`` and scheduled jobs with ``deliver=messagelink`` post into this profile's

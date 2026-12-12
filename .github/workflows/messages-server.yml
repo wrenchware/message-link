@@ -48,7 +48,7 @@ jobs:
   # Admin also lets the cleanup delete). id-token lets cosign sign keylessly as this workflow on this ref.
   # Only the public repository publishes: its forks and the private archive build nothing.
   image:
-    if: github.ref == 'refs/heads/main' && github.repository == 'wrenchware/message-link'
+    if: github.ref == 'refs/heads/main' && github.repository == 'natvlabs/message-link'
     permissions:
       contents: read
       packages: write

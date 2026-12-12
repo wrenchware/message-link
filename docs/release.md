@@ -102,7 +102,7 @@ Until 0.1.513 every build became `latest` and published a release, which made ab
 version while work went on.
 
 Every workflow runs on GitHub's hosted runners (`ubuntu-24.04`), which a public repository uses at no charge. The
-publishing workflows (image, promote, website, upstream watch) run only in `wrenchware/message-link`, on pushes to
+publishing workflows (image, promote, website, upstream watch) run only in `natvlabs/message-link`, on pushes to
 `main`, on schedules and from Run workflow. They never run on pull requests, so forks and the private archive build
 nothing. Pull requests run only `checks.yml`, which has no secrets. A BuildKit container on the runner builds the
 image, and the Actions cache (`type=gha`) keeps its layers between builds. Packaging reads the image's files through a
@@ -203,7 +203,7 @@ the old key still signs.
 ## Community Applications listing
 
 `docker/messages-server/unraid/ca/` is the whole content of a separate public template repository,
-`wrenchware/unraid-templates` (Unraid's own starter, https://github.com/unraid/unraid-community-apps-starter, has the same
+`natvlabs/unraid-templates` (Unraid's own starter, https://github.com/unraid/unraid-community-apps-starter, has the same
 layout: `LICENSE`, `ca_profile.xml` and `templates/` at the root). It is not this repository: this one carries the
 local-build template too, and Community Applications refuses two templates of one name in a repository. Requirements,
 as of November 2026, at https://ca.unraid.net/submit/new and its help pages: a public, active GitHub repository with an
@@ -236,7 +236,7 @@ in `DockerClient.php` returns at once), so a changed default reaches new install
 Never install the listing on an Unraid that already runs `install-unraid.sh`'s container: it would reuse that
 server's `messages-server-keys` volume. Try it on another machine.
 
-The listing was submitted and approved at 0.1.532 (`wrenchware/unraid-templates`). The portal installs its GitHub App
+The listing was submitted and approved at 0.1.532 (`wrenchware/unraid-templates`, since moved to `natvlabs/unraid-templates`). The portal installs its GitHub App
 on the template repository, with read access to its contents and write access to its issues, to check the templates
 and report the repository's health. The app is installed on that one repository only.
 

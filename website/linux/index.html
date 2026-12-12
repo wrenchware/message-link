@@ -49,8 +49,8 @@
   <ol class="steps">
     <li>
       <p><strong>Download the newest release, check its signature, unpack it and run its installer:</strong></p>
-<pre><code>curl -fLO https://github.com/wrenchware/message-link/releases/latest/download/messages-server-linux-x64.tar.gz
-curl -fLO https://github.com/wrenchware/message-link/releases/latest/download/messages-server-linux-x64.tar.gz.sig
+<pre><code>curl -fLO https://github.com/natvlabs/message-link/releases/latest/download/messages-server-linux-x64.tar.gz
+curl -fLO https://github.com/natvlabs/message-link/releases/latest/download/messages-server-linux-x64.tar.gz.sig
 echo 'message-link-release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICfG0/0uNDU1x5BHlik1LrWyFLf7QfSvHtsigUM9dXdu' &gt; allowed-signers
 ssh-keygen -Y verify -f allowed-signers -I message-link-release -n message-link-package -s messages-server-linux-x64.tar.gz.sig &lt; messages-server-linux-x64.tar.gz \
   &amp;&amp; tar -xzf messages-server-linux-x64.tar.gz \
@@ -109,7 +109,7 @@ MESSAGES_TAILNET=1</code></pre>
 </main>
 
 <footer>
-  <p>Message Link is made by Wrenchware and is not affiliated with or endorsed by Google or Meta. No ads, no analytics, and this site sets no cookies. Message Link is free; you can <a href="https://ko-fi.com/wrenchware">support it on Ko-fi</a>.</p>
+  <p>Message Link is made by natv labs and is not affiliated with or endorsed by Google or Meta. No ads, no analytics, and this site sets no cookies. Message Link is free; you can <a href="https://ko-fi.com/wrenchware">support it on Ko-fi</a>.</p>
 </footer>
 </div>
 </body>

@@ -28,8 +28,8 @@ In the node's **Shell**, download the install script and its signature, check it
 root on the host:
 
   ```sh
-  curl -fsSLO --proto '=https' --tlsv1.2 https://github.com/wrenchware/message-link/releases/latest/download/install-proxmox.sh
-  curl -fsSLO --proto '=https' --tlsv1.2 https://github.com/wrenchware/message-link/releases/latest/download/install-proxmox.sh.sig
+  curl -fsSLO --proto '=https' --tlsv1.2 https://github.com/natvlabs/message-link/releases/latest/download/install-proxmox.sh
+  curl -fsSLO --proto '=https' --tlsv1.2 https://github.com/natvlabs/message-link/releases/latest/download/install-proxmox.sh.sig
   echo 'message-link-release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICfG0/0uNDU1x5BHlik1LrWyFLf7QfSvHtsigUM9dXdu' > allowed-signers
   ssh-keygen -Y verify -f allowed-signers -I message-link-release -n message-link-script -s install-proxmox.sh.sig < install-proxmox.sh && bash install-proxmox.sh
   ```
@@ -37,7 +37,7 @@ root on the host:
 This shorter command runs the same script without checking its signature:
 
   ```sh
-  bash -c "$(curl -fsSL --proto '=https' --tlsv1.2 https://github.com/wrenchware/message-link/releases/latest/download/install-proxmox.sh)"
+  bash -c "$(curl -fsSL --proto '=https' --tlsv1.2 https://github.com/natvlabs/message-link/releases/latest/download/install-proxmox.sh)"
   ```
 
 The script asks a few questions, each with a default. It makes an unprivileged Debian 13 container with the server,
@@ -72,7 +72,7 @@ can use any server above instead (Settings, Message Link Server).
 
 ## Updates from GitHub's registry
 
-`install-unraid.sh --ghcr` installs the image this repository publishes, `ghcr.io/wrenchware/messages-server`, and
+`install-unraid.sh --ghcr` installs the image this repository publishes, `ghcr.io/natvlabs/messages-server`, and
 needs no source archive. The package is public, so Unraid pulls it with no login.
 
 1. Put `install-unraid.sh` and an `install.env` in a folder on a share. `install.env` holds plain `KEY=VALUE` lines of
@@ -111,7 +111,7 @@ any other Docker app. The signature check controls which images `latest` can be 
 
 ### Tags
 
-The image is always `ghcr.io/wrenchware/messages-server`, the one this repository signs. Its tags are:
+The image is always `ghcr.io/natvlabs/messages-server`, the one this repository signs. Its tags are:
 
 - `latest`, which automatic updates follow;
 - the app version, such as `0.1.433`;
@@ -685,9 +685,9 @@ the package, could still push `latest` directly; a signature check shows whether
 `install-unraid.sh --ghcr` runs that check. To run it yourself:
 
 ```sh
-cosign verify ghcr.io/wrenchware/messages-server:latest \
+cosign verify ghcr.io/natvlabs/messages-server:latest \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity https://github.com/wrenchware/message-link/.github/workflows/messages-server.yml@refs/heads/main
+  --certificate-identity https://github.com/natvlabs/message-link/.github/workflows/messages-server.yml@refs/heads/main
 ```
 
 ### What each build refreshes

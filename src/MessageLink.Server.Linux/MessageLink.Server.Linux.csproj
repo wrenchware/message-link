@@ -15,7 +15,7 @@
     <Product>Message Link Server</Product>
     <AssemblyTitle>Message Link Server</AssemblyTitle>
     <Description>Message Link Server</Description>
-    <Company>wrenchware</Company>
+    <Company>natv labs</Company>
     <!-- One version for the app and every host, read from the app's project as the Windows server reads it. -->
     <Version>$([System.Text.RegularExpressions.Regex]::Replace($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../MessageLink.App/MessageLink.App.csproj')), '(?s)^.*?&lt;Version&gt;([^&lt;]+)&lt;/Version&gt;.*$', '$1'))</Version>
   </PropertyGroup>

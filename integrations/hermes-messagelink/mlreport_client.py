@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Wrenchware. MIT License; see LICENSE.
+# Copyright (c) 2026 natv labs. MIT License; see LICENSE.
 """Client for a Message Link server's report drop box.
 
 Standard library only, Python 3.10 or later. Shared by the ml-report script and the Hermes delivery plugin.

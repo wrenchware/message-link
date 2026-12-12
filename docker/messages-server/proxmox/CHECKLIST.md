@@ -31,7 +31,7 @@ hide the email or project ID while taking them; blur them afterwards, before you
 ## 1. Make the container
 
 1. In the Proxmox web interface, open the node's **Shell** and run:
-   `bash -c "$(curl -fsSL --proto '=https' --tlsv1.2 https://github.com/wrenchware/message-link/releases/latest/download/install-proxmox.sh)"`
+   `bash -c "$(curl -fsSL --proto '=https' --tlsv1.2 https://github.com/natvlabs/message-link/releases/latest/download/install-proxmox.sh)"`
    For an unreleased build, run `bash /root/install-proxmox.sh --tarball /root/messages-server-<version>-linux-x64.tar.gz` instead.
 2. Expected: a blue dialog box titled "Message Link Server <version>" offering **Default** and **Advanced**. Choose
    **Advanced** and take every default with Enter, with two exceptions. For the backups folder, give a test folder

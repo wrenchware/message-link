@@ -3,7 +3,7 @@
 ## Report a security problem
 
 Report it privately through GitHub: on this repository's **Security** tab, choose **Report a vulnerability**. If you
-can't use GitHub, email **wrenchwareapps@gmail.com**. Include what you found and how to reproduce it, and please don't
+can't use GitHub, email **natvlabs@gmail.com**. Include what you found and how to reproduce it, and please don't
 open a public issue or post it anywhere until a fix is out. You'll get a reply, and credit in the fix's notes if you'd
 like it.
 
@@ -12,8 +12,8 @@ helpers and the Hermes integration.
 
 ## How Message Link is secured
 
-- [Security](https://wrenchware.github.io/message-link/security/): what each part protects, in plain terms.
-- [Security details](https://wrenchware.github.io/message-link/security/details/): the threat model, the cryptography,
+- [Security](https://messagelink.natvlabs.com/security/): what each part protects, in plain terms.
+- [Security details](https://messagelink.natvlabs.com/security/details/): the threat model, the cryptography,
   the isolation and the supply chain, with the numbers.
 
 ## Checking a Linux package

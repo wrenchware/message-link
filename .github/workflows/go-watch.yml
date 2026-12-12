@@ -20,7 +20,7 @@ concurrency:
 jobs:
   watch:
     # The public repository's issues only: its forks and the private archive watch nothing.
-    if: github.repository == 'wrenchware/message-link'
+    if: github.repository == 'natvlabs/message-link'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

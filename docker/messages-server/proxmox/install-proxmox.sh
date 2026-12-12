@@ -2,7 +2,7 @@
 # Message Link Server in a container of its own on Proxmox VE. Run it in the Proxmox host's shell, as root (the node's
 # Shell button in the web interface is root):
 #
-#   bash -c "$(curl -fsSL --proto '=https' --tlsv1.2 https://github.com/wrenchware/message-link/releases/latest/download/install-proxmox.sh)"
+#   bash -c "$(curl -fsSL --proto '=https' --tlsv1.2 https://github.com/natvlabs/message-link/releases/latest/download/install-proxmox.sh)"
 #
 # Each release has install-proxmox.sh.sig beside it, signed by the release key (namespace message-link-script); the lines
 # that check it before running it are in docker/messages-server/README.md and the guide, never only here, since a key read
@@ -23,10 +23,10 @@ main() {
 
 # The newest stable release's package: messages-server-linux-x64.tar.gz with its .sha256 at the same address plus
 # .sha256. Promoting a release on GitHub moves this address; the container's nightly update reads the same one.
-RELEASE_URL="https://github.com/wrenchware/message-link/releases/latest/download/messages-server-linux-x64.tar.gz"
-# The stable address before the move to wrenchware/message-link, which a run of this script replaces like an empty one.
+RELEASE_URL="https://github.com/natvlabs/message-link/releases/latest/download/messages-server-linux-x64.tar.gz"
+# The stable address before the move to this repository, which a run of this script replaces like an empty one.
 EARLIER_RELEASE_URL="https://github.com/wrenchware/message-link-source/releases/latest/download/messages-server-linux-x64.tar.gz"
-GUIDE_URL="https://wrenchware.github.io/message-link/proxmox/"
+GUIDE_URL="https://messagelink.natvlabs.com/proxmox/"
 
 hostname_default="messages-server"
 template_series="debian-13-standard"
@@ -38,7 +38,7 @@ usage() {
     cat <<'EOF'
 Message Link Server in a container of its own on Proxmox VE. Run it in the Proxmox host's shell, as root:
 
-  bash -c "$(curl -fsSL --proto '=https' --tlsv1.2 https://github.com/wrenchware/message-link/releases/latest/download/install-proxmox.sh)"
+  bash -c "$(curl -fsSL --proto '=https' --tlsv1.2 https://github.com/natvlabs/message-link/releases/latest/download/install-proxmox.sh)"
   bash install-proxmox.sh --tarball /root/messages-server-<version>-linux-x64.tar.gz
 
 It offers Default settings or Advanced settings, then:

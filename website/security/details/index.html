@@ -38,7 +38,7 @@
 
 <main>
   <h1>Security details</h1>
-  <p class="quiet">Updated 2026-11-19, for Message Link 0.1.476 and the server image built from the same source. The plain version is <a href="../">Security</a>; this page is the mechanics, with the numbers. Every value here is read from the code, and the source is <a href="https://github.com/wrenchware/message-link">public</a>.</p>
+  <p class="quiet">Updated 2026-11-19, for Message Link 0.1.476 and the server image built from the same source. The plain version is <a href="../">Security</a>; this page is the mechanics, with the numbers. Every value here is read from the code, and the source is <a href="https://github.com/natvlabs/message-link">public</a>.</p>
 
   <h2 id="threat-model">Threat model</h2>
   <p>Message Link is built for one household running its own server. It is designed to hold up against:</p>
@@ -180,9 +180,9 @@
   <h2 id="supply-chain">Updates and the supply chain</h2>
   <dl class="fields">
     <div><dt>Image</dt><dd>All seven base images in the Dockerfile are pinned by digest. Go builds run with <code>GOTOOLCHAIN=local</code>, <code>GOFLAGS=-mod=readonly</code> and <code>go mod verify</code>; .NET restores in locked mode from committed lock files, with NuGet's vulnerability audit failing the build. Google Chrome's apt key is accepted only if its fingerprint is <code>EB4C 1BFD 4F04 2F6D DDCC EC91 7721 F63B D38B 4796</code>. Every image is signed keylessly with cosign: Sigstore certifies the build's GitHub identity and records the signature in its public log, and <code>latest</code> moves only to an image the image workflow signed on <code>main</code>. <code>install-unraid.sh --ghcr</code> checks the build it pulls this way before using it. To check one:
-      <pre><code>cosign verify ghcr.io/wrenchware/messages-server:latest \
+      <pre><code>cosign verify ghcr.io/natvlabs/messages-server:latest \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity https://github.com/wrenchware/message-link/.github/workflows/messages-server.yml@refs/heads/main</code></pre></dd></div>
+  --certificate-identity https://github.com/natvlabs/message-link/.github/workflows/messages-server.yml@refs/heads/main</code></pre></dd></div>
     <div><dt>Builds</dt><dd>Images and releases are built on GitHub's own runners, by workflows that run only on pushes to the main branch, a schedule or a manual run, never on pull requests or forks. Every action is pinned to a commit and the repository allows only GitHub's own actions and three Docker ones. The key that signs Linux packages is released only to jobs on <code>main</code>. Dependencies are reviewed weekly; <code>govulncheck</code> finds no reachable vulnerability and <code>dotnet list package --vulnerable</code> none, as of this page's date.</dd></div>
     <div><dt>Linux packages</dt><dd>Each release package has an SSH signature (<code>ssh-keygen -Y</code>, namespace <code>message-link-package</code>). The nightly updater and <code>install-proxmox.sh</code> check the <code>.sha256</code> and then the signature against the key they carry, before anything is stopped, and the updater refuses a release older than the one installed. <code>install-proxmox.sh</code> has its own signature beside it (namespace <code>message-link-script</code>). To check one yourself:
       <pre><code>printf 'message-link-release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICfG0/0uNDU1x5BHlik1LrWyFLf7QfSvHtsigUM9dXdu\n' &gt; allowed_signers
@@ -203,11 +203,11 @@ ssh-keygen -Y verify -f allowed_signers -I message-link-release \
   </ul>
 
   <h2 id="report">Reporting a problem</h2>
-  <p>Email <a href="mailto:wrenchwareapps@gmail.com">wrenchwareapps@gmail.com</a>. Please keep it private until a fix is out. The same policy is in the repository's <a href="https://github.com/wrenchware/message-link/blob/main/SECURITY.md">SECURITY.md</a>.</p>
+  <p>Email <a href="mailto:natvlabs@gmail.com">natvlabs@gmail.com</a>. Please keep it private until a fix is out. The same policy is in the repository's <a href="https://github.com/natvlabs/message-link/blob/main/SECURITY.md">SECURITY.md</a>.</p>
 </main>
 
 <footer>
-  <p>Message Link is made by Wrenchware and is not affiliated with or endorsed by Google or Meta. No ads, no analytics, and this site sets no cookies. Message Link is free; you can <a href="https://ko-fi.com/wrenchware">support it on Ko-fi</a>.</p>
+  <p>Message Link is made by natv labs and is not affiliated with or endorsed by Google or Meta. No ads, no analytics, and this site sets no cookies. Message Link is free; you can <a href="https://ko-fi.com/wrenchware">support it on Ko-fi</a>.</p>
 </footer>
 </div>
 </body>

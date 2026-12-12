@@ -15,7 +15,7 @@ class JoinLink(val tailnetName: String?, val address: ServerAddress?, val pin: B
         val PATH: String = join.path
 
         /**
-         * Reads a scanned code or an opened link: `https://wrenchware.github.io/message-link/join#v=1&n=…&a=…&f=…&c=…&u=…`. The values are in the fragment, so
+         * Reads a scanned code or an opened link: `https://messagelink.natvlabs.com/join#v=1&n=…&a=…&f=…&c=…&u=…`. The values are in the fragment, so
          * the pairing code never reaches a web server; each is percent-encoded, and keys this version does not know are left alone.
          */
         fun parse(text: String?): Parsed {

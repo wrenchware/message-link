@@ -25,7 +25,7 @@ param(
     # Wrenchware.Switchboard-MessagesforWindows_6fydrza726ev4. Public values, not secrets.
     [string]$IdentityName = 'Wrenchware.Switchboard-MessagesforWindows',
     [string]$Publisher = 'CN=2FF27026-D288-4721-AF75-758FA73DF3A2',
-    [string]$PublisherDisplayName = 'Wrenchware',
+    [string]$PublisherDisplayName = 'natv labs',
     # Package/Properties/DisplayName: the Store title, and the Store listing's product name must be the same. Must be a
     # name reserved for the app.
     [string]$DisplayName = 'Message Link',

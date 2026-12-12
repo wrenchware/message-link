@@ -78,7 +78,7 @@
 </main>
 
 <footer>
-  <p>Message Link is made by Wrenchware and is not affiliated with or endorsed by Google or Meta. No ads, no analytics, and this site sets no cookies. Message Link is free; you can <a href="https://ko-fi.com/wrenchware">support it on Ko-fi</a>.</p>
+  <p>Message Link is made by natv labs and is not affiliated with or endorsed by Google or Meta. No ads, no analytics, and this site sets no cookies. Message Link is free; you can <a href="https://ko-fi.com/wrenchware">support it on Ko-fi</a>.</p>
 </footer>
 </div>
 
@@ -116,8 +116,8 @@ function readCode() {
 
   if (/Android/i.test(navigator.userAgent)) {
     // Android opens the app by package; with the app missing, Chrome loads the fallback, which says so.
-    var fallback = 'https://wrenchware.github.io/message-link/join/#no-app';
-    document.getElementById('open').href = 'intent://wrenchware.github.io/message-link/join#' + hash +
+    var fallback = 'https://messagelink.natvlabs.com/join/#no-app';
+    document.getElementById('open').href = 'intent://messagelink.natvlabs.com/join#' + hash +
       '#Intent;scheme=https;package=com.wrenchware.messages;S.browser_fallback_url=' + encodeURIComponent(fallback) + ';end';
     show('android');
   } else {

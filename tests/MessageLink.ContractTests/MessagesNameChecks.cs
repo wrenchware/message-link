@@ -34,7 +34,7 @@ internal static class MessagesNameChecks
             Check(!File.ReadAllText(script).Contains(EarlierNames.Code + ".App", StringComparison.OrdinalIgnoreCase));
         foreach (var stopper in new[] { @"tools\Stop-MessageLink.ps1" })
             Check(Source(stopper).Contains("'MessageLink', 'Messages'", StringComparison.Ordinal) && Source(stopper).Contains("@('gmessages-helper'", StringComparison.Ordinal) &&
-                Source(stopper).Contains("$_.Company -eq 'wrenchware'", StringComparison.Ordinal));
+                Source(stopper).Contains("$_.Company -in $companies", StringComparison.Ordinal));
         var build = Source(@"installer\Publish-App.ps1");
         Check(build.Contains("@('MessageLink.exe', 'MessageLink.pri'", StringComparison.Ordinal) && build.Contains("'MessageLink.App*'", StringComparison.Ordinal));
         // The resource indexes copied from the build folder are named, the same in the installer and the merged bundle,

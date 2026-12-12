@@ -79,7 +79,7 @@ build_args=(--build-arg "CHROME_REFRESH=$(date -u +%Y%m%dT%H%M%SZ)")
 if [ "$ghcr" = 1 ]; then
     # One image: the package this repository's workflow publishes and signs. Docker's login stays on the host, never in install.env, a
     # share, the image, or either account volume.
-    repository="ghcr.io/wrenchware/messages-server"
+    repository="ghcr.io/natvlabs/messages-server"
     tag="${MESSAGES_GHCR_TAG:-latest}"
     if [[ ! "$tag" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,120}$ ]]; then
         echo "Use MESSAGES_GHCR_TAG=latest (or an exact build tag)." >&2
@@ -214,7 +214,7 @@ if [ "$ghcr" = 1 ]; then
     chmod 0700 "$src/.cosign/cosign"
     if ! TUF_ROOT="$src/.cosign/sigstore" "$src/.cosign/cosign" verify "$digest" \
         --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-        --certificate-identity https://github.com/wrenchware/message-link/.github/workflows/messages-server.yml@refs/heads/main >/dev/null 2>&1; then
+        --certificate-identity https://github.com/natvlabs/message-link/.github/workflows/messages-server.yml@refs/heads/main >/dev/null 2>&1; then
         echo "$digest is not signed by Message Link's image workflow on main. Nothing was changed." >&2; exit 1
     fi
     rm -rf "$src/.cosign"

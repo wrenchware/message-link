@@ -1386,9 +1386,9 @@ internal static class StandaloneChecks
         await Test("Source code links name the build's own commit or release tag in the public repository", () =>
         {
             const string commit = "0123456789abcdef0123456789abcdef01234567";
-            Check(MessageLink.Core.Services.SourceCode.For("0.1.500", commit) == "https://github.com/wrenchware/message-link/tree/" + commit);
-            Check(MessageLink.Core.Services.SourceCode.For("0.1.500") == "https://github.com/wrenchware/message-link/tree/v0.1.500");
-            Check(MessageLink.Core.Services.SourceCode.For("0.1", "not-a-commit") == "https://github.com/wrenchware/message-link");
+            Check(MessageLink.Core.Services.SourceCode.For("0.1.500", commit) == "https://github.com/natvlabs/message-link/tree/" + commit);
+            Check(MessageLink.Core.Services.SourceCode.For("0.1.500") == "https://github.com/natvlabs/message-link/tree/v0.1.500");
+            Check(MessageLink.Core.Services.SourceCode.For("0.1", "not-a-commit") == "https://github.com/natvlabs/message-link");
             Check(MessageLink.Core.Services.SourceCode.For() == MessageLink.Core.Services.SourceCode.Repository);
             return Task.CompletedTask;
         });

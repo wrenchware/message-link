@@ -9,7 +9,7 @@ import org.junit.Test
 /** The server's "Add a phone" code as the phone reads it (JoinLink), over made-up values. */
 class JoinLinkTest {
     private val fingerprint = "ab".repeat(32)
-    private val base = "https://wrenchware.github.io/message-link/join"
+    private val base = "https://messagelink.natvlabs.com/join"
 
     private fun link(fragment: String) = JoinLink.parse("$base#$fragment")
 
@@ -62,7 +62,7 @@ class JoinLinkTest {
         assertNull(joined.address)
         assertNull(joined.tailscaleUser)
         // A slash after the path, and the address in capitals, are the same link.
-        assertTrue(JoinLink.parse("HTTPS://Wrenchware.GitHub.io/message-link/join/#v=1&n=a&f=$fingerprint&c=ABCDE-FGHJK") is JoinLink.Parsed.Link)
+        assertTrue(JoinLink.parse("HTTPS://MessageLink.NatvLabs.com/join/#v=1&n=a&f=$fingerprint&c=ABCDE-FGHJK") is JoinLink.Parsed.Link)
     }
 
     @Test
@@ -95,11 +95,11 @@ class JoinLinkTest {
     fun turnsAwayOtherLinks() {
         val others = listOf(
             null, "", "hello", "ABCDE-FGHJK",
-            "http://wrenchware.github.io/message-link/join#v=1&n=a&f=$fingerprint&c=ABCDE-FGHJK",
+            "http://messagelink.natvlabs.com/message-link/join#v=1&n=a&f=$fingerprint&c=ABCDE-FGHJK",
             "https://example.com/message-link/join#v=1&n=a&f=$fingerprint&c=ABCDE-FGHJK",
-            "https://wrenchware.github.io/message-link/joined#v=1&n=a&f=$fingerprint&c=ABCDE-FGHJK",
-            "https://wrenchware.github.io/message-link/#v=1&n=a&f=$fingerprint&c=ABCDE-FGHJK",
-            "https://wrenchware.github.io.example.com/message-link/join#v=1",
+            "https://messagelink.natvlabs.com/joined#v=1&n=a&f=$fingerprint&c=ABCDE-FGHJK",
+            "https://messagelink.natvlabs.com/#v=1&n=a&f=$fingerprint&c=ABCDE-FGHJK",
+            "https://messagelink.natvlabs.com.example.com/message-link/join#v=1",
         )
         for (text in others) assertEquals(text, JoinLink.Parsed.NotOurs, JoinLink.parse(text))
     }

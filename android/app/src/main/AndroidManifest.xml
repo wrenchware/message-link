@@ -130,9 +130,9 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" />
-                <data android:host="wrenchware.github.io" />
-                <data android:path="/message-link/join" />
-                <data android:path="/message-link/join/" />
+                <data android:host="messagelink.natvlabs.com" />
+                <data android:path="/join" />
+                <data android:path="/join/" />
             </intent-filter>
         </activity>
 

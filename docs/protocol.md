@@ -178,7 +178,7 @@ second implementation MUST compute them exactly as it does; Android's `Join.kt` 
 ### The join link
 
 The server's page hands a new device everything it needs as a link, shown as a QR code for a phone or as a pasted line
-for a PC. The link is `https://wrenchware.github.io/message-link/join#v=1&n=…&a=…&f=…&c=…&u=…`: the server's Tailscale
+for a PC. The link is `https://messagelink.natvlabs.com/join#v=1&n=…&a=…&f=…&c=…&u=…`: the server's Tailscale
 name, its home address, its fingerprint, a pairing code and the Tailscale account. The values are in the fragment, so
 the code never reaches a web server. A PC accepts the shorter line of address, fingerprint and code separated by spaces.
 `JoinLink` in `src/MessageLink.Protocol/JoinLink.cs` reads and writes both.

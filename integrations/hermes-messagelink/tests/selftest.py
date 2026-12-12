@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Wrenchware. MIT License; see LICENSE.
+# Copyright (c) 2026 natv labs. MIT License; see LICENSE.
 """Self-test for the report client, standard library only. The server image's build runs it, so an image never ships
 Python files that don't work.
 

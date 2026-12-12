@@ -79,7 +79,7 @@ internal static class ServerWorkflowChecks
             && !Regex.IsMatch(trigger, @"^  (push|pull_request\w*|schedule|workflow_run|workflow_call|repository_dispatch):", RegexOptions.Multiline),
             "the promote workflow runs on something other than the maintainer's dispatch");
         // Only the public repository's main publishes: a fork or the private archive builds and promotes nothing.
-        const string Publishes = "    if: github.ref == 'refs/heads/main' && github.repository == 'wrenchware/message-link'\n";
+        const string Publishes = "    if: github.ref == 'refs/heads/main' && github.repository == 'natvlabs/message-link'\n";
         Check(promote.Contains(Publishes, StringComparison.Ordinal), "the promote workflow runs from a branch other than main or another repository");
         Check(Regex.Matches(image, Regex.Escape(Publishes)).Count == 1 && !image.Contains("\n  source:\n", StringComparison.Ordinal),
             "the image workflow's image job runs from a branch other than main or another repository");

@@ -6,7 +6,7 @@ description: >
   Delivers messages from Hermes, such as hermes send and scheduled jobs, into
   this profile's conversation in Message Link. It only sends: chatting with
   Hermes stays in Message Link.
-author: Wrenchware
+author: natv labs
 requires_env:
   - name: MESSAGELINK_CODE
     description: "Connection code from the Message Link server's page"

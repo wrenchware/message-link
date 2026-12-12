@@ -17,7 +17,7 @@
     <Product>Message Link</Product>
     <AssemblyTitle>Message Link</AssemblyTitle>
     <Description>Message Link in a terminal</Description>
-    <Company>wrenchware</Company>
+    <Company>natv labs</Company>
     <!-- One version for the app and every program built beside it, read from the app's project as the servers read it. -->
     <Version>$([System.Text.RegularExpressions.Regex]::Replace($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../MessageLink.App/MessageLink.App.csproj')), '(?s)^.*?&lt;Version&gt;([^&lt;]+)&lt;/Version&gt;.*$', '$1'))</Version>
     <ApplicationIcon Condition="Exists('../MessageLink.App/Assets/AppIcon.ico')">../MessageLink.App/Assets/AppIcon.ico</ApplicationIcon>

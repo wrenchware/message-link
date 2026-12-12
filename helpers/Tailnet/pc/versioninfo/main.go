@@ -30,7 +30,7 @@ func main() {
 	for key, value := range map[string]string{
 		version.FileDescription:  description,
 		version.ProductName:      "Message Link",
-		version.CompanyName:      "wrenchware",
+		version.CompanyName:      "natv labs",
 		version.OriginalFilename: "tailnet-helper.exe",
 		version.InternalName:     "tailnet-helper",
 	} {

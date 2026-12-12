@@ -16,7 +16,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / 'docker/messages-server/proxmox/install-proxmox.sh'
-RELEASE = 'https://github.com/wrenchware/message-link/releases/latest/download/messages-server-linux-x64.tar.gz'
+RELEASE = 'https://github.com/natvlabs/message-link/releases/latest/download/messages-server-linux-x64.tar.gz'
 VERSION = '10.20.1'
 CHECK, CROSS = chr(0x2713), chr(0x2717)
 
@@ -274,7 +274,7 @@ class ProxmoxChecks(unittest.TestCase):
         self.assertEqual(calls[-1][:3], ['pct', 'set', '105'])
         self.assertIn('## Message Link Server', notes)
         self.assertIn('[https://192.0.2.50:8787/](https://192.0.2.50:8787/)', notes)
-        self.assertIn('https://wrenchware.github.io/message-link/proxmox/', notes)
+        self.assertIn('https://messagelink.natvlabs.com/proxmox/', notes)
         self.assertIn('`pct exec 105 -- update`', notes)
         self.assertIn('`pct exec 105 -- journalctl -u messages-server -f`', notes)
         out = result.stdout

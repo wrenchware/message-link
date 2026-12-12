@@ -76,19 +76,19 @@ p.more a::after{content:" \2192"}
 
   <p>Message Link keeps your sign-ins to Google Messages, Messenger, Google Voice and Instagram, and copies of your messages. This page explains how each part protects them and what it can't protect against. The apps and server were last reviewed for security on 2026-11-19, and the problems found are fixed.</p>
 
-  <figure class="flow" role="img" aria-label="Your PC and phone talk to your own Message Link Server, and the server talks to Google and Meta. Wrenchware is not in the path and never receives your messages or sign-ins.">
+  <figure class="flow" role="img" aria-label="Your PC and phone talk to your own Message Link Server, and the server talks to Google and Meta. natv labs is not in the path and never receives your messages or sign-ins.">
     <div class="node"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="3" width="11" height="18" rx="2"/><path d="M11 17.5h2"/></svg><strong>Your PC and phone</strong><span>Encrypted storage</span></div>
     <div class="link"><span>pinned TLS</span></div>
     <div class="node here"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="7" rx="1.5"/><rect x="3.5" y="13" width="17" height="7" rx="1.5"/><path d="M7.5 7.5h.01M7.5 16.5h.01"/></svg><strong>Your server</strong><span>On your own hardware</span></div>
     <div class="link"><span>HTTPS</span></div>
     <div class="node"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.3 2.4 3.5 5.3 3.5 8.5s-1.2 6.1-3.5 8.5c-2.3-2.4-3.5-5.3-3.5-8.5S9.7 5.9 12 3.5z"/></svg><strong>Google and Meta</strong><span>The services you use</span></div>
-    <figcaption>Wrenchware isn't in the path: no Wrenchware server ever receives your messages, contacts or sign-ins.</figcaption>
+    <figcaption>natv labs isn't in the path: no natv labs server ever receives your messages, contacts or sign-ins.</figcaption>
   </figure>
 
 
   <h2 id="summary">Summary</h2>
   <div class="tiles">
-      <div class="tile"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="7" rx="1.5"/><rect x="3.5" y="13" width="17" height="7" rx="1.5"/><path d="M7.5 7.5h.01M7.5 16.5h.01"/></svg><h3>Your data stays on hardware you own</h3><p>Wrenchware runs no servers that receive your messages or sign-ins. Your PC, your phone and your own Message Link Server talk to the services directly.</p></div>
+      <div class="tile"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="7" rx="1.5"/><rect x="3.5" y="13" width="17" height="7" rx="1.5"/><path d="M7.5 7.5h.01M7.5 16.5h.01"/></svg><h3>Your data stays on hardware you own</h3><p>natv labs runs no servers that receive your messages or sign-ins. Your PC, your phone and your own Message Link Server talk to the services directly.</p></div>
       <div class="tile"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="1.5"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/></svg><h3>Everything kept is encrypted</h3><p>Sign-ins and saved state are sealed with Windows' or Android's own key storage, or a key only the server's account can read.</p></div>
       <div class="tile"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 19.5 6v5.5c0 4.5-3.2 7.7-7.5 9-4.3-1.3-7.5-4.5-7.5-9V6z"/><path d="m9 12 2 2 4-4"/></svg><h3>Only your devices can reach your server</h3><p>Each device is approved by you, holds its own secret, and checks it is talking to your server and no other.</p></div>
       <div class="tile"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7.5" height="7.5" rx="1"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="1"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="1"/><rect x="13" y="13" width="7.5" height="7.5" rx="1"/></svg><h3>Each service runs on its own</h3><p>Every messaging service runs in a separate helper program, and a web page the server opens runs in Chrome's sandbox.</p></div>
@@ -174,8 +174,8 @@ p.more a::after{content:" \2192"}
   <dl class="fields">
     <div><dt>Windows</dt><dd>Updates come only through the Microsoft Store, which checks the package's signature. <strong>Android</strong> updates come through Google Play.</dd></div>
     <div><dt>The server image</dt><dd>It is built from pinned base images, with every dependency locked to an exact version and checked against its recorded hash. Dependencies are reviewed weekly and checked against known vulnerabilities before release. Each image is signed by the build that made it, and the release step moves <code>latest</code> only to a signed one.</dd></div>
-    <div><dt>Linux and Proxmox installs</dt><dd>They update themselves only to a package signed with Wrenchware's release key. A package that isn't, or that doesn't match its checksum, is refused before the server is touched.</dd></div>
-    <div><dt>The source</dt><dd>The source of the apps, the server and the service helpers is public at <a href="https://github.com/wrenchware/message-link">github.com/wrenchware/message-link</a>.</dd></div>
+    <div><dt>Linux and Proxmox installs</dt><dd>They update themselves only to a package signed with natv labs' release key. A package that isn't, or that doesn't match its checksum, is refused before the server is touched.</dd></div>
+    <div><dt>The source</dt><dd>The source of the apps, the server and the service helpers is public at <a href="https://github.com/natvlabs/message-link">github.com/natvlabs/message-link</a>.</dd></div>
   </dl>
   <p class="more"><a href="details/#supply-chain">Learn more</a></p>
 
@@ -188,12 +188,12 @@ p.more a::after{content:" \2192"}
   <p class="more"><a href="details/#limits">Learn more</a></p>
 
   <h2 id="report">Report a security problem</h2>
-  <p>If you find a security problem, email <a href="mailto:wrenchwareapps@gmail.com">wrenchwareapps@gmail.com</a> with the details. Please don't post it publicly until it is fixed.</p>
+  <p>If you find a security problem, email <a href="mailto:natvlabs@gmail.com">natvlabs@gmail.com</a> with the details. Please don't post it publicly until it is fixed.</p>
   <p>For the threat model, the cryptography and the numbers, see <a href="details/">Security details</a>.</p>
 </main>
 
 <footer>
-  <p>Message Link is made by Wrenchware and is not affiliated with or endorsed by Google or Meta. No ads, no analytics, and this site sets no cookies. Message Link is free; you can <a href="https://ko-fi.com/wrenchware">support it on Ko-fi</a>.</p>
+  <p>Message Link is made by natv labs and is not affiliated with or endorsed by Google or Meta. No ads, no analytics, and this site sets no cookies. Message Link is free; you can <a href="https://ko-fi.com/wrenchware">support it on Ko-fi</a>.</p>
 </footer>
 </div>
 </body>

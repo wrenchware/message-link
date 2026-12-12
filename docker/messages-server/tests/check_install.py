@@ -32,9 +32,9 @@ if a[0] == 'ps' and failure == 'port':
 elif a[0] == 'inspect' and '-f' in a and '.Config.Env' in a[a.index('-f') + 1]:
     print(os.environ.get('INSTALLED_ENV', ''))
 elif a[0] == 'inspect' and '-f' in a:
-    print(os.environ.get('INSTALLED_IMAGE', 'ghcr.io/wrenchware/messages-server:latest-google'))
+    print(os.environ.get('INSTALLED_IMAGE', 'ghcr.io/natvlabs/messages-server:latest-google'))
 elif a[:2] == ['image', 'inspect']:
-    print(os.environ.get('PULLED', 'docker.io/library/other@sha256:' + 'b' * 64 + '\nghcr.io/wrenchware/messages-server@sha256:' + 'a' * 64))
+    print(os.environ.get('PULLED', 'docker.io/library/other@sha256:' + 'b' * 64 + '\nghcr.io/natvlabs/messages-server@sha256:' + 'a' * 64))
 elif a[0] == 'create':
     print('synthetic-assets')
 elif a[0] == 'cp':
@@ -70,7 +70,7 @@ if os.environ.get('CURL_SERVES'):
 else:
     shutil.copyfile(os.environ['FAKE_COSIGN'], target)
 '''
-COSIGN_IDENTITY = 'https://github.com/wrenchware/message-link/.github/workflows/messages-server.yml@refs/heads/main'
+COSIGN_IDENTITY = 'https://github.com/natvlabs/message-link/.github/workflows/messages-server.yml@refs/heads/main'
 COSIGN_SHA256 = '318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6'
 
 
@@ -168,7 +168,7 @@ class InstallerChecks(unittest.TestCase):
                     extra={'MESSAGES_MEMORY': '5g', 'MESSAGES_PIDS_LIMIT': '2345', 'MESSAGES_CPUS': '1.5',
                            'MESSAGES_ADMIN_PASSWORD': 'page & "secret" 123'})
                 self.assertEqual(result.returncode, 0, result.stderr)
-                image = 'ghcr.io/wrenchware/messages-server:' + tag
+                image = 'ghcr.io/natvlabs/messages-server:' + tag
                 self.assertIn(['pull', image], calls)
                 self.assertFalse(any(call[0] == 'build' for call in calls))
                 create = next(call for call in calls if call[0] == 'create')
@@ -271,7 +271,7 @@ class InstallerChecks(unittest.TestCase):
 
     # The pulled build is checked against the image workflow's keyless signature before anything is made from it, and that build is what is used.
     def test_the_pulled_build_is_checked_against_the_image_workflows_signature(self):
-        digest = 'ghcr.io/wrenchware/messages-server@sha256:' + 'a' * 64
+        digest = 'ghcr.io/natvlabs/messages-server@sha256:' + 'a' * 64
         result, calls, template = self.run_install('--ghcr')
         self.assertEqual(result.returncode, 0, result.stderr)
         def at(test):
@@ -325,7 +325,7 @@ class InstallerChecks(unittest.TestCase):
             extra={'MESSAGES_GHCR_IMAGE': 'ghcr.io/example/messages-server', 'MESSAGES_GHCR_TAG': '0.1.403',
                    'MESSAGES_BIND_IP': '2001:db8::10'})
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(['pull', 'ghcr.io/wrenchware/messages-server:0.1.403'], calls)
+        self.assertIn(['pull', 'ghcr.io/natvlabs/messages-server:0.1.403'], calls)
         self.assertFalse(any('ghcr.io/example' in word for call in calls for word in call))
         self.assertIn('-p [2001:db8::10]:8788:8787', template.findtext('ExtraParams'))
 
@@ -390,7 +390,7 @@ class InstallerChecks(unittest.TestCase):
             result = subprocess.run(['bash', str(target)], env=env, capture_output=True, text=True, timeout=15)
             self.assertEqual(result.returncode, 0, result.stderr)
             calls = [json.loads(line) for line in (root / 'calls').read_text().splitlines()]
-            self.assertIn(['image', 'rm', 'ghcr.io/wrenchware/messages-server:latest-google'], calls)
+            self.assertIn(['image', 'rm', 'ghcr.io/natvlabs/messages-server:latest-google'], calls)
             self.assertFalse(any(call[:2] == ['volume', 'rm'] or call[0] == 'login' for call in calls))
             self.assertTrue(all(not (root / name).exists() for name in artifacts))
             self.assertTrue(all((root / name).exists() for name in retained))
@@ -1451,12 +1451,12 @@ class UpdateChecks(unittest.TestCase):
                 self.assertIsNone(ran)
                 self.assertIn('not three numbers', result.stderr)
 
-    # A host installed before the move to wrenchware/message-link follows the new address once install.sh runs again.
+    # A host installed before the move to this repository follows the new address once install.sh runs again.
     def test_install_moves_the_earlier_repositorys_address_and_keeps_others(self):
         install = (ROOT / 'docker/messages-server/systemd/install.sh').read_text()
         command = re.search(r"^    (sed -i 's#.*' \"\$settings/update\")$", install, re.MULTILINE).group(1).replace('"$settings/update"', '"$1"')
         earlier = 'https://github.com/wrenchware/message-link-source/releases/latest/download/messages-server-linux-x64.tar.gz'
-        stable = 'https://github.com/wrenchware/message-link/releases/latest/download/messages-server-linux-x64.tar.gz'
+        stable = 'https://github.com/natvlabs/message-link/releases/latest/download/messages-server-linux-x64.tar.gz'
         with tempfile.TemporaryDirectory() as temp:
             for given, expected in [(earlier, stable), ('https://example.invalid/x.tar.gz', 'https://example.invalid/x.tar.gz'), ('', '')]:
                 with self.subTest(given=given):

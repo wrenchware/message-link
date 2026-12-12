@@ -320,13 +320,13 @@ if [ ! -e "$settings/update" ]; then
 # from the address below, messages-server-linux-x64.tar.gz with its .sha256 at the same address plus .sha256. Each
 # night the .sha256 is read; a new package is downloaded, checked and installed with its own install.sh. Empty: the
 # server itself is not updated. With Google on, the newest stable Google Chrome is taken each night either way.
-MESSAGES_RELEASE_URL=https://github.com/wrenchware/message-link/releases/latest/download/messages-server-linux-x64.tar.gz
+MESSAGES_RELEASE_URL=https://github.com/natvlabs/message-link/releases/latest/download/messages-server-linux-x64.tar.gz
 EOF
     )
     chmod 0600 "$settings/update"
 else
-    # The stable address before the move to wrenchware/message-link follows the repository's new one; any other is kept.
-    sed -i 's#^MESSAGES_RELEASE_URL=https://github.com/wrenchware/message-link-source/releases/latest/download/messages-server-linux-x64.tar.gz$#MESSAGES_RELEASE_URL=https://github.com/wrenchware/message-link/releases/latest/download/messages-server-linux-x64.tar.gz#' "$settings/update"
+    # The stable address before the move to this repository follows the repository's new one; any other is kept.
+    sed -i 's#^MESSAGES_RELEASE_URL=https://github.com/wrenchware/message-link-source/releases/latest/download/messages-server-linux-x64.tar.gz$#MESSAGES_RELEASE_URL=https://github.com/natvlabs/message-link/releases/latest/download/messages-server-linux-x64.tar.gz#' "$settings/update"
 fi
 
 install -m 0644 "$here/messages-server.service" "$units/messages-server.service"

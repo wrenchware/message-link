@@ -19,25 +19,25 @@ are the official store badges, hosted locally so the site loads nothing from oth
 
 ## Published
 
-`.github/workflows/website.yml` publishes this folder with GitHub Pages at https://wrenchware.github.io/message-link/ on
+`.github/workflows/website.yml` publishes this folder with GitHub Pages at https://messagelink.natvlabs.com/ on
 each push to `main` that changes it, after the checks below.
 
-Every page is a folder with an `index.html`, so `/message-link/unraid` works: Pages redirects it to
-`/message-link/unraid/` and keeps any `#` fragment. Links between pages are relative, except in `404.html`. Pages
-serves that file at any missing address, so its links start from `/message-link/`.
+Every page is a folder with an `index.html`, so `/unraid` works: Pages redirects it to
+`/unraid/` and keeps any `#` fragment. Links between pages are relative, except in `404.html`. Pages
+serves that file at any missing address, so its links start from `/`.
 
 The apps link here by these addresses, so keep them:
 
-- `/message-link/setup`, and `/message-link/windows`, `unraid`, `proxmox`, `docker` and `linux`.
-- `/message-link/join#v=1&n=…&a=…&f=…&c=…&u=…`, the code a server shows under "Add a phone". A code for a server on a
+- `/setup`, and `/windows`, `unraid`, `proxmox`, `docker` and `linux`.
+- `/join#v=1&n=…&a=…&f=…&c=…&u=…`, the code a server shows under "Add a phone". A code for a server on a
   custom Tailscale port uses `v=2` with `p=<port>`. A code for the default port stays at version 1, so older phones
   can still read it.
-- `/message-link/tailscale`, `/message-link/firebase` and `/message-link/privacy`.
+- `/tailscale`, `/firebase` and `/privacy`.
 
 ## Working on it
 
 ```sh
-node tools/serve.mjs        # http://localhost:8000/message-link/, served the way Pages serves it
+node tools/serve.mjs        # http://localhost:8000/, served the way Pages serves it
 node tools/check-links.mjs  # every internal link and #anchor leads somewhere
 node tools/check-join.mjs   # versioned join fragments stay local and require an explicit app open
 node tools/check-security.mjs  # each Security section's Learn more leads to its part of Security details, in order

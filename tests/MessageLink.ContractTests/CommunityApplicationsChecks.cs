@@ -9,7 +9,7 @@ using MessageLink.Server.Linux;
 /// </summary>
 internal static class CommunityApplicationsChecks
 {
-    private const string TemplateRepository = "https://raw.githubusercontent.com/wrenchware/unraid-templates/main/";
+    private const string TemplateRepository = "https://raw.githubusercontent.com/natvlabs/unraid-templates/main/";
 
     public static Task RunAsync()
     {
@@ -105,7 +105,7 @@ internal static class CommunityApplicationsChecks
             "the template repository holds other templates");
         var template = XDocument.Load(templates[0]).Root!;
         Check((string?)template.Element("TemplateURL") == TemplateRepository + "templates/messages-server.xml", "TemplateURL is not the template's own address");
-        Check(((string?)template.Element("Repository"))?.StartsWith("ghcr.io/wrenchware/messages-server:", StringComparison.Ordinal) == true);
+        Check(((string?)template.Element("Repository"))?.StartsWith("ghcr.io/natvlabs/messages-server:", StringComparison.Ordinal) == true);
         foreach (var name in new[] { "Support", "Project", "Icon", "WebUI" }) Check(((string?)template.Element(name))?.Length > 0, name + " is empty");
         var profile = XDocument.Load(Path.Combine(folder, "ca_profile.xml")).Root!;
         Check(((string?)profile.Element("Profile"))?.Trim().Length > 0, "Community Applications blocks a profile without text");

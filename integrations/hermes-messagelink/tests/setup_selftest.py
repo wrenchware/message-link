@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Wrenchware. MIT License; see LICENSE.
+# Copyright (c) 2026 natv labs. MIT License; see LICENSE.
 """Self-test for the setup installer's file handling, standard library only. The server image's build runs it on Linux,
 where file modes, links and locks are the real ones; the Windows checks run it too.
 

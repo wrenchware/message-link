@@ -962,7 +962,7 @@ sys.exit(code)
 #!/bin/sh
 printf '%s\n' "$*" >> "$FAKE_DOCKER_LOG"
 case $1 in
-ps) printf 'hermes-agent\tnousresearch/hermes-agent:v0.23.1\n127.0.0.1\tghcr.io/wrenchware/messages-server:nightly\nweb\tnginx:latest\n' ;;
+ps) printf 'hermes-agent\tnousresearch/hermes-agent:v0.23.1\n127.0.0.1\tghcr.io/natvlabs/messages-server:nightly\nweb\tnginx:latest\n' ;;
 port) if [ "$FAKE_NOPUBLISH" != 1 ]; then printf '0.0.0.0:18642\n[::]:18642\n'; fi ;;
 inspect)
     eval "name=\${$#}"

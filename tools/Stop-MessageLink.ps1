@@ -23,9 +23,10 @@ $servers = 'MessageLinkServer', 'MessagesServer'
 # mlink (the chat console in a terminal) loads the install folder's files too. It keeps nothing to save: a send it started
 # is the server's from then on, and the server's journal answers for it, so it is simply stopped with whatever is left.
 $terminals = @('mlink')
+$companies = 'natv labs', 'wrenchware'
 $names = $apps + $servers + $terminals + @('gmessages-helper', 'messenger-helper', 'gvoice-helper', 'instagram-helper', 'messages-tailnet', 'tailnet-helper')
-# The app's, server's and terminal's names are common enough process names that only this app's own (its file says wrenchware) counts.
-function Running { @(Get-Process -Name $names -ErrorAction SilentlyContinue | Where-Object { ($_.ProcessName -notin $apps -and $_.ProcessName -notin $servers -and $_.ProcessName -notin $terminals) -or $_.Company -eq 'wrenchware' } | Where-Object { $Installed -or -not (IsInstalledCopy $_) }) }
+# The app's, server's and terminal's names are common enough process names that only this app's own (its file names natv labs, or wrenchware before the rename) counts.
+function Running { @(Get-Process -Name $names -ErrorAction SilentlyContinue | Where-Object { ($_.ProcessName -notin $apps -and $_.ProcessName -notin $servers -and $_.ProcessName -notin $terminals) -or $_.Company -in $companies } | Where-Object { $Installed -or -not (IsInstalledCopy $_) }) }
 # An installed copy runs from a Store package's folder or the per-user installer's; one whose path can't be read is
 # counted as installed, since a development copy runs as the same user and its path can always be read.
 $installRoots = @('Message Link', 'Messages') | ForEach-Object { Join-Path $env:LOCALAPPDATA "Programs\$_\" }
@@ -59,7 +60,7 @@ function Get-PackageAlias([string]$folder) {
 
 $running = Running
 if (-not $running) {
-    $kept = if (-not $Installed) { @(Get-Process -Name ($apps + $servers) -ErrorAction SilentlyContinue | Where-Object { $_.Company -eq 'wrenchware' -and (IsInstalledCopy $_) }) }
+    $kept = if (-not $Installed) { @(Get-Process -Name ($apps + $servers) -ErrorAction SilentlyContinue | Where-Object { $_.Company -in $companies -and (IsInstalledCopy $_) }) }
     Write-Host $(if ($kept) { 'Nothing running but the installed copy, which is left running (-Installed stops it).' } else { 'Nothing running.' })
     exit 0
 }

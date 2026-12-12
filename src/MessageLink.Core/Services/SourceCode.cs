@@ -6,7 +6,7 @@ namespace MessageLink.Core.Services;
 // release to its v<version> tag (docs/release.md). A build with neither (a development copy) gets the repository.
 public static partial class SourceCode
 {
-    public const string Repository = "https://github.com/wrenchware/message-link";
+    public const string Repository = "https://github.com/natvlabs/message-link";
 
     public static string For(string? version = null, string? revision = null)
     {

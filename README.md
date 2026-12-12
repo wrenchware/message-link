@@ -4,9 +4,9 @@ Message Link brings Google Messages, Messenger, Google Voice, Instagram and Herm
 app, with an Android app and a terminal client (`mlink`). A server you run on your PC or a Linux machine connects to
 the services, so every device sees the same conversations, drafts and read state.
 
-Website: https://wrenchware.github.io/message-link/ · [Downloads](https://wrenchware.github.io/message-link/downloads/)
+Website: https://messagelink.natvlabs.com/ · [Downloads](https://messagelink.natvlabs.com/downloads/)
 
-[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/wrenchware/message-link/badge)](https://scorecard.dev/viewer/?uri=github.com/wrenchware/message-link)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/natvlabs/message-link/badge)](https://scorecard.dev/viewer/?uri=github.com/natvlabs/message-link)
 
 <p>
   <img src="website/assets/badges/microsoft-store.svg" alt="Microsoft Store (coming soon)" height="44" align="middle">
@@ -21,16 +21,16 @@ Website: https://wrenchware.github.io/message-link/ · [Downloads](https://wrenc
   <img src="website/assets/phone-inbox.png" alt="Message Link on Android: conversations from Google Messages, Messenger, Google Voice, Instagram and Hermes in one list." width="195">
 </p>
 
-*Screenshots are from the built-in demo. More screenshots are on the [Windows](https://wrenchware.github.io/message-link/windows/) and [Android](https://wrenchware.github.io/message-link/android/) pages.*
+*Screenshots are from the built-in demo. More screenshots are on the [Windows](https://messagelink.natvlabs.com/windows/) and [Android](https://messagelink.natvlabs.com/android/) pages.*
 
 ## Get it
 
 - **Server:** [install it](docker/messages-server/README.md) on Unraid, Proxmox, Docker or Linux. The image is
-  `ghcr.io/wrenchware/messages-server`, and signed Linux packages are on
-  [Releases](https://github.com/wrenchware/message-link/releases).
-- **Windows and Android apps:** [Downloads](https://wrenchware.github.io/message-link/downloads/).
+  `ghcr.io/natvlabs/messages-server`, and signed Linux packages are on
+  [Releases](https://github.com/natvlabs/message-link/releases).
+- **Windows and Android apps:** [Downloads](https://messagelink.natvlabs.com/downloads/).
 - **Help:** [the user guide](src/MessageLink.Presentation/Help/guide.md) covers every feature.
-- **Bugs:** [open an issue](https://github.com/wrenchware/message-link/issues/new/choose). Report security problems
+- **Bugs:** [open an issue](https://github.com/natvlabs/message-link/issues/new/choose). Report security problems
   privately, as [`SECURITY.md`](SECURITY.md) describes.
 
 ## Features

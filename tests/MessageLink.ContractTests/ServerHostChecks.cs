@@ -510,7 +510,7 @@ internal static class ServerHostChecks
             Regex.IsMatch(Source("tools", "Release.ps1"), @"'Stop-MessageLink\.ps1'\)\r?\n(?:\s*#[^\r\n]*\r?\n)*\s*Native 'Stop-MessageLink\.ps1'"), "a stop that left something running does not fail the release");
         // Found by name and by the same Company check as the app; the server is asked from its own path, never a
         // name-only match.
-        Check(Regex.IsMatch(stop, @"\$servers = 'MessageLinkServer', 'MessagesServer'") && Regex.IsMatch(stop, @"function Running \{[^\r\n]*\$_\.ProcessName -notin \$servers[^\r\n]*\$_\.Company -eq 'wrenchware'"), "Stop-MessageLink.ps1 counts a MessageLinkServer without the Company check");
+        Check(Regex.IsMatch(stop, @"\$servers = 'MessageLinkServer', 'MessagesServer'") && Regex.IsMatch(stop, @"function Running \{[^\r\n]*\$_\.ProcessName -notin \$servers[^\r\n]*\$_\.Company -in \$companies"), "Stop-MessageLink.ps1 counts a MessageLinkServer without the Company check");
         Check(stop.Contains("$quit.ExitCode -eq 1", StringComparison.Ordinal), "Stop-MessageLink.ps1 does not read the server's exit code");
         // A build stops only development copies: the owner's installed copy closed at every agent's build. Only an
         // install asks for it (-Installed), and the release's own stop builds, so it never does.

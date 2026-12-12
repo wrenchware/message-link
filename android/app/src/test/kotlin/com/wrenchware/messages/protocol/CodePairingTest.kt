@@ -56,7 +56,7 @@ class CodePairingTest {
     @Test
     fun pairsWithTheCodeAndThePinnedCertificate() = runBlocking {
         // The link as the server's page would write it, read back as the phone reads a scanned one.
-        val parsed = JoinLink.parse("https://wrenchware.github.io/message-link/join#v=1&a=127.0.0.1%3A$port&f=${fingerprint()}&c=${code()!!.lowercase()}")
+        val parsed = JoinLink.parse("https://messagelink.natvlabs.com/join#v=1&a=127.0.0.1%3A$port&f=${fingerprint()}&c=${code()!!.lowercase()}")
         val link = (parsed as JoinLink.Parsed.Link).link
 
         // Another certificate pinned: refused in the handshake, before the code is sent, so it is not spent.

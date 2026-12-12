@@ -1,14 +1,14 @@
 # Message Link privacy policy
 
-_Updated 2026-12-11. Published at https://wrenchware.github.io/message-link/privacy/. Applies to Message Link for Windows and Android, and Message Link Server._
+_Updated 2026-12-11. Published at https://messagelink.natvlabs.com/privacy/. Applies to Message Link for Windows and Android, and Message Link Server._
 
 Message Link shows your Google Messages, Messenger, Google Voice and Instagram conversations, and your Hermes Agent
-assistants, in one app. It is made by Wrenchware. This policy covers what the app stores, where it sends information,
-and what Wrenchware receives.
+assistants, in one app. It is made by natv labs. This policy covers what the app stores, where it sends information,
+and what natv labs receives.
 
-## What Wrenchware receives
+## What natv labs receives
 
-None of your data. Wrenchware runs no servers that receive your messages, contacts, sign-ins or usage, and the app has
+None of your data. natv labs runs no servers that receive your messages, contacts, sign-ins or usage, and the app has
 no ads, analytics or tracking. The app connects from your device, or from a Message Link Server you run, directly to
 Google and Meta, as their own apps and websites do.
 
@@ -24,7 +24,7 @@ The app keeps the following on your device, or on a Message Link Server you run 
 On Android, if you turn on Save contacts from your PC, the app looks up and adds contacts in the Google account you
 choose. It tells your server what it found.
 
-None of this is sent to Wrenchware. Uninstalling the app removes it.
+None of this is sent to natv labs. Uninstalling the app removes it.
 
 ## Who the app sends information to
 
@@ -47,7 +47,7 @@ None of this is sent to Wrenchware. Uninstalling the app removes it.
 
 ## Deleting your data
 
-Everything the app keeps is on your devices and your own server, so Wrenchware has no copy to delete. Uninstalling the
+Everything the app keeps is on your devices and your own server, so natv labs has no copy to delete. Uninstalling the
 app removes what it keeps on that device. To disconnect a phone or PC, remove it on your server's page. Uninstalling the
 server and deleting its data folder removes the rest.
 
@@ -61,4 +61,4 @@ If this policy changes, the new version will be posted here with a new date.
 
 ## Contact
 
-Questions: [wrenchwareapps@gmail.com](mailto:wrenchwareapps@gmail.com).
+Questions: [natvlabs@gmail.com](mailto:natvlabs@gmail.com).

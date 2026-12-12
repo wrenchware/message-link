@@ -42,7 +42,7 @@ internal static class FirstUse
     // ---- The welcome (MainWindow.Welcome) ----
 
     // Where the welcome's line about Message Link on a phone, and the guides to a Message Link Server, lead. The one place it is written.
-    public const string Website = "https://wrenchware.github.io/message-link";
+    public const string Website = "https://messagelink.natvlabs.com";
 
     // Done once an account connected or a server was joined, and for good: a later launch with nothing set up (every service signed
     // out) shows the inbox's own "Add an account" instead. An install that has an account saved is past it, as for the offer.

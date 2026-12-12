@@ -9,6 +9,9 @@ order.
   `Messages for Windows`). The app no longer reads the data folder of that name. Projects, namespaces, Go modules and
   environment variables use `MessageLink.*`, `messagelink.local/*` and `MESSAGELINK_*`. The "Names" section of
   `AGENTS.md` lists the names nobody sees that still say Messages.
+- **natv labs** makes Message Link. Its earlier name was **Wrenchware**: the GitHub account `wrenchware`, the
+  `ghcr.io/wrenchware` image and `wrenchware.github.io/message-link`. The Microsoft Store package identity
+  `Wrenchware.Switchboard-MessagesforWindows` keeps it, because the Store fixed it when the app was reserved.
 
 ## Terms
 

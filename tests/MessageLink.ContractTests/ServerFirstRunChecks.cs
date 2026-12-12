@@ -125,10 +125,10 @@ internal static class ServerFirstRunChecks
         var link = JoinLink.Build("messages-server", "192.168.1.20:8787", fingerprint.ToUpperInvariant(), "ABCDE-FGHJK", "owner+tag@example.com");
         // The phone's JoinLink.kt reads exactly this: the website's join page, then every value in the fragment,
         // percent-encoded.
-        Check(link == $"https://wrenchware.github.io/message-link/join#v=1&n=messages-server&a=192.168.1.20%3A8787&f={fingerprint}&c=ABCDE-FGHJK&u=owner%2Btag%40example.com", link);
+        Check(link == $"https://messagelink.natvlabs.com/join#v=1&n=messages-server&a=192.168.1.20%3A8787&f={fingerprint}&c=ABCDE-FGHJK&u=owner%2Btag%40example.com", link);
         Check(JoinLink.Parse(link) is { TailnetName: "messages-server", Address: "192.168.1.20:8787", Code: "ABCDE-FGHJK", TailscaleUser: "owner+tag@example.com" } parsed
             && parsed.Fingerprint == fingerprint, "the link did not read back");
-        Check(JoinLink.Build(null, "server.lan", fingerprint, "ABCDE-FGHJK", null) == $"https://wrenchware.github.io/message-link/join#v=1&a=server.lan&f={fingerprint}&c=ABCDE-FGHJK", "empty values were written");
+        Check(JoinLink.Build(null, "server.lan", fingerprint, "ABCDE-FGHJK", null) == $"https://messagelink.natvlabs.com/join#v=1&a=server.lan&f={fingerprint}&c=ABCDE-FGHJK", "empty values were written");
         var custom = JoinLink.Build("server", "server.lan:9443", fingerprint, "ABCDE-FGHJK", null, 9876);
         Check(custom.Contains("#v=2&", StringComparison.Ordinal) && JoinLink.Parse(custom) is { TailnetPort: 9876, TailnetAddress: "server:9876", Address: "server.lan:9443" }, "the two ports must stay independent");
         var tailnetOnly = JoinLink.Build("server", null, fingerprint, "ABCDE-FGHJK", null, 9876);
@@ -147,7 +147,7 @@ internal static class ServerFirstRunChecks
         Check(ServerSetup.Pasted(JoinLink.Build("messages-server", null, fingerprint, "ABCDE-FGHJK", null)) is { Address: "messages-server" }, "a link with the tailnet name alone");
         foreach (var other in new[] { "192.168.1.20:8787", "server.lan", $"192.168.1.20:8787 {fingerprint} ABCDE-FGHJ0", $"192.168.1.20 other.lan {fingerprint} ABCDE-FGHJK",
             $"https://example.com/join#v=1&a=x&f={fingerprint}&c=ABCDE-FGHJK", link.Replace("v=1", "v=2", StringComparison.Ordinal), link.Replace("&c=ABCDE-FGHJK", "", StringComparison.Ordinal),
-            $"https://wrenchware.github.io/message-link/join#v=1&f={fingerprint}&c=ABCDE-FGHJK", "", "   " })
+            $"https://messagelink.natvlabs.com/join#v=1&f={fingerprint}&c=ABCDE-FGHJK", "", "   " })
             Check(ServerSetup.Pasted(other) is null, "taken as a pasted line: " + other);
         Console.WriteLine("PASS The join link has the phone's form (the website's join page, every value percent-encoded in the fragment); the PC takes the pasted link or line, in any order, and nothing else");
     }

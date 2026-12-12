@@ -53,7 +53,7 @@ sudo chmod 700 /opt/messages-server/data</code></pre>
       <p><strong>Make the keys volume.</strong> It holds the keys the data is sealed with, and lives inside Docker's own storage, away from your folders.</p>
 <pre><code>docker volume create messages-server-keys
 docker run --rm --user 0:0 --network none --entrypoint /bin/sh \
-  -v messages-server-keys:/keys ghcr.io/wrenchware/messages-server:latest \
+  -v messages-server-keys:/keys ghcr.io/natvlabs/messages-server:latest \
   -c "chown -R 2787:2787 /keys &amp;&amp; chmod 700 /keys"</code></pre>
     </li>
     <li>
@@ -61,7 +61,7 @@ docker run --rm --user 0:0 --network none --entrypoint /bin/sh \
 <pre><code>name: messages-server
 services:
   messages-server:
-    image: ghcr.io/wrenchware/messages-server:latest
+    image: ghcr.io/natvlabs/messages-server:latest
     container_name: messages-server
     user: "2787:2787"
     init: true
@@ -153,7 +153,7 @@ docker compose logs messages-server | grep -iE "setup code|page certificate"</co
 </main>
 
 <footer>
-  <p>Message Link is made by Wrenchware and is not affiliated with or endorsed by Google or Meta. No ads, no analytics, and this site sets no cookies. Message Link is free; you can <a href="https://ko-fi.com/wrenchware">support it on Ko-fi</a>.</p>
+  <p>Message Link is made by natv labs and is not affiliated with or endorsed by Google or Meta. No ads, no analytics, and this site sets no cookies. Message Link is free; you can <a href="https://ko-fi.com/wrenchware">support it on Ko-fi</a>.</p>
 </footer>
 </div>
 </body>

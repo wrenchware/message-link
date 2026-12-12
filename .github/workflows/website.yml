@@ -1,6 +1,6 @@
 name: Website
 
-# Publishes website/ with GitHub Pages at https://wrenchware.github.io/message-link/, after its checks.
+# Publishes website/ with GitHub Pages at https://messagelink.natvlabs.com/, after its checks.
 on:
   push:
     branches: [main]
@@ -19,7 +19,7 @@ concurrency:
 jobs:
   build:
     # Only the public repository publishes the site.
-    if: github.ref == 'refs/heads/main' && github.repository == 'wrenchware/message-link'
+    if: github.ref == 'refs/heads/main' && github.repository == 'natvlabs/message-link'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -38,7 +38,7 @@ jobs:
 
   deploy:
     needs: build
-    if: github.ref == 'refs/heads/main' && github.repository == 'wrenchware/message-link'
+    if: github.ref == 'refs/heads/main' && github.repository == 'natvlabs/message-link'
     permissions:
       pages: write
       id-token: write

@@ -8,8 +8,10 @@ internal static partial class ServerBackupChecks
     {
         MountedFolders();
         LocalFolders(root);
-        await ShareSignInAsync(root);
         Console.WriteLine("PASS The backup location's browser offers a container's mapped folders and lists only the folders a backup can go to");
+        // Its own check: Windows takes 2 s to refuse the real connection it makes, and the folders above take as long.
+        await ShareSignInAsync(root);
+        Console.WriteLine("PASS Browsing a file server refuses an incomplete sign-in, says when the server doesn't answer, and holds the next try");
     }
 
     // A server's folder beside its own data and keys: the folders in it, by name whatever their case, the server's own

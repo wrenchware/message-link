@@ -4,8 +4,8 @@ The website for Message Link. It explains what Message Link is and how to choose
 place Message Link Server runs (Windows, Unraid, Proxmox, Docker, Linux). It also holds the Tailscale and Firebase
 guides the server's page links to, the page a server's "Add a phone" code opens, and the privacy policy.
 
-The site is plain HTML with one stylesheet (`assets/site.css`) in the look of the server's own page, and the same
-typeface, Inter (`assets/inter.woff2`, under the SIL Open Font License in `assets/inter-OFL.txt`). There is no build
+The site is plain HTML with one stylesheet (`assets/site.css`) and the natv labs design. It uses
+Inter (`assets/inter.woff2`, under the SIL Open Font License in `assets/inter-OFL.txt`). There is no build
 step, no framework, nothing loaded from another site, no analytics and no cookies.
 
 There are two scripts. `assets/viewer.js` opens the pictures on the Overview, Windows, Android and Notifications pages

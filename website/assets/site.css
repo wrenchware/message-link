@@ -1,7 +1,4 @@
-/* Message Link website. One stylesheet for every page, in the look of Message Link Server's own page: black, a side list
-   of places, a bar naming the page, plain section titles over bordered boxes. The colours are the server page's. */
-
-/* Inter, the server page's typeface, served from here (its licence is assets/inter-OFL.txt). */
+/* Shared by the overview and guides. Inter is served locally under inter-OFL.txt. */
 @font-face {
   font-family: "Inter Variable";
   font-style: normal;
@@ -13,24 +10,20 @@
 
 :root {
   color-scheme: dark;
-  --bg: #000;
-  --side: #111;
-  --sideline: #232323;
-  --here: #1c1c1c;
-  --fg: #ececec;
-  --soft: #bdbdbd;
-  --muted: #8c8c8c;
-  --faint: #808080;
-  --box: #080808;
-  --rowhover: #0f0f0f;
-  --line: #1e1e1e;
-  --hair: #151515;
-  --field: #111;
-  --fieldhover: #1a1a1a;
-  --fieldline: #2c2c2c;
-  --acc: #2f62d8;
-  --acchover: #3567df;
-  --link: #7fa6ff;
+  --bg: #040810;
+  --fg: #f8faff;
+  --soft: #b3bfd3;
+  --muted: #a6b5cd;
+  --faint: #95a7c3;
+  --box: #0d1523;
+  --rowhover: #14233a;
+  --line: #c6dfff30;
+  --hair: #c6dfff1c;
+  --field: #d0e4ff0a;
+  --fieldhover: #293853;
+  --fieldline: #c6dfff45;
+  --acc: #285edf;
+  --link: #83caff;
   --warn: #f5a524;
   --warnbg: rgba(245, 165, 36, .05);
   --warnline: rgba(245, 165, 36, .3);
@@ -43,46 +36,48 @@
 html { background: var(--bg); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 
 body {
-  margin: 0;
-  min-height: 100vh;
-  display: flex;
-  align-items: flex-start;
-  font: 15px/1.6 "Inter Variable", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  width: min(90%, 1220px);
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: 222px minmax(0, 1fr);
+  align-items: start;
+  font: 16px/1.6 "Inter Variable", system-ui, sans-serif;
   color: var(--fg);
   -webkit-font-smoothing: antialiased;
 }
 
-.pane { flex: 1; min-width: 0; }
+body.overview { display: block; }
+.masthead, .masthead nav, .wordmark, footer nav {
+  display: flex;
+  align-items: center;
+}
+.masthead {
+  grid-column: 1 / -1;
+  justify-content: space-between;
+  min-height: clamp(82px, 7vw, 108px);
+  border-bottom: 1px solid var(--hair);
+}
+.masthead a, .brand { color: var(--fg); text-decoration: none; }
+.wordmark { font-size: 30px; font-weight: 755; letter-spacing: -.062em; line-height: 1; }
+.wordmark img { width: 1.2em; height: auto; margin-right: .19em; }
+.wordmark span { margin-left: .23em; font-weight: 355; color: #c1cde0; }
+.masthead nav { gap: clamp(18px, 3vw, 38px); font-size: 15px; font-weight: 500; }
+.masthead nav a:hover, .brand:hover { color: var(--link); }
+.download { background: var(--field); border: 1px solid var(--line); border-radius: 50px; padding: 10px 18px; }
+footer nav { flex-wrap: wrap; gap: 12px 24px; margin-top: 32px; }
 
-/* The side list of places */
-
+/* Guide list stays within reach on long pages. */
 .side {
   position: sticky;
   top: 0;
-  flex: none;
-  width: 232px;
-  height: 100vh;
+  max-height: 100dvh;
   overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  background: var(--side);
-  border-right: 1px solid var(--sideline);
-  padding: 12px 10px;
+  padding: 24px 14px 24px 0;
   font-size: 14px;
   line-height: 1.45;
 }
-.brand {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 10px 18px;
-  color: var(--fg);
-  font-weight: 600;
-  text-decoration: none;
-}
-.brand img { width: 40px; height: 40px; display: block; }
-.side nav { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.brand { display: flex; align-items: center; gap: 10px; padding: 0 10px 14px; font-weight: 600; font-size: 17px; }
+.side nav { display: flex; flex-direction: column; gap: 2px; padding: 5px; }
 .side nav a {
   display: flex;
   align-items: center;
@@ -92,29 +87,12 @@ body {
   color: var(--soft);
   text-decoration: none;
 }
-.side nav a:hover { background: var(--here); color: var(--fg); }
-.side nav a.here { background: var(--here); color: var(--fg); font-weight: 600; }
+.side nav a:hover { background: var(--rowhover); color: var(--fg); }
+.side nav a.here { background: var(--rowhover); color: var(--fg); font-weight: 600; }
 .side svg { flex: none; color: var(--muted); }
 .side a.here svg, .side a:hover svg { color: var(--fg); }
-.side nav a.end { margin-top: auto; }
+.side nav a.end { margin-top: 16px; }
 .grp { margin: 18px 10px 4px; font-size: 12px; font-weight: 500; color: var(--faint); }
-
-/* The bar naming the page */
-
-header.top {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  min-height: 52px;
-  padding: 0 24px;
-  background: var(--bg);
-  border-bottom: 1px solid var(--hair);
-  font-size: 14px;
-}
-header.top p { margin: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-header.top .here { color: var(--fg); font-weight: 600; }
 
 /* The page */
 
@@ -122,11 +100,10 @@ main { max-width: 800px; margin: 0 auto; padding: 32px 24px 8px; }
 footer { max-width: 800px; margin: 0 auto; padding: 0 24px 48px; color: var(--muted); font-size: 13px; }
 footer p { margin: 32px 0 0; padding-top: 16px; border-top: 1px solid var(--hair); }
 
-[id] { scroll-margin-top: 68px; }
-
-h1 { font-size: 26px; line-height: 1.25; margin: 0 0 8px; font-weight: 600; letter-spacing: -0.015em; }
-h2 { font-size: 17px; line-height: 1.35; margin: 36px 0 10px; font-weight: 600; }
-h3 { font-size: 15px; line-height: 1.4; margin: 24px 0 8px; font-weight: 600; }
+h1, h2, h3 { font-weight: 610; line-height: 1.2; text-wrap: balance; overflow-wrap: anywhere; }
+h1 { font-size: clamp(30px, 3vw, 42px); margin: 0 0 18px; letter-spacing: -.048em; }
+h2 { font-size: clamp(23px, 2vw, 29px); margin: 40px 0 14px; letter-spacing: -.036em; }
+h3 { font-size: 18px; margin: 24px 0 8px; letter-spacing: -.018em; }
 p, ul, ol { margin: 0 0 12px; }
 ul, ol { padding-left: 22px; }
 li { margin-bottom: 6px; }
@@ -139,7 +116,7 @@ hr { border: 0; border-top: 1px solid var(--hair); margin: 32px 0; }
 
 a { color: var(--link); text-decoration-color: rgba(127, 166, 255, .4); text-underline-offset: 3px; }
 a:hover { text-decoration-color: currentColor; }
-:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 4px; }
+:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
 
 /* Code */
 
@@ -276,23 +253,23 @@ ul.box.checks > li::before { left: 16px; top: 16px; width: 5px; height: 10px; bo
 .tile p { margin: 0; color: var(--soft); font-size: 14px; line-height: 1.5; }
 .tile h3 + p { color: var(--muted); font-size: 13.5px; }
 /* Four tiles sit two by two rather than three and one. */
-.tiles:has(> .tile:nth-child(4):last-child) { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
-
-/* Buttons (the join page) */
+.tiles:has(> .tile:nth-child(4):last-child) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
 
 .button {
-  display: inline-block;
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 20px;
-  padding: 7px 14px;
-  border-radius: 7px;
-  border: 1px solid var(--acc);
-  background: var(--acc);
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 15px;
+  font-weight: 560;
+  padding: 12px 24px;
+  border-radius: 50px;
+  border: 1px solid var(--line);
+  background: linear-gradient(115deg, #1976e0, var(--acc));
+  box-shadow: inset 0 1px 1px #ffffff4d, 0 4px 32px #1c77ff35;
   color: #fff;
   text-decoration: none;
 }
-.button:hover { background: var(--acchover); border-color: var(--acchover); }
+.button:hover { filter: brightness(1.1); }
 
 /* Official store badges (dimmed and unlinked with a status tag until the listings are live) */
 
@@ -308,51 +285,36 @@ a.badge:hover img { opacity: 1; }
 
 figure.shot { margin: 12px 0 16px; }
 figure.shot img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 12px; }
-/* The Overview's one picture: the Windows window, with the phone set into its lower right corner, ringed in the page's
-   black so it reads as in front. Too small to see on a narrow screen, where the window shows alone. */
-figure.hero { position: relative; margin: 20px 0 8px; padding: 0 13% 28px 0; }
-figure.hero .phone {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  width: 23%;
-  border-color: var(--fieldline);
-  border-radius: 18px;
-  box-shadow: 0 0 0 6px var(--bg), 0 16px 40px rgba(0, 0, 0, .7);
-}
-@media (max-width: 640px) {
-  figure.hero { padding: 0; margin-bottom: 12px; }
-  figure.hero .phone { display: none; }
-}
 
-/* A narrow window: the side list becomes a strip across the top that scrolls sideways, as on the server's page. */
-
-@media (max-width: 760px) {
+@media (max-width: 860px) {
   body { display: block; }
-  .side {
-    position: static;
-    width: auto;
-    height: auto;
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px;
-    border-right: 0;
-    border-bottom: 1px solid var(--sideline);
-    padding: 6px 10px;
-  }
-  .brand { flex: 1; flex-direction: row; padding: 6px 8px; }
-  .brand img { width: 22px; height: 22px; }
-  .side nav { order: 3; flex: 0 0 100%; min-width: 0; flex-direction: row; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }
-  .side nav::-webkit-scrollbar { display: none; }
-  .side nav a { flex: none; white-space: nowrap; }
-  .side nav a.end { margin-top: 0; }
+  /* Let the product name scroll away while the guide links stay in reach. */
+  .side { display: contents; }
+  .brand { padding: 14px 4px 4px; font-size: 16px; }
+  .brand img { width: 28px; height: 28px; }
   .grp { display: none; }
-  header.top { position: static; padding: 0 16px; min-height: 46px; }
-  main { padding: 24px 16px 8px; }
-  footer { padding: 0 16px 40px; }
-  h1 { font-size: 23px; }
-  [id] { scroll-margin-top: 12px; }
+  .side nav {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+    flex-direction: row;
+    overflow-x: auto;
+    scroll-padding-inline: 6px;
+  }
+  .side nav a { flex: none; }
+  .side nav a.end { margin-top: 0; }
+  main { padding: 24px 0 8px; }
+  footer { padding: 0 0 40px; }
+  html { scroll-padding-top: 72px; }
+}
+@media (max-width: 680px) {
+  .masthead { flex-direction: column; padding: 16px 0 10px; gap: 10px; }
+  .wordmark { font-size: 25px; }
+  .masthead nav { width: 100%; justify-content: space-between; gap: 4px; font-size: clamp(12px, 3.5vw, 15px); }
+  .masthead nav a { padding-block: 9px; }
+  .download { padding-inline: 10px; }
 }
 
 /* A guide's pictures, two to a row, each a link to itself at full size. */
@@ -509,14 +471,74 @@ a.card.has-logo { padding-left: 52px; }
 .card-logo { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); }
 @media (max-width: 760px) { h1.with-logo .logo { width: 38px; height: 38px; } h1.with-logo .logo img { width: 22px; height: 22px; } }
 
-/* The Overview: a larger heading and lead, the status as a quiet line rather than a box, the picture wider than the text
-   on a wide screen, and the one choice as two large side-by-side links. */
-main.home h1 { font-size: 36px; letter-spacing: -0.022em; margin-bottom: 10px; }
-main.home .lead { font-size: 18px; line-height: 1.55; }
-main.home h2 { font-size: 20px; margin-top: 48px; letter-spacing: -0.01em; }
+/* Overview */
+main.home, .overview footer { max-width: none; padding-inline: 0; }
+.home { padding-top: 0; }
+.intro {
+  display: grid;
+  grid-template-columns: 43% 53%;
+  justify-content: space-between;
+  align-items: center;
+  padding: clamp(48px, 5vw, 80px) 0;
+}
+.platforms, .actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.platforms { font-size: 14px; color: var(--soft); }
+.platforms .tag { background: #50acff18; border-color: #50acff44; color: var(--link); padding: 3px 10px; }
+.home h1 { margin: 18px 0; font-size: clamp(42px, 6vw, 80px); line-height: 1.05; letter-spacing: -.062em; }
+.home .lead { font-size: clamp(17px, 1.5vw, 21px); line-height: 1.55; max-width: 42ch; }
+.actions { margin-top: 30px; gap: 24px; font-size: 15px; font-weight: 550; }
+.actions a:not(.button) { color: var(--fg); text-decoration: none; }
+.actions a:hover:not(.button) { color: var(--link); }
+figure.hero { position: relative; margin: 0; padding: 0 10% 7% 0; }
+figure.hero::before {
+  content: "";
+  position: absolute;
+  inset: -20% -5% -20% -20%;
+  z-index: -1;
+  background: radial-gradient(ellipse, #247cff66 15%, transparent 70%);
+}
+figure.hero img { box-shadow: 0 15px 40px #0008; }
+figure.hero .phone {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 26%;
+  border-radius: 12% / 6%;
+  box-shadow: 0 0 0 4px var(--bg), 0 16px 40px #000b;
+}
+.platform-links { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 24px; }
+.platform-links a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 20px;
+  color: var(--fg);
+  font-weight: 550;
+  text-decoration: none;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--box);
+}
+.platform-links a:hover { background: var(--rowhover); }
+.platform-links svg { color: var(--link); width: 22px; height: 22px; }
+.platform-links a::after { content: "\2192"; margin-left: auto; color: var(--link); }
+.home > p { max-width: 86ch; color: var(--soft); }
+.home h2 { font-size: clamp(28px, 3vw, 40px); margin-top: 56px; }
+.home .tile { padding: 22px; }
+.home .tile h3 { font-size: 17px; margin-block: 12px 6px; }
+.home .tile p, .home .quiet { font-size: 15px; }
+@media (max-width: 860px) {
+  .intro { grid-template-columns: 1fr; gap: 40px; padding: 36px 0; }
+  .home h1 { font-size: clamp(42px, 11vw, 70px); }
+  figure.hero { width: min(100%, 620px); margin-inline: auto; }
+  .platforms img { width: 54px; height: 54px; }
+  .platform-links { grid-template-columns: 1fr; gap: 8px; }
+  .platform-links a { padding: 14px 16px; }
+}
+
 .status.slim { background: none; border: 0; padding: 0 0 0 16px; position: relative; color: var(--muted); font-size: 14px; }
 .status.slim::before { content: ""; position: absolute; left: 1px; top: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
-@media (min-width: 1240px) { main.home figure.hero { margin-left: -64px; margin-right: -64px; } }
+
 .picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0 16px; }
 .pick { display: flex; flex-direction: column; padding: 18px 20px; background: var(--box); border: 1px solid var(--line); border-radius: 12px; color: var(--fg); text-decoration: none; }
 .pick:hover { background: var(--rowhover); border-color: var(--fieldline); }
@@ -525,9 +547,5 @@ main.home h2 { font-size: 20px; margin-top: 48px; letter-spacing: -0.01em; }
 .pick p { margin: 0 0 14px; color: var(--muted); font-size: 14px; line-height: 1.5; }
 .pick .more { margin-top: auto; color: var(--link); font-size: 14px; font-weight: 500; }
 .pick .more::after { content: " \203A"; }
-@media (max-width: 760px) {
-  main.home h1 { font-size: 28px; }
-  main.home .lead { font-size: 16.5px; }
-  main.home h2 { font-size: 18px; margin-top: 40px; }
-}
+
 @media (max-width: 560px) { .picks { grid-template-columns: 1fr; } }

@@ -156,9 +156,9 @@ image's own `/app` rather than a rebuild, with the install files of the same com
 `tools/Build-ServerTarball.ps1` uses. `docker/messages-server/release/package-linux.sh` builds it and `publish-linux.sh`
 makes the release. `install-proxmox.sh` and the Linux nightly update download from the stable addresses:
 
-- `https://github.com/wrenchware/message-link/releases/latest/download/messages-server-linux-x64.tar.gz` (and
+- `https://github.com/natvlabs/message-link/releases/latest/download/messages-server-linux-x64.tar.gz` (and
   `.sha256`)
-- `https://github.com/wrenchware/message-link/releases/latest/download/install-proxmox.sh`
+- `https://github.com/natvlabs/message-link/releases/latest/download/install-proxmox.sh`
 
 Hosts installed before the move to this repository follow `wrenchware/message-link-source` and keep its last release.
 Running `install-proxmox.sh` again, or the new package's `install.sh`, moves them to this repository's address. No other

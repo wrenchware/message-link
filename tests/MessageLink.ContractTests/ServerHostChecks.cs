@@ -528,7 +528,7 @@ internal static class ServerHostChecks
                 text.Contains("Exit-ProbeProtocol $protocolState", StringComparison.Ordinal) && text.Contains("Stop-ProbeServer", StringComparison.Ordinal), script + " has no -Protocol");
         }
         Check(Source("tools", "Run-Probes.ps1").Contains("$Protocol", StringComparison.Ordinal) && !Source("tools", "Release.ps1").Contains("MessageLinkServer", StringComparison.Ordinal));
-        Console.WriteLine("PASS Stop-MessageLink.ps1 asks the app, then the server (a packaged one through its alias), to quit before it stops anything, fails when anything outlives the force stop and counts only a MessageLinkServer that says wrenchware; the probes take -Protocol and end their own server");
+        Console.WriteLine("PASS Stop-MessageLink.ps1 asks the app, then the server (a packaged one through its alias), to quit before it stops anything, fails when anything outlives the force stop and counts only a MessageLinkServer that names natv labs or wrenchware; the probes take -Protocol and end their own server");
     }
 
     private static IEnumerable<string> Sources(string folder) => Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories)

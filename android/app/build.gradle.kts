@@ -9,14 +9,14 @@ plugins {
 }
 
 android {
-    namespace = "com.wrenchware.messages"
+    namespace = "com.natvlabs.messagelink"
     // 37.2: Compose 1.13 (BOM 2026.11.01) asks for at least 37.1. targetSdk stays 37.
     compileSdk {
         version = release(37) { minorApiLevel = 2 }
     }
 
     defaultConfig {
-        applicationId = "com.wrenchware.messages"
+        applicationId = "com.natvlabs.messagelink"
         // Android 12: wallpaper colours, the system splash screen and conversation notifications are all there.
         minSdk = 31
         targetSdk = 37
@@ -41,7 +41,7 @@ android {
 
     buildTypes {
         // What goes to Google Play's internal testing track (Build.ps1 -Play), the one way Android Auto shows a templated messaging app in a car: a
-        // sideloaded one shows only in the desktop head unit. Shrunk as the phone build is; com.wrenchware.messages, beside .dev.
+        // sideloaded one shows only in the desktop head unit. Shrunk as the phone build is; com.natvlabs.messagelink, beside .dev.
         getByName("release") {
             isMinifyEnabled = true
             isShrinkResources = true

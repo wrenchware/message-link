@@ -12,7 +12,7 @@ internal sealed partial class ServerPage
     private const string FirebaseConsole = "https://console.firebase.google.com/";
 
     // The Android app a project needs, and what to call the project: any name works, but people ask what to type.
-    private const string MessagesApp = "com.wrenchware.messages", ProjectName = "Message Link Notifications";
+    private const string MessagesApp = "com.natvlabs.messagelink", ProjectName = "Message Link Notifications";
 
     // A Firebase project's own page (settings/general, settings/serviceaccounts/adminsdk), or the console's front page
     // while no project is known.
@@ -169,7 +169,7 @@ internal sealed partial class ServerPage
             PushInstall.NotAppSettings => new("google-services.json couldn't be read. Download it again from Project settings, under General.", FirebasePage(project, GeneralPage), "Open Project settings"),
             PushInstall.NotServiceAccount => new("The key file isn't a private key from Firebase. Make one in Project settings, under Service accounts, with Generate new private key.", FirebasePage(project, KeysPage), "Open Service accounts"),
             PushInstall.ProjectsDiffer => new("The two files are from different Firebase projects. Use both from the same project."),
-            PushInstall.NoApp => new("google-services.json has no Android app for Message Link. Add com.wrenchware.messages, then download the file again.",
+            PushInstall.NoApp => new("google-services.json has no Android app for Message Link. Add com.natvlabs.messagelink, then download the file again.",
                 FirebasePage(project, GeneralPage), "Open Project settings"),
             PushInstall.KeyRefused => new("Google didn't accept the private key: it may have been deleted. Make a new one in Service accounts and try again.", FirebasePage(project, KeysPage), "Open Service accounts"),
             PushInstall.ApiDisabled => new("Google says Cloud Messaging is turned off for this project. Turn on the Firebase Cloud Messaging API, wait a minute, then add the files again.",
@@ -249,7 +249,7 @@ internal sealed partial class ServerPage
     /// </summary>
     internal const string PushScript = """
 (function(){
-var C='https://console.firebase.google.com/',P=['com.wrenchware.messages'];
+var C='https://console.firebase.google.com/',P=['com.natvlabs.messagelink'];
 document.querySelectorAll('button[data-copy]').forEach(function(b){b.addEventListener('click',function(){var w=b.textContent;var t=b.getAttribute('data-copy');
 if(navigator.clipboard)navigator.clipboard.writeText(t).then(function(){b.textContent='Copied';setTimeout(function(){b.textContent=w},1500)},function(){});});});
 var input=document.getElementById('files'),drop=document.getElementById('drop'),found=document.getElementById('found');

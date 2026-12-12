@@ -13,7 +13,7 @@ internal sealed class SamplePushes(string folder, Action<string> say) : IPushTra
     /// <summary>The made-up project a debug phone recognises: it registers with a stand-in token rather than asking Firebase.</summary>
     public const string Project = "sample-project";
 
-    public static PushOffer Offer { get; } = new(true, Project, "0", "sample", [new PushApp("com.wrenchware.messages.dev", "sample"), new PushApp("com.wrenchware.messages", "sample")]);
+    public static PushOffer Offer { get; } = new(true, Project, "0", "sample", [new PushApp("com.natvlabs.messagelink.dev", "sample"), new PushApp("com.natvlabs.messagelink", "sample")]);
 
     private int count;
 

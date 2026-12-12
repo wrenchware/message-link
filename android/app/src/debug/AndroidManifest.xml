@@ -10,7 +10,7 @@
             android:exported="true"
             android:permission="android.permission.DUMP">
             <intent-filter>
-                <action android:name="com.wrenchware.messages.DEBUG_PUSH" />
+                <action android:name="com.natvlabs.messagelink.DEBUG_PUSH" />
             </intent-filter>
         </receiver>
         <!-- A picture handed to the composer as if the keyboard had committed it, to try a moving WebP that Gboard does not send. -->
@@ -19,7 +19,7 @@
             android:exported="true"
             android:permission="android.permission.DUMP">
             <intent-filter>
-                <action android:name="com.wrenchware.messages.DEBUG_KEYBOARD" />
+                <action android:name="com.natvlabs.messagelink.DEBUG_KEYBOARD" />
             </intent-filter>
         </receiver>
     </application>

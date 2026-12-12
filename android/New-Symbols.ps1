@@ -1,11 +1,11 @@
-# Writes app\src\main\kotlin\com\wrenchware\messages\ui\theme\Symbols.kt: the app's icons from Google's Material Symbols (Rounded, weight 400,
+# Writes app\src\main\kotlin\com\natvlabs\messagelink\ui\theme\Symbols.kt: the app's icons from Google's Material Symbols (Rounded, weight 400,
 # 24 px), the set Google's own apps draw with, in place of the older Material Icons library, which Google no longer adds to.
 # Each is read from Google's material-design-icons repository (Apache License 2.0) and kept as Kotlin, as the Material Icons
 # library keeps its icons, so an icon is Symbols.Name where that library has Icons.Rounded.Name. Run it again after adding a
 # row to the table.
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
-$out = Join-Path $here 'app\src\main\kotlin\com\wrenchware\messages\ui\theme\Symbols.kt'
+$out = Join-Path $here 'app\src\main\kotlin\com\natvlabs\messagelink\ui\theme\Symbols.kt'
 $base = 'https://raw.githubusercontent.com/google/material-design-icons/master/symbols/android'
 
 # Name in the app, the symbol, filled (1) or outlined (0), and whether it turns round in a right-to-left language. Outlined is the set's own default and
@@ -135,7 +135,7 @@ $rows = foreach ($line in ($table -split "`r?`n" | Where-Object { $_.Trim() })) 
 
 $kotlin = @"
 // Written by android\New-Symbols.ps1 from Google's Material Symbols (Rounded, weight 400 unless the table says otherwise, 24 px; Apache License 2.0). Run it again rather than editing here.
-package com.wrenchware.messages.ui.theme
+package com.natvlabs.messagelink.ui.theme
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor

@@ -260,7 +260,7 @@ runs `HermesLiveChecks` only under `--hermes-live`.
 
 ### android
 
-The Android client in Kotlin and Compose, package `com.wrenchware.messages`. It speaks the same protocol through the
+The Android client in Kotlin and Compose, package `com.natvlabs.messagelink`. It speaks the same protocol through the
 network door or the tailnet door, and keeps an inbox cache between runs. `docs/android.md` is its guide.
 
 **Invariant:** its protocol checks run against the sample server only. Enforced by `android/Test-Protocol.ps1`.

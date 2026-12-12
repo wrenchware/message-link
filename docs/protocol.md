@@ -6,7 +6,7 @@ server (`MessageLinkServer.exe` or the `messages-server` Linux image), because b
 [server engine](GLOSSARY.md#terms).
 
 The code is the source of truth. The frames, methods and records live in `src/MessageLink.Protocol`, the network door
-in `src/MessageLink.Server.Network`, and the Kotlin client in `android/app/src/main/kotlin/com/wrenchware/messages/protocol`.
+in `src/MessageLink.Server.Network`, and the Kotlin client in `android/app/src/main/kotlin/com/natvlabs/messagelink/protocol`.
 Where this document and the code disagree, the code wins and this document is wrong. The contract harness checks that
 every method, event kind, account signal, error code and enum value in the Protocol project is named here
 ([Conformance](#conformance)).

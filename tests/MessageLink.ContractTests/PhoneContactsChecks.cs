@@ -118,13 +118,13 @@ internal static class PhoneContactsChecks
 
             // Pushes on, the phone signed up, then the setting turned on: every device of 29 is told.
             using var rsa = RSA.Create(2048);
-            Check(await server.Host.Pushes!.InstallAsync(ServerPageChecks.FirebaseSettings("com.wrenchware.messages"), ServerPageChecks.FirebaseKey(rsa)) == PushInstall.On);
+            Check(await server.Host.Pushes!.InstallAsync(ServerPageChecks.FirebaseSettings("com.natvlabs.messagelink"), ServerPageChecks.FirebaseKey(rsa)) == PushInstall.On);
             using var key = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             var auth = RandomNumberGenerator.GetBytes(16);
             var point = WebPushEncryption.Point(key);
             await Within(phone.CallAsync<PushOffer>(ProtocolMethods.PushOffer));
             await Within(phone.CallAsync<PushRegisterParams, Done>(ProtocolMethods.PushRegister,
-                new PushRegisterParams("token-pixel", "com.wrenchware.messages", Convert.ToBase64String(point), Convert.ToBase64String(auth), true)));
+                new PushRegisterParams("token-pixel", "com.natvlabs.messagelink", Convert.ToBase64String(point), Convert.ToBase64String(auth), true)));
             Check(await Throws<Exception>(() => Within(phone.CallAsync<PhoneContactsOfferParams, Done>(ProtocolMethods.PhoneContactsOffer, new(true, $" ")))), "on with no account");
             await Within(phone.CallAsync<PhoneContactsOfferParams, Done>(ProtocolMethods.PhoneContactsOffer, new(true, Account)));
             events.AppendSignal(new AccountSignal(AccountSignals.Sims));

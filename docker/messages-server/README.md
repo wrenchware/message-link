@@ -455,8 +455,8 @@ between. Each push is sealed for the phone it goes to, so Google carries it with
 
 Set it up from the server's page. Its **Notifications on phones** card lists the four steps in Firebase's console, then
 takes the project's `google-services.json` and a private key from Service accounts, with the server's password. The
-server checks that the two files belong to one project with an app for Message Link (`com.wrenchware.messages.dev` or
-`com.wrenchware.messages`) and asks Google whether it accepts the key. It then keeps both files in the keys volume
+server checks that the two files belong to one project with an app for Message Link (`com.natvlabs.messagelink.dev` or
+`com.natvlabs.messagelink`) and asks Google whether it accepts the key. It then keeps both files in the keys volume
 (`push/`) and turns notifications on at once. A phone signs up the next time Message Link on it connects, and the card
 then names it. Replacing the files works the same way.
 

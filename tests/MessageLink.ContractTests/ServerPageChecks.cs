@@ -993,7 +993,7 @@ internal static partial class ServerPageChecks
 
     // Made-up Firebase files in the shapes Firebase writes them: the Android app's settings (with an app for Message
     // Link, or only another's) and a service account key.
-    internal static string FirebaseSettings(string package = "com.wrenchware.messages.dev") =>
+    internal static string FirebaseSettings(string package = "com.natvlabs.messagelink.dev") =>
         "{\"project_info\":{\"project_number\":\"123456\",\"project_id\":\"test-project\"},\"client\":[{\"client_info\":{\"mobilesdk_app_id\":\"1:123456:android:abc\","
         + "\"android_client_info\":{\"package_name\":\"" + package + "\"}},\"api_key\":[{\"current_key\":\"test-key\"}]},{\"client_info\":{\"mobilesdk_app_id\":\"1:123456:android:def\","
         + "\"android_client_info\":{\"package_name\":\"com.example.other\"}},\"api_key\":[{\"current_key\":\"test-key\"}]}],\"configuration_version\":\"1\"}";
@@ -1052,7 +1052,7 @@ internal static partial class ServerPageChecks
         // which the policy allows by its hash alone.
         Check(form.StatusCode == HttpStatusCode.OK && formBody.Contains("enctype=\"multipart/form-data\"", StringComparison.Ordinal) && formBody.Contains("name=\"files\" type=\"file\"", StringComparison.Ordinal)
             && formBody.Contains(" multiple>", StringComparison.Ordinal) && formBody.Contains("type=\"password\"", StringComparison.Ordinal)
-            && formBody.Contains("data-copy=\"com.wrenchware.messages\"", StringComparison.Ordinal) && !formBody.Contains("com.wrenchware.messages.dev", StringComparison.Ordinal) && formBody.Contains("Message Link Notifications", StringComparison.Ordinal)
+            && formBody.Contains("data-copy=\"com.natvlabs.messagelink\"", StringComparison.Ordinal) && !formBody.Contains("com.natvlabs.messagelink.dev", StringComparison.Ordinal) && formBody.Contains("Message Link Notifications", StringComparison.Ordinal)
             && formBody.Contains("href=\"https://console.firebase.google.com/\"", StringComparison.Ordinal) && formBody.Contains("personal Google account", StringComparison.Ordinal)
             && formBody.Contains("accept Firebase's terms", StringComparison.Ordinal), "the wizard");
         var scripts = Regex.Matches(formBody, "<script>(.*?)</script>", RegexOptions.Singleline).Where(found => found.Groups[1].Value != ServerPage.JoinScript).ToList();
@@ -1245,14 +1245,14 @@ internal static partial class ServerPageChecks
         using var phone = System.Security.Cryptography.ECDiffieHellman.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
         var auth = System.Security.Cryptography.RandomNumberGenerator.GetBytes(16);
         var point = MessageLink.Server.WebPushEncryption.Point(phone);
-        Check(await registry.SetAsync(new PushRegistry.Registration(pixel, "token-pixel", "com.wrenchware.messages.dev", point, auth, DateTimeOffset.UtcNow, true)));
-        Check(await registry.SetMissingAsync(tablet, "com.wrenchware.messages", DateTimeOffset.UtcNow));
+        Check(await registry.SetAsync(new PushRegistry.Registration(pixel, "token-pixel", "com.natvlabs.messagelink.dev", point, auth, DateTimeOffset.UtcNow, true)));
+        Check(await registry.SetMissingAsync(tablet, "com.natvlabs.messagelink", DateTimeOffset.UtcNow));
         health.Asked(old);
         string Card(string page) => Regex.Match(page, "<section id=\"push\">.*?</section>", RegexOptions.Singleline).Value;
         var (_, home) = await site.GetAsync("/manage/notifications", cookie);
         var card = Card(home);
         Check(card.Contains("<div class=\"g\">Last sent</div><span class=\"v\">Nothing yet</span>", StringComparison.Ordinal) && card.Contains("Not signed up", StringComparison.Ordinal) && card.Contains("No app in Firebase", StringComparison.Ordinal)
-            && card.Contains("Add com.wrenchware.messages in Firebase", StringComparison.Ordinal) && card.Contains("href=\"https://console.firebase.google.com/project/test-project/settings/general\"", StringComparison.Ordinal)
+            && card.Contains("Add com.natvlabs.messagelink in Firebase", StringComparison.Ordinal) && card.Contains("href=\"https://console.firebase.google.com/project/test-project/settings/general\"", StringComparison.Ordinal)
             && card.Contains("Old phone", StringComparison.Ordinal) && !card.Contains("Office PC", StringComparison.Ordinal)
             && card.Contains("<input type=\"hidden\" name=\"id\" value=\"" + pixel + "\">", StringComparison.Ordinal) && card.Contains("Send a test to Pixel", StringComparison.Ordinal), "the card's phones: " + card);
 

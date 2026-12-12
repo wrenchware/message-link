@@ -16,7 +16,7 @@ $stamp = "$aar.source-sha256"
 
 # The phone (arm64) and the emulator on this PC (amd64). Android 12, the app's minimum. The Java classes go under the app's
 # own package rather than a bare "tailnet".
-$bind = @('-target=android/arm64,android/amd64', '-androidapi', '31', '-javapkg', 'com.wrenchware.messages.gobind', '-trimpath', '-ldflags=-s -w')
+$bind = @('-target=android/arm64,android/amd64', '-androidapi', '31', '-javapkg', 'com.natvlabs.messagelink.gobind', '-trimpath', '-ldflags=-s -w')
 
 $sha = [Security.Cryptography.SHA256]::Create()
 function Hex([byte[]]$bytes) { [BitConverter]::ToString($bytes).Replace('-', '') }

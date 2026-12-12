@@ -2,12 +2,12 @@
 <!-- The conversations Android's share sheet offers in its row of people: shortcuts carrying this category (Notifications.publishShareTargets).
      The types match the launcher entry's SEND filter in AndroidManifest.xml. -->
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
-    <share-target android:targetClass="com.wrenchware.messages.IconModern">
+    <share-target android:targetClass="com.natvlabs.messagelink.IconModern">
         <data android:mimeType="text/*" />
         <data android:mimeType="image/*" />
         <data android:mimeType="video/*" />
         <data android:mimeType="audio/*" />
         <data android:mimeType="application/*" />
-        <category android:name="com.wrenchware.messages.SHARE_TARGET" />
+        <category android:name="com.natvlabs.messagelink.SHARE_TARGET" />
     </share-target>
 </shortcuts>

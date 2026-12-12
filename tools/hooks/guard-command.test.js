@@ -19,7 +19,7 @@ const blocked = [
   String.raw`Start-Process artifacts\publish\MessageLink.exe`,
   // A variable other than the data root is no data root.
   `$env:MESSAGELINK_PROTOCOL = 'local'; Start-Process '${exe}'`,
-  `adb shell am start -n com.wrenchware.messages.dev/.MainActivity`,
+  `adb shell am start -n com.natvlabs.messagelink.dev/.MainActivity`,
   `adb install -r app-debug.apk`,
   `"/c/src/Message Link/.local/toolchains/android-sdk/platform-tools/adb.exe" logcat -d`,
   `& 'C:\\src\\Message Link\\.local\\toolchains\\android-sdk\\platform-tools\\adb.exe' shell input tap 1 2`,
@@ -41,7 +41,7 @@ const allowed = [
   `dotnet build MessageLink.slnx -p:Platform=x64`,
   `dotnet run --project tests/MessageLink.ContractTests --no-build -- --only Receipt`,
   `powershell -NoProfile -File tools\\Stop-MessageLink.ps1`,
-  `adb -s emulator-5554 shell am start -n com.wrenchware.messages.dev/.MainActivity`,
+  `adb -s emulator-5554 shell am start -n com.natvlabs.messagelink.dev/.MainActivity`,
   `adb -e install -r app-debug.apk`,
   `adb devices`,
   `adb -s emulator-5554 logcat -d -s MessageLink`,

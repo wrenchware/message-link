@@ -78,7 +78,7 @@ public sealed class FirebaseTransport : IPushTransport, IDisposable
 
     /// <summary>The Android packages Message Link is (the phone build and the development copy are <c>.dev</c>): a
     /// project needs an app for at least one of them.</summary>
-    public static readonly IReadOnlyList<string> Packages = ["com.wrenchware.messages", "com.wrenchware.messages.dev"];
+    public static readonly IReadOnlyList<string> Packages = ["com.natvlabs.messagelink", "com.natvlabs.messagelink.dev"];
     private const string Scope = "https://www.googleapis.com/auth/firebase.messaging";
 
     private readonly string projectId;

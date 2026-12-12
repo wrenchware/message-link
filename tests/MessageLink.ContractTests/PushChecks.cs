@@ -55,7 +55,7 @@ internal static class PushChecks
         }
     }
 
-    private static readonly PushOffer Offer = new(true, $"test-project", "123456", "test-key", [new PushApp("com.wrenchware.messages", "1:123456:android:abc")]);
+    private static readonly PushOffer Offer = new(true, $"test-project", "123456", "test-key", [new PushApp("com.natvlabs.messagelink", "1:123456:android:abc")]);
 
     // A 65-byte uncompressed point of the right shape that is not on P-256: a real key with one bit of its y turned.
     private static byte[] OffCurve(ECDiffieHellman key)
@@ -78,37 +78,37 @@ internal static class PushChecks
             // A server with no project offers nothing and takes no registration.
             var none = new DevicePush((PushSetup?)null, registry, "device-1");
             Check(!(await none.OfferAsync()).Available, "no project, nothing offered");
-            Check(await Throws<NotSupportedException>(() => none.RegisterAsync(new("token", "com.wrenchware.messages", key, auth))), "no project, no registration");
+            Check(await Throws<NotSupportedException>(() => none.RegisterAsync(new("token", "com.natvlabs.messagelink", key, auth))), "no project, no registration");
             var setup = new PushSetup(Offer, new KeptTransport());
             var device = new DevicePush(setup, registry, "device-1");
             Check((await device.OfferAsync()) == Offer);
             // A key that is no P-256 point (the wrong length, or the right one off the curve), a short secret, or a
             // package the project does not know is refused.
-            Check(await Throws<ProtocolException>(() => device.RegisterAsync(new("token", "com.wrenchware.messages", Convert.ToBase64String(new byte[64]), auth))), "a key of the wrong length");
+            Check(await Throws<ProtocolException>(() => device.RegisterAsync(new("token", "com.natvlabs.messagelink", Convert.ToBase64String(new byte[64]), auth))), "a key of the wrong length");
             Check(!WebPushEncryption.Accepts(OffCurve(phone)) && WebPushEncryption.Accepts(WebPushEncryption.Point(phone)), "a point off the curve is told from one on it");
-            Check(await Throws<ProtocolException>(() => device.RegisterAsync(new("token", "com.wrenchware.messages", Convert.ToBase64String(OffCurve(phone)), auth))), "a key off the curve");
-            Check(await Throws<ProtocolException>(() => device.RegisterAsync(new("token", "com.wrenchware.messages", key, Convert.ToBase64String(new byte[8])))), "a short secret");
+            Check(await Throws<ProtocolException>(() => device.RegisterAsync(new("token", "com.natvlabs.messagelink", Convert.ToBase64String(OffCurve(phone)), auth))), "a key off the curve");
+            Check(await Throws<ProtocolException>(() => device.RegisterAsync(new("token", "com.natvlabs.messagelink", key, Convert.ToBase64String(new byte[8])))), "a short secret");
             Check(await Throws<ProtocolException>(() => device.RegisterAsync(new("token", "com.other.app", key, auth))), "another app");
             Check(registry.All().Count == 0, "nothing kept for a refused registration");
-            await device.RegisterAsync(new("token-1", "com.wrenchware.messages", key, auth));
+            await device.RegisterAsync(new("token-1", "com.natvlabs.messagelink", key, auth));
             Check(registry.All() is [{ DeviceId: "device-1", Token: "token-1" }]);
             Check(!registry.Get("device-1")!.BackgroundSync, "legacy registration never opts into a new push kind");
-            await device.RegisterAsync(new("token-1", "com.wrenchware.messages", key, auth, BackgroundSync: true));
+            await device.RegisterAsync(new("token-1", "com.natvlabs.messagelink", key, auth, BackgroundSync: true));
             Check((await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, paired.ContainsKey)).Get("device-1")!.BackgroundSync,
                 "capability upgrades with the same token and keys, and survives restart");
             Check(!registry.Get("device-1")!.Heartbeat, "a phone that did not ask gets no heartbeat");
-            await device.RegisterAsync(new("token-1", "com.wrenchware.messages", key, auth, BackgroundSync: true, Heartbeat: true));
+            await device.RegisterAsync(new("token-1", "com.natvlabs.messagelink", key, auth, BackgroundSync: true, Heartbeat: true));
             Check((await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, paired.ContainsKey)).Get("device-1") is { Heartbeat: true, BackgroundSync: true },
                 "the heartbeat's opt-in upgrades with the same token and keys, and survives restart");
-            await device.RegisterAsync(new("token-1", "com.wrenchware.messages", key, auth));
+            await device.RegisterAsync(new("token-1", "com.natvlabs.messagelink", key, auth));
             Check((await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, paired.ContainsKey)).Get("device-1") is { BackgroundSync: false, Heartbeat: false },
                 "downgrading a client removes the capabilities with the same token and keys");
             // The same token under another id (the phone joined again without being removed first): one row, the newer.
-            await new DevicePush(setup, registry, "device-2").RegisterAsync(new("token-1", "com.wrenchware.messages", key, auth));
+            await new DevicePush(setup, registry, "device-2").RegisterAsync(new("token-1", "com.natvlabs.messagelink", key, auth));
             Check(registry.All() is [{ DeviceId: "device-2", Token: "token-1" }], "one row a token");
-            await device.RegisterAsync(new("token-1b", "com.wrenchware.messages", key, auth));
+            await device.RegisterAsync(new("token-1b", "com.natvlabs.messagelink", key, auth));
             // A device that is not paired (removed while it registered) is refused and keeps nothing.
-            Check(await Throws<ProtocolException>(() => new DevicePush(setup, registry, "device-9").RegisterAsync(new("token-9", "com.wrenchware.messages", key, auth))),
+            Check(await Throws<ProtocolException>(() => new DevicePush(setup, registry, "device-9").RegisterAsync(new("token-9", "com.natvlabs.messagelink", key, auth))),
                 "an unpaired device refused");
             Check(registry.All().Count == 2 && registry.Get("device-9") is null, "nothing kept for an unpaired device");
             // Kept across a restart; a row whose device is no longer paired (a push.json from before a revoke) is let
@@ -137,7 +137,7 @@ internal static class PushChecks
         var registry = await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, id => id == "phone");
         using var phone = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
         var auth = RandomNumberGenerator.GetBytes(16);
-        await registry.SetAsync(new PushRegistry.Registration("phone", "token-phone", "com.wrenchware.messages", WebPushEncryption.Point(phone), auth, DateTimeOffset.UtcNow));
+        await registry.SetAsync(new PushRegistry.Registration("phone", "token-phone", "com.natvlabs.messagelink", WebPushEncryption.Point(phone), auth, DateTimeOffset.UtcNow));
         var transport = new KeptTransport();
         var inFront = false;
         var lines = new List<string>();
@@ -246,7 +246,7 @@ internal static class PushChecks
         var registry = await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, id => id == "phone");
         using var phone = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
         var auth = RandomNumberGenerator.GetBytes(16);
-        await registry.SetAsync(new PushRegistry.Registration("phone", "token-phone", "com.wrenchware.messages", WebPushEncryption.Point(phone), auth, DateTimeOffset.UtcNow));
+        await registry.SetAsync(new PushRegistry.Registration("phone", "token-phone", "com.natvlabs.messagelink", WebPushEncryption.Point(phone), auth, DateTimeOffset.UtcNow));
         var transport = new KeptTransport();
         var inFront = false;
         await using var notifier = new PushNotifier(events, new ServiceMutes(provider), provider, registry, transport, _ => inFront, _ => { }, new Rows(NotificationIdentity.ProfileOf(LocalKey)!), () => LocalKey);
@@ -299,8 +299,8 @@ internal static class PushChecks
             using var phone = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             var key = WebPushEncryption.Point(phone);
             var auth = RandomNumberGenerator.GetBytes(16);
-            await registry.SetAsync(new("phone", "token-phone", "com.wrenchware.messages", key, auth, DateTimeOffset.UtcNow, BackgroundSync: true));
-            await registry.SetAsync(new("legacy", "token-legacy", "com.wrenchware.messages", key, auth, DateTimeOffset.UtcNow));
+            await registry.SetAsync(new("phone", "token-phone", "com.natvlabs.messagelink", key, auth, DateTimeOffset.UtcNow, BackgroundSync: true));
+            await registry.SetAsync(new("legacy", "token-legacy", "com.natvlabs.messagelink", key, auth, DateTimeOffset.UtcNow));
             var transport = new KeptTransport();
             var front = false;
             var rows = new Rows(NotificationIdentity.ProfileOf(LocalKey)!);
@@ -355,7 +355,7 @@ internal static class PushChecks
             var registry = await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, id => id == "phone");
             using var phone = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             var auth = RandomNumberGenerator.GetBytes(16);
-            await registry.SetAsync(new("phone", "token-phone", "com.wrenchware.messages", WebPushEncryption.Point(phone), auth, DateTimeOffset.UtcNow, BackgroundSync: true));
+            await registry.SetAsync(new("phone", "token-phone", "com.natvlabs.messagelink", WebPushEncryption.Point(phone), auth, DateTimeOffset.UtcNow, BackgroundSync: true));
             var transport = new KeptTransport();
             var lines = new List<string>();
             var dad = SampleWorld.Google("dad");
@@ -406,7 +406,7 @@ internal static class PushChecks
             var registry = await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, id => id == "phone");
             using var phone = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             var auth = RandomNumberGenerator.GetBytes(16);
-            await registry.SetAsync(new("phone", "token-phone", "com.wrenchware.messages", WebPushEncryption.Point(phone), auth, DateTimeOffset.UtcNow));
+            await registry.SetAsync(new("phone", "token-phone", "com.natvlabs.messagelink", WebPushEncryption.Point(phone), auth, DateTimeOffset.UtcNow));
             var transport = new KeptTransport();
             var front = false;
             var rows = new Rows(NotificationIdentity.ProfileOf(LocalKey)!);
@@ -472,7 +472,7 @@ internal static class PushChecks
             using var phone = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             var key = WebPushEncryption.Point(phone);
             var auth = RandomNumberGenerator.GetBytes(16);
-            await registry.SetAsync(new("phone", "token-phone", "com.wrenchware.messages", key, auth, DateTimeOffset.UtcNow, BackgroundSync: true));
+            await registry.SetAsync(new("phone", "token-phone", "com.natvlabs.messagelink", key, auth, DateTimeOffset.UtcNow, BackgroundSync: true));
             var transport = new KeptTransport();
             await using var notifier = new PushNotifier(events, backend, backend, registry, transport, _ => false, _ => { }, new Rows(NotificationIdentity.ProfileOf(LocalKey)!), () => LocalKey);
             await Until(() => events.SubscriberCount == 1, "the notifier's feed");
@@ -551,7 +551,7 @@ internal static class PushChecks
             using var phone = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             var key = WebPushEncryption.Point(phone);
             var auth = RandomNumberGenerator.GetBytes(16);
-            await registry.SetAsync(new("phone", "token-phone", "com.wrenchware.messages", key, auth, DateTimeOffset.UtcNow, BackgroundSync: true));
+            await registry.SetAsync(new("phone", "token-phone", "com.natvlabs.messagelink", key, auth, DateTimeOffset.UtcNow, BackgroundSync: true));
             var transport = new KeptTransport();
             var front = false;
             var lines = new List<string>();
@@ -607,9 +607,9 @@ internal static class PushChecks
             using var phone = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             var key = WebPushEncryption.Point(phone);
             var auth = RandomNumberGenerator.GetBytes(16);
-            await registry.SetAsync(new("phone", "token-phone", "com.wrenchware.messages", key, auth, DateTimeOffset.UtcNow, BackgroundSync: true, Heartbeat: true));
-            await registry.SetAsync(new("older", "token-older", "com.wrenchware.messages", key, auth, DateTimeOffset.UtcNow, BackgroundSync: true));
-            await registry.SetAsync(new("removed", "token-removed", "com.wrenchware.messages", key, auth, DateTimeOffset.UtcNow, BackgroundSync: true, Heartbeat: true));
+            await registry.SetAsync(new("phone", "token-phone", "com.natvlabs.messagelink", key, auth, DateTimeOffset.UtcNow, BackgroundSync: true, Heartbeat: true));
+            await registry.SetAsync(new("older", "token-older", "com.natvlabs.messagelink", key, auth, DateTimeOffset.UtcNow, BackgroundSync: true));
+            await registry.SetAsync(new("removed", "token-removed", "com.natvlabs.messagelink", key, auth, DateTimeOffset.UtcNow, BackgroundSync: true, Heartbeat: true));
             paired.TryRemove("removed", out _);
             var google = new StatusTransport(new PushResult(PushOutcome.Sent, 200));
             var lines = new List<string>();
@@ -650,7 +650,7 @@ internal static class PushChecks
             var registry = await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, id => id == "phone");
             using var phone = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             var auth = RandomNumberGenerator.GetBytes(16);
-            await registry.SetAsync(new PushRegistry.Registration("phone", "token-phone", "com.wrenchware.messages", WebPushEncryption.Point(phone), auth, DateTimeOffset.UtcNow));
+            await registry.SetAsync(new PushRegistry.Registration("phone", "token-phone", "com.natvlabs.messagelink", WebPushEncryption.Point(phone), auth, DateTimeOffset.UtcNow));
             var presence = new DevicePresence();
             var pc = new object();
             presence.Opened(pc, "pc");
@@ -704,7 +704,7 @@ internal static class PushChecks
             using var phone = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             using var other = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             var auth = RandomNumberGenerator.GetBytes(16);
-            PushRegistry.Registration Row(string id, byte[] key) => new(id, "token-" + id, "com.wrenchware.messages", key, auth, DateTimeOffset.UtcNow);
+            PushRegistry.Registration Row(string id, byte[] key) => new(id, "token-" + id, "com.natvlabs.messagelink", key, auth, DateTimeOffset.UtcNow);
             // The tablet's key was kept before registrations were held to the curve; the old device was removed after
             // its registration was let in.
             foreach (var row in (PushRegistry.Registration[])[Row("phone", WebPushEncryption.Point(phone)), Row("tablet", OffCurve(other)), Row("watch", WebPushEncryption.Point(other)),
@@ -834,9 +834,9 @@ internal static class PushChecks
             // Made-up values in the shapes Firebase writes them.
             File.WriteAllText(Path.Combine(folder, FirebaseTransport.AppSettingsFile), """
                 {"project_info":{"project_number":"123456","project_id":"test-project","storage_bucket":"test-project.appspot.com"},
-                 "client":[{"client_info":{"mobilesdk_app_id":"1:123456:android:abc","android_client_info":{"package_name":"com.wrenchware.messages"}},
+                 "client":[{"client_info":{"mobilesdk_app_id":"1:123456:android:abc","android_client_info":{"package_name":"com.natvlabs.messagelink"}},
                             "api_key":[{"current_key":"test-key"}]},
-                           {"client_info":{"mobilesdk_app_id":"1:123456:android:def","android_client_info":{"package_name":"com.wrenchware.messages.dev"}},
+                           {"client_info":{"mobilesdk_app_id":"1:123456:android:def","android_client_info":{"package_name":"com.natvlabs.messagelink.dev"}},
                             "api_key":[{"current_key":"test-key"}]}],
                  "configuration_version":"1"}
                 """);
@@ -848,7 +848,7 @@ internal static class PushChecks
             }.ToJsonString());
             var setup = FirebaseTransport.TryLoad(folder, lines.Add);
             Check(setup is { Offer: { Available: true, ProjectId: "test-project", SenderId: "123456", ApiKey: "test-key", Apps.Count: 2 } }, "the offer from google-services.json");
-            Check(setup!.Offer.Apps!.Single(app => app.Package == "com.wrenchware.messages.dev").AppId == "1:123456:android:def");
+            Check(setup!.Offer.Apps!.Single(app => app.Package == "com.natvlabs.messagelink.dev").AppId == "1:123456:android:def");
             // The token request's JWT: RS256 over the service account, Firebase Messaging's scope, an hour long,
             // verifiable with the account's public key.
             var parts = ((FirebaseTransport)setup.Transport).Assertion(DateTimeOffset.FromUnixTimeSeconds(1_800_000_000)).Split('.');
@@ -957,15 +957,15 @@ internal static class PushChecks
             var health = new PushHealth(TimeProvider.System, _ => { });
             var devices = new List<PairedDevice> { new("phone", "Pixel", DateTimeOffset.UtcNow, null), new("tablet", "Tablet", DateTimeOffset.UtcNow, null) };
             DevicePush Of(string id) => new(() => setup, registry, id, health, () => devices);
-            // The project has com.wrenchware.messages only: the development copy reports its own package missing.
-            await Of("tablet").RegisterAsync(new("", "com.wrenchware.messages.dev", point, auth, true));
-            Check(registry.Missing() is [{ DeviceId: "tablet", Package: "com.wrenchware.messages.dev" }] && registry.All().Count == 0, "the report was not kept, or kept as an address");
-            Check(await Throws<ProtocolException>(() => Of("tablet").RegisterAsync(new("", "com.wrenchware.messages", point, auth))), "a report of a package the project has");
+            // The project has com.natvlabs.messagelink only: the development copy reports its own package missing.
+            await Of("tablet").RegisterAsync(new("", "com.natvlabs.messagelink.dev", point, auth, true));
+            Check(registry.Missing() is [{ DeviceId: "tablet", Package: "com.natvlabs.messagelink.dev" }] && registry.All().Count == 0, "the report was not kept, or kept as an address");
+            Check(await Throws<ProtocolException>(() => Of("tablet").RegisterAsync(new("", "com.natvlabs.messagelink", point, auth))), "a report of a package the project has");
             Check(await Throws<ProtocolException>(() => Of("tablet").RegisterAsync(new("", "com.example.other", point, auth))), "a report of a package that isn't Messages'");
-            Check(await Throws<ProtocolException>(() => Of("gone").RegisterAsync(new("", "com.wrenchware.messages.dev", point, auth))) && registry.Missing().Count == 1, "a report from a device not paired");
+            Check(await Throws<ProtocolException>(() => Of("gone").RegisterAsync(new("", "com.natvlabs.messagelink.dev", point, auth))) && registry.Missing().Count == 1, "a report from a device not paired");
             // Beside a working registration, never in its place.
-            await Of("phone").RegisterAsync(new("token-phone", "com.wrenchware.messages", point, auth, true));
-            await Of("phone").RegisterAsync(new("", "com.wrenchware.messages.dev", point, auth, true));
+            await Of("phone").RegisterAsync(new("token-phone", "com.natvlabs.messagelink", point, auth, true));
+            await Of("phone").RegisterAsync(new("", "com.natvlabs.messagelink.dev", point, auth, true));
             Check(registry.Get("phone") is { Token: "token-phone" } && registry.All().Count == 1 && registry.Missing().Count == 2, "a report replaced a working registration");
             // Never a target: a test to the tablet finds no address and sends nothing.
             var test = await health.SendTestAsync("tablet", "Tablet", registry, transport);
@@ -973,15 +973,15 @@ internal static class PushChecks
             // Across a restart.
             var again = await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, paired.ContainsKey);
             Check(again.Missing().Count == 2 && again.All() is [{ DeviceId: "phone", Token: "token-phone" }], "not kept across a restart");
-            Check((await Of("tablet").StatusAsync()).Phones is [{ Name: "Pixel", State: PushPhoneStates.On }, { Name: "Tablet", State: PushPhoneStates.MissingApp, Package: "com.wrenchware.messages.dev" }],
+            Check((await Of("tablet").StatusAsync()).Phones is [{ Name: "Pixel", State: PushPhoneStates.On }, { Name: "Tablet", State: PushPhoneStates.MissingApp, Package: "com.natvlabs.messagelink.dev" }],
                 "the status does not name the phone and its package");
             // Signing up ends the report; the files replaced end them all; a device removed takes its own.
-            setup = new PushSetup(Offer with { Apps = [.. Offer.Apps!, new PushApp("com.wrenchware.messages.dev", "1:123456:android:dev")] }, transport);
-            await Of("tablet").RegisterAsync(new("token-tablet", "com.wrenchware.messages.dev", point, auth, true));
+            setup = new PushSetup(Offer with { Apps = [.. Offer.Apps!, new PushApp("com.natvlabs.messagelink.dev", "1:123456:android:dev")] }, transport);
+            await Of("tablet").RegisterAsync(new("token-tablet", "com.natvlabs.messagelink.dev", point, auth, true));
             Check(registry.Missing() is [{ DeviceId: "phone" }] && registry.Get("tablet") is { Token: "token-tablet" }, "signing up kept the report");
             await registry.RemoveAsync("phone", "device_removed");
             Check(registry.Missing().Count == 0, "a removed device's report stayed");
-            await registry.SetMissingAsync("tablet", "com.wrenchware.messages", DateTimeOffset.UtcNow);
+            await registry.SetMissingAsync("tablet", "com.natvlabs.messagelink", DateTimeOffset.UtcNow);
             await registry.ClearMissingAsync();
             Check(registry.Missing().Count == 0 && (await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, paired.ContainsKey)).Missing().Count == 0, "replacing the files kept the reports");
             Console.WriteLine("PASS A phone's report that the project lacks its package (push.register with an empty token) is kept beside the device across a restart and named in the status, never sent to and never in place of a working registration; signing up, removal or new files end it, and any other empty-token registration is refused");
@@ -1013,7 +1013,7 @@ internal static class PushChecks
             var registry = await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, id => id is "phone" or "other");
             using var phone = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             var auth = RandomNumberGenerator.GetBytes(16);
-            await registry.SetAsync(new PushRegistry.Registration("phone", "token-phone", "com.wrenchware.messages", WebPushEncryption.Point(phone), auth, DateTimeOffset.UtcNow, true));
+            await registry.SetAsync(new PushRegistry.Registration("phone", "token-phone", "com.natvlabs.messagelink", WebPushEncryption.Point(phone), auth, DateTimeOffset.UtcNow, true));
             var clock = new ManualClock(new(2026, 10, 30, 12, 0, 0, TimeSpan.Zero));
             var lines = new List<string>();
             var health = new PushHealth(clock, lines.Add);
@@ -1050,7 +1050,7 @@ internal static class PushChecks
             Check(health.Status(true, registry, devices).Phones is [{ Name: "Pixel", State: PushPhoneStates.Failing, Reason: PushFailureReasons.Gone }], "a gone phone not named");
             Check((await health.SendTestAsync("phone", "Pixel", registry, transport)).State == PushTestState.NotSignedUp && transport.Sent.Count == 5, "a test to a phone with no address");
             // A push that goes clears the phone's failures and is the last sent.
-            await registry.SetAsync(new PushRegistry.Registration("phone", "token-phone-2", "com.wrenchware.messages", WebPushEncryption.Point(phone), auth, DateTimeOffset.UtcNow, true));
+            await registry.SetAsync(new PushRegistry.Registration("phone", "token-phone-2", "com.natvlabs.messagelink", WebPushEncryption.Point(phone), auth, DateTimeOffset.UtcNow, true));
             health.Report("phone", new(PushOutcome.Sent, 200));
             health.Asked("other");
             Check(health.Status(true, registry, devices) is { Available: true, LastSent: { } last, Phones: [{ Name: "Laptop", State: PushPhoneStates.NotSignedUp }, { Name: "Pixel", State: PushPhoneStates.On }] }
@@ -1098,7 +1098,7 @@ internal static class PushChecks
             // Turned on from the page: the phone of 27 is told, and asks again; the one of 26 is not (a marker after it
             // says it was passed over).
             using var rsa = RSA.Create(2048);
-            Check(await server.Host.Pushes!.InstallAsync(ServerPageChecks.FirebaseSettings("com.wrenchware.messages"), ServerPageChecks.FirebaseKey(rsa)) == PushInstall.On);
+            Check(await server.Host.Pushes!.InstallAsync(ServerPageChecks.FirebaseSettings("com.natvlabs.messagelink"), ServerPageChecks.FirebaseKey(rsa)) == PushInstall.On);
             events.AppendSignal(new AccountSignal(AccountSignals.Sims));
             async Task<List<string>> SignalsUntilMarker(ClientEvents feed)
             {
@@ -1114,12 +1114,12 @@ internal static class PushChecks
             var auth = RandomNumberGenerator.GetBytes(16);
             var point = WebPushEncryption.Point(key);
             await Within(phone.CallAsync<PushRegisterParams, Done>(ProtocolMethods.PushRegister,
-                new PushRegisterParams("token-pixel", "com.wrenchware.messages", Convert.ToBase64String(point), Convert.ToBase64String(auth), true)));
+                new PushRegisterParams("token-pixel", "com.natvlabs.messagelink", Convert.ToBase64String(point), Convert.ToBase64String(auth), true)));
             // The old phone is a development copy the project lacks: its report is taken at 26 too (phones already send
             // it).
             await Within(older.CallAsync<PushOffer>(ProtocolMethods.PushOffer));
             await Within(older.CallAsync<PushRegisterParams, Done>(ProtocolMethods.PushRegister,
-                new PushRegisterParams("", "com.wrenchware.messages.dev", Convert.ToBase64String(point), Convert.ToBase64String(auth), true)));
+                new PushRegisterParams("", "com.natvlabs.messagelink.dev", Convert.ToBase64String(point), Convert.ToBase64String(auth), true)));
 
             // The test, answered by the phone over the wire.
             var pixel = server.Host.Devices.List(null).Single(device => device.Name == "Pixel");
@@ -1140,7 +1140,7 @@ internal static class PushChecks
 
             // push.status: the same words the page shows.
             var status = await Within(phone.CallAsync<PushStatus>(ProtocolMethods.PushStatusRead));
-            Check(status is { Available: true, LastSent: not null, Phones: [{ Name: "Old phone", State: PushPhoneStates.MissingApp, Package: "com.wrenchware.messages.dev" }, { Name: "Pixel", State: PushPhoneStates.On }] },
+            Check(status is { Available: true, LastSent: not null, Phones: [{ Name: "Old phone", State: PushPhoneStates.MissingApp, Package: "com.natvlabs.messagelink.dev" }, { Name: "Pixel", State: PushPhoneStates.On }] },
                 "the status: " + JsonSerializer.Serialize(status, ProtocolJson.Options));
             Check(server.Lines.All.Concat(lines.All).All(line => !line.Contains("token-pixel", StringComparison.Ordinal) && !line.Contains("test-project", StringComparison.Ordinal)), "a token or a project reached a log");
             Console.WriteLine("PASS Protocol 27 over TLS: a phone with its feed open is told pushes turned on and signs up at once, its push.testShown answers the test push, push.status gives a client the page's line; a connection of 26 is never told and is answered not supported, though its missing-app report is taken");

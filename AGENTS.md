@@ -30,8 +30,9 @@ specific than this file, it wins.
 
 The product is **Message Link** wherever a person looks (`MessageLink.exe`, `%LOCALAPPDATA%\Message Link`); earlier
 names are in `docs/GLOSSARY.md`. Code uses `MessageLink.*`, `messagelink.local/*` and `MESSAGELINK_*`. Names nobody
-sees keep "Messages" where saved data or signatures depend on them (the `messages-server` image, the Android package
-`com.wrenchware.messages`, the `Messages server private state v1` seal, `messages-join-v1`, `MESSAGES_*`).
+sees keep "Messages" where saved data or signatures depend on them (the `messages-server` image, the
+`Messages server private state v1` seal, `messages-join-v1`, `MESSAGES_*`). The Android package is
+`com.natvlabs.messagelink`.
 
 ## Read first
 

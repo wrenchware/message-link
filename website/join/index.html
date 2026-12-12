@@ -118,7 +118,7 @@ function readCode() {
     // Android opens the app by package; with the app missing, Chrome loads the fallback, which says so.
     var fallback = 'https://messagelink.natvlabs.com/join/#no-app';
     document.getElementById('open').href = 'intent://messagelink.natvlabs.com/join#' + hash +
-      '#Intent;scheme=https;package=com.wrenchware.messages;S.browser_fallback_url=' + encodeURIComponent(fallback) + ';end';
+      '#Intent;scheme=https;package=com.natvlabs.messagelink;S.browser_fallback_url=' + encodeURIComponent(fallback) + ';end';
     show('android');
   } else {
     show('elsewhere');

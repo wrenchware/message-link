@@ -33,7 +33,7 @@ for (const [version, port, server] of [['1', '', 'sample.tail.test'], ['2', '&p=
   assert.equal(nodes.android.hidden, false);
   assert.equal(nodes.server.textContent, server);
   assert.ok(nodes.open.href.startsWith('intent://messagelink.natvlabs.com/join#' + fragment + '#Intent;'));
-  assert.ok(nodes.open.href.includes('package=com.wrenchware.messages;'));
+  assert.ok(nodes.open.href.includes('package=com.natvlabs.messagelink;'));
   assert.ok(nodes.open.href.endsWith(encodeURIComponent('https://messagelink.natvlabs.com/join/#no-app') + ';end'));
   assert.equal(nodes.open.href.split('#')[0].includes('c='), false);
   const desktop = page(fragment, false);

@@ -195,12 +195,12 @@ internal static class HermesClientChecks
             Read("src/MessageLink.App/MessageLink.App.csproj").Contains("Assets\\AvatarHermes.png", StringComparison.Ordinal) &&
             File.Exists(Path.Combine(root, "src/MessageLink.App/Assets/AvatarHermes.png")) &&
             Read("src/MessageLink.App/Services/NotificationPhotoSource.cs").Contains("\"AvatarHermes.png\"", StringComparison.Ordinal), "the PC's picture");
-        Check(Read("android/app/src/main/kotlin/com/wrenchware/messages/ui/common/Avatar.kt").Contains("PersonAvatar(chat.people.first(), size, hermes = chat.hermes)", StringComparison.Ordinal) &&
-            Read("android/app/src/main/kotlin/com/wrenchware/messages/push/Notifications.kt").Contains("hermesPicture(context)", StringComparison.Ordinal) &&
+        Check(Read("android/app/src/main/kotlin/com/natvlabs/messagelink/ui/common/Avatar.kt").Contains("PersonAvatar(chat.people.first(), size, hermes = chat.hermes)", StringComparison.Ordinal) &&
+            Read("android/app/src/main/kotlin/com/natvlabs/messagelink/push/Notifications.kt").Contains("hermesPicture(context)", StringComparison.Ordinal) &&
             File.Exists(Path.Combine(root, "android/app/src/main/res/drawable-nodpi/hermes_picture.png")), "the phone's picture");
         const string wing = "M17.94,2 C13,4.5 8.6,8 6.6,11.5";
         Check(Read("src/MessageLink.App/Views/ServiceBadge.cs").Contains(wing, StringComparison.Ordinal) &&
-            Read("android/app/src/main/kotlin/com/wrenchware/messages/ui/common/ServiceGlyphs.kt").Contains(wing, StringComparison.Ordinal), "one mark on both apps");
+            Read("android/app/src/main/kotlin/com/natvlabs/messagelink/ui/common/ServiceGlyphs.kt").Contains(wing, StringComparison.Ordinal), "one mark on both apps");
         Check(Read("src/MessageLink.Server.Network/ServerPage.cs").Contains(".ic.hm{background-position:0 -120px}", StringComparison.Ordinal) &&
             Read("THIRD_PARTY_NOTICES.md").Contains("# Hermes Agent icon", StringComparison.Ordinal), "the server page's picture, credited");
     }

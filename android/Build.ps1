@@ -2,7 +2,7 @@
 # main checkout's .local, also when this runs in a worktree; Gradle's caches and the debug signing key stay there too.
 # -Install puts the build on the one emulator or phone adb sees (or -Device <serial>) and opens it. -Phone builds the phone build instead
 # (build.gradle.kts: not debuggable, shrunk, arm64 only), and -Install then compiles it as an installed release would be, without opening it.
-# -Play builds the app bundle for Google Play's internal testing track (com.wrenchware.messages, signed with the upload key in .local\play, made the
+# -Play builds the app bundle for Google Play's internal testing track (com.natvlabs.messagelink, signed with the upload key in .local\play, made the
 # first time), numbered by the commit count so each upload is higher than the last. -Release builds that same app as an APK to sideload (-Install -Device),
 # so a phone can run what a new user gets beside its development copy, with its own join, Tailscale and Firebase app.
 # -Phone -Drive also copies the phone build to a synced Drive folder as MessageLink-Android-<version>.apk and removes the older ones
@@ -89,7 +89,7 @@ if ($Install) {
     if ($LASTEXITCODE -ne 0) { throw 'Install failed.' }
     # A sideloaded app has no profile from the store, so Android would run it interpreted until it compiles it in its own time: compiled now, as an
     # installed release would be.
-    $package = if ($Release) { 'com.wrenchware.messages' } else { 'com.wrenchware.messages.dev' }
+    $package = if ($Release) { 'com.natvlabs.messagelink' } else { 'com.natvlabs.messagelink.dev' }
     if ($Phone -or $Release) { & $adb @target shell cmd package compile -m speed -f $package | Out-Null }
-    if (-not ($Phone -or $Release)) { & $adb @target shell am start -n 'com.wrenchware.messages.dev/com.wrenchware.messages.MainActivity' | Out-Null }
+    if (-not ($Phone -or $Release)) { & $adb @target shell am start -n 'com.natvlabs.messagelink.dev/com.natvlabs.messagelink.MainActivity' | Out-Null }
 }

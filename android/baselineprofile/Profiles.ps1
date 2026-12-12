@@ -25,7 +25,7 @@ $adb = Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'
 foreach ($path in $env:JAVA_HOME, $env:ANDROID_HOME, $gradle) {
     if (-not (Test-Path -LiteralPath $path)) { throw "Missing $path; docs/android.md lists the tools." }
 }
-$package = 'com.wrenchware.messages.dev'
+$package = 'com.natvlabs.messagelink.dev'
 
 # An emulator, and only the one named: a real phone may be plugged in.
 if ($Device -notmatch '^emulator-\d+$') { throw "-Device must be an emulator's serial (emulator-NNNN), not $Device." }
@@ -83,7 +83,7 @@ try {
     # A data folder without this server's devices cannot be what the app joined: start it afresh.
     $joined = Test-Path -LiteralPath (Join-Path $Data 'devices.json')
     if ($joined) {
-        Shell "am start -W -n $package/com.wrenchware.messages.MainActivity" | Out-Null
+        Shell "am start -W -n $package/com.natvlabs.messagelink.MainActivity" | Out-Null
         try { Await { param($s) if (& $inbox $s) { $true } else { & $joinScreen $s } } 'the inbox or the join screen' | Out-Null } catch { }
         $joined = [bool](& $inbox (Screen))
     }
@@ -93,7 +93,7 @@ try {
         # Android 17's leave to reach the PC at 10.0.2.2, and notifications, so neither question covers a journey.
         Shell "pm grant $package android.permission.ACCESS_LOCAL_NETWORK"
         Shell "pm grant $package android.permission.POST_NOTIFICATIONS"
-        Shell "am start -W -n $package/com.wrenchware.messages.MainActivity" | Out-Null
+        Shell "am start -W -n $package/com.natvlabs.messagelink.MainActivity" | Out-Null
         $field = Await { param($s) $s.SelectSingleNode("//node[@class='android.widget.EditText']") } 'the join screen'
         Tap $field
         Shell 'input keyevent KEYCODE_MOVE_END'

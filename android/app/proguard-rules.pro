@@ -2,4 +2,4 @@
 
 # The bound Tailscale node (android/tailnet, gomobile): Go calls back into these classes by name through JNI.
 -keep class go.** { *; }
--keep class com.wrenchware.messages.gobind.** { *; }
+-keep class com.natvlabs.messagelink.gobind.** { *; }

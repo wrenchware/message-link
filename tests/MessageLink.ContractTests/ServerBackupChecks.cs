@@ -216,7 +216,7 @@ internal static partial class ServerBackupChecks
         var tablet = (await devices.AddAsync("Synthetic tablet"))!.Value;
         using var certificate = ServerCertificate.LoadOrCreate(paths.Keys, [], log.Add);
         var pushes = await PushRegistry.LoadAsync(paths.Data, protector, log.Add, devices.Has);
-        await pushes.SetAsync(new PushRegistry.Registration(phone.Id, "token-1", "com.wrenchware.messages.dev", PushKey(), RandomNumberGenerator.GetBytes(16), now));
+        await pushes.SetAsync(new PushRegistry.Registration(phone.Id, "token-1", "com.natvlabs.messagelink.dev", PushKey(), RandomNumberGenerator.GetBytes(16), now));
         Directory.CreateDirectory(paths.PushProject);
         File.WriteAllText(Path.Combine(paths.PushProject, ServerBackupPaths.FirebaseSettings), "{\"synthetic\":\"settings\"}");
         File.WriteAllText(Path.Combine(paths.PushProject, ServerBackupPaths.FirebaseAccount), "{\"synthetic\":\"account\"}");

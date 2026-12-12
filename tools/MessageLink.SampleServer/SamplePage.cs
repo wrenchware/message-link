@@ -67,7 +67,7 @@ internal static class SamplePage
             devices.Describe(added.Id, new DeviceSystem("android", Version, "Android 17", "Security update 2026-10-01", "Samsung SM-S931U", null, true));
             using var keys = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             if (network.PushRegistrations is { } registry)
-                await registry.SetAsync(new PushRegistry.Registration(added.Id, "sample-token", "com.wrenchware.messages", MessageLink.Server.WebPushEncryption.Point(keys), RandomNumberGenerator.GetBytes(16), DateTimeOffset.UtcNow, true)).ConfigureAwait(false);
+                await registry.SetAsync(new PushRegistry.Registration(added.Id, "sample-token", "com.natvlabs.messagelink", MessageLink.Server.WebPushEncryption.Point(keys), RandomNumberGenerator.GetBytes(16), DateTimeOffset.UtcNow, true)).ConfigureAwait(false);
         }
         await backups.Service.SetPasswordAsync("sample-backup").ConfigureAwait(false);
         await backups.Service.RunAsync(CancellationToken.None).ConfigureAwait(false);

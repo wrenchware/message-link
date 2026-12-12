@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.wrenchware.messages.baselineprofile"
+    namespace = "com.natvlabs.messagelink.baselineprofile"
     compileSdk = 37
 
     defaultConfig {

@@ -418,7 +418,7 @@ internal static class ProtocolChecks
         // The test push's answer and the pushes' status (protocol 27).
         Add(new PushTestShownParams("0123456789abcdef"));
         Add(new PushStatus(true, new DateTimeOffset(2026, 10, 30, 3, 0, 0, TimeSpan.Zero), [new PushPhone("Pixel", PushPhoneStates.Failing, 2, PushFailureReasons.Refused, 403),
-            new PushPhone("Tablet", PushPhoneStates.MissingApp, Package: "com.wrenchware.messages")]));
+            new PushPhone("Tablet", PushPhoneStates.MissingApp, Package: "com.natvlabs.messagelink")]));
         // Contacts saved through the phone (protocol 29).
         Add(new PhoneContactsOfferParams(true, "owner@example.com"));
         Add(new PhoneContactsStatus([new ContactsPhone("Pixel", "owner@example.com", true)]));

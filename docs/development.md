@@ -106,7 +106,7 @@ made-up accounts. `tools\Start-SampleServer.ps1` runs it on 127.0.0.1:8790 (the 
 - `-Latency <ms>` and `-SendWait <ms>` put a relay in front that delays every round trip, and make each send wait as a
   Messenger upload does.
 - Its pushes go to `pushes/` in its folder instead of Firebase. A debug Android build takes one with
-  `adb -s emulator-5554 shell am broadcast -a com.wrenchware.messages.DEBUG_PUSH -n com.wrenchware.messages.dev/com.wrenchware.messages.push.DebugPushReceiver --es p <the file's text>`.
+  `adb -s emulator-5554 shell am broadcast -a com.natvlabs.messagelink.DEBUG_PUSH -n com.natvlabs.messagelink.dev/com.natvlabs.messagelink.push.DebugPushReceiver --es p <the file's text>`.
 - It runs from the project's `bin\Debug`, which a solution build writes, so a running copy blocks later builds. Copy
   `tools\MessageLink.SampleServer\bin\Debug\net10.0` to a scratch folder and run that exe with
   `--port 8790 --data <scratch>` instead.

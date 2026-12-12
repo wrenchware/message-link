@@ -770,7 +770,7 @@ internal static partial class HermesReportChecks
             using var phone = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             var key = WebPushEncryption.Point(phone);
             var auth = RandomNumberGenerator.GetBytes(16);
-            await registry.SetAsync(new("phone", "token-phone", "com.wrenchware.messages", key, auth, DateTimeOffset.UtcNow, BackgroundSync: true));
+            await registry.SetAsync(new("phone", "token-phone", "com.natvlabs.messagelink", key, auth, DateTimeOffset.UtcNow, BackgroundSync: true));
             var transport = new PushChecks.KeptTransport();
             await using var notifier = new PushNotifier(events, backend, backend, registry, transport, _ => false, _ => { }, new PushChecks.Rows(NotificationIdentity.ProfileOf(PushChecks.LocalKey)!),
                 () => PushChecks.LocalKey);

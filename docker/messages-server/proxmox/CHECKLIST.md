@@ -18,7 +18,7 @@ leaves that package alone.
 
 Have ready:
 
-- a phone with the regular Message Link app (`com.wrenchware.messages`, sideloaded with
+- a phone with the regular Message Link app (`com.natvlabs.messagelink`, sideloaded with
   `android\Build.ps1 -Release -Install -Device <serial>`), never the `.dev` build;
 - a Google account that has never used Tailscale or Firebase;
 - a PC browser signed in as that account only, in a fresh browser profile so no other account's sign-in is offered;
@@ -115,7 +115,7 @@ user would. Take a screenshot of each page on the way. Start a stopwatch.
 1. On the page, open the notifications step (the checklist, or Manage, Notifications).
 2. Choose **Open Firebase**, signed in as the Google account kept for this run. Add a project named as the page says.
    Expected: Firebase shows its terms once (the first time on this account), and Google Analytics can be turned off.
-3. Add an Android app with the one package name the page shows (`com.wrenchware.messages`, its Copy button). Skip the
+3. Add an Android app with the one package name the page shows (`com.natvlabs.messagelink`, its Copy button). Skip the
    steps after it's registered.
 4. In **Project settings**, **General**, download `google-services.json`. In **Service accounts**, choose **Generate
    new private key**.

@@ -76,7 +76,8 @@ private object JoinWords {
     const val SignIn = "Sign in to Tailscale"
     const val SignInBody = "Sign in with the Tailscale account your server uses. Message Link runs Tailscale itself, so you don't need the Tailscale app."
     const val Starting = "Starting Tailscale…"
-    const val InBrowser = "Finish signing in to Tailscale on its page. Message Link comes back by itself when you're done."
+    const val InBrowser = "Finish signing in to Tailscale on its page, then come back here."
+    const val WaitingForTailscale = "Waiting for Tailscale…"
     const val OpenAgain = "Open the sign-in page"
     const val Unapproved = "Your Tailscale network asks for new devices to be approved. Approve this phone in Tailscale's admin console, under Machines, then come back here."
     const val OpenConsole = "Open the admin console"
@@ -278,7 +279,7 @@ fun JoinScreen(store: InboxStore, onBack: () -> Unit, onScan: () -> Unit) {
                                     FilledTonalButton(onClick = { askAllowed() }, enabled = address.isNotBlank(), modifier = Modifier.testTag("join.ask")) { Text(JoinWords.AskToJoin) }
                                 }
                             } else TailscalePanel(
-                                store, serverName, onServerName = { serverName = it; store.refuseJoin(null) }, error = error,
+                                store, store.tailnet, serverName, onServerName = { serverName = it; store.refuseJoin(null) }, error = error,
                                 onAsk = { askThroughTailscaleAllowed(it) },
                             )
                             // Text buttons pad their words by 12 dp; pulled back so the words line up with the text above.
@@ -348,7 +349,7 @@ private fun CodePanel(store: InboxStore, link: JoinLink, permissionProblem: Stri
     if (!byAddress && name != null) {
         Text(JoinWords.joiningAt(link.tailnetAddress!!), style = MaterialTheme.typography.bodyLarge)
         LaunchedEffect(link) { if (store.tailnet == TailnetStep.Idle && PhoneTailnet.known) store.followTailnet(name, signIn = false) }
-        TailscalePanel(store, name, onServerName = {}, error = error, onAsk = { onJoin(false) }, serverUser = link.tailscaleUser, code = true)
+        TailscalePanel(store, store.tailnet, name, onServerName = {}, error = error, onAsk = { onJoin(false) }, serverUser = link.tailscaleUser, code = true)
     } else {
         val at = link.address
         if (at != null) Text(JoinWords.joiningAt(at), style = MaterialTheme.typography.bodyLarge)
@@ -368,15 +369,15 @@ private fun CodePanel(store: InboxStore, link: JoinLink, permissionProblem: Stri
 /**
  * Tailscale's steps, each shown as done or as what to do: sign in (in a Custom Tab), the network's own asks (an approval, Tailnet Lock), then the server
  * found by name and Ask to join. [serverUser] is the Tailscale account the server belongs to when a code said so; otherwise the found device's Tailscale
- * account is compared. With [code], the server's name is the code's and is not typed, and the button joins rather than asks.
+ * account is compared. With [code], the server's name is the code's and is not typed, and the button joins rather than asks. [tailnet] is the step shown,
+ * [InboxStore.tailnet] on screen; [store] takes the actions.
  */
 @Composable
-private fun TailscalePanel(
-    store: InboxStore, serverName: String, onServerName: (String) -> Unit, error: String?, onAsk: (String) -> Unit,
+internal fun TailscalePanel(
+    store: InboxStore, tailnet: TailnetStep, serverName: String, onServerName: (String) -> Unit, error: String?, onAsk: (String) -> Unit,
     serverUser: String? = null, code: Boolean = false,
 ) {
     val context = LocalContext.current
-    val tailnet = store.tailnet
     val askWords = if (code) JoinWords.Join else JoinWords.AskToJoin
     Column(verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.testTag("join.tailnet")) {
         when (tailnet) {
@@ -387,6 +388,8 @@ private fun TailscalePanel(
             }
             TailnetStep.Starting -> Working(JoinWords.Starting)
             is TailnetStep.SignIn -> {
+                // Android can refuse the app's return from behind the browser, so the step keeps saying it waits until the node reports.
+                Working(JoinWords.WaitingForTailscale)
                 Text(JoinWords.InBrowser, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Actions { Act(code, onClick = { store.followTailnet(serverName.trim(), signIn = true) }, modifier = Modifier.testTag("join.signin")) { Text(JoinWords.OpenAgain) } }
             }

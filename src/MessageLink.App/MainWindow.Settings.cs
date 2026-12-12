@@ -376,7 +376,7 @@ public sealed partial class MainWindow
     private async Task OpenSupportPageAsync(string via)
     {
         bool opened;
-        try { opened = await Windows.System.Launcher.LaunchUriAsync(new Uri("https://ko-fi.com/wrenchware")); }
+        try { opened = await Windows.System.Launcher.LaunchUriAsync(new Uri("https://ko-fi.com/natvlabs")); }
         catch (Exception) { opened = false; }
         AppLog.Write($"support page opened={opened} via={via}");
         if (!opened) ShowActionNotice("Couldn't open the Ko-fi page in your browser.");
